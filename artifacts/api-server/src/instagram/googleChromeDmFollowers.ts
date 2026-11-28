@@ -100,15 +100,6 @@ export function scrollGoogleChromeDmFollowers(): {
     });
   for (const [element] of profileListPanes) addTarget(element, "profile-list");
 
-  // Do not move past visible profile rows while Facebook is still loading their
-  // avatars; the caller will retry collection after the current render settles.
-  const hasPendingProfileImages = profileLinks.some(anchor =>
-    Array.from(anchor.querySelectorAll("img") as any[]).some(image => !image.complete),
-  );
-  if (hasPendingProfileImages) {
-    return { scrolled: false, atBottom: false, top: 0, maxTop: 0, target: "waiting-for-profile-images" };
-  }
-
   const pageRoot = root ?? doc.documentElement;
   const pageHeight = Math.max(pageRoot?.scrollHeight ?? 0, doc.documentElement?.scrollHeight ?? 0, doc.body?.scrollHeight ?? 0);
   const pageViewport = Math.max(1, win.innerHeight ?? pageRoot?.clientHeight ?? 1);

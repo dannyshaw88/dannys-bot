@@ -887,10 +887,9 @@ assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "histor
 assert(viewportScreenshotCount - viewportScreenshotsBefore >= 3, "capture list, profile, and restored-list screenshots");
 assert.equal(chatScreenshotCount - chatScreenshotsBefore, 2, "capture the chat before and after sending");
 assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
-assert.equal(checkpointWaits[0], 30, "keep the initial configured-URL wait");
-assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
+assert(checkpointWaits[0] >= 10 && checkpointWaits[0] <= 15,
   "wait 10–15 randomized seconds after the profile settles");
-assert.deepEqual(checkpointWaits.slice(2), [30, 60],
+assert.deepEqual(checkpointWaits.slice(1), [30, 60],
   "keep the 30-second Message pause and configured-URL return wait unchanged");
 assert.equal(composerWaitTimeouts[0], 30_000,
   "poll for the recipient composer for at most 30 seconds after the initial pause");
@@ -929,7 +928,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(scrollPasses, 1, "make one verified Followers-list scroll before retrying an empty initial viewport");
   assert.equal(sendScrollPasses.at(-1), 1, "do not attempt a recipient until the initial scroll reveals a stable row");
   assert(scrollLocations.every(url => url === followersLocation), "initial fallback scroll stays on the configured Followers URL");
-  assert(globalThis.__chromeDmFixture.browserLogs.some(line => line.includes("scrolled the profile-list")));
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line => line.includes("Scrolled the Followers list")));
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
@@ -937,7 +936,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   collectFixture = null;
   scrollPages = [];
   scrollPasses = 0;
-  console.log("PASS: an empty opening viewport triggers a safe Followers-list scroll before giving up.");
+  console.log("PASS: an empty opening viewport scrolls the Followers list before waiting for rows.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=913", name: "Screenshot Existing" }];
@@ -1089,16 +1088,15 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(incremental.sent, 2);
   assert.deepEqual(sendScrollPasses, [0, 1], "send from the current viewport before scrolling for the next user");
   assert.equal(scrollPasses, 1, "scroll exactly once between the two users");
-  assert.equal(checkpointWaits[0], 30, "keep the initial configured-URL wait");
-  assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
+  assert(checkpointWaits[0] >= 10 && checkpointWaits[0] <= 15,
     "use the profile-settle range before the first Message click");
-  assert.deepEqual(checkpointWaits.slice(2, 4), [30, 60],
+  assert.deepEqual(checkpointWaits.slice(1, 3), [30, 60],
     "keep the Message pause and Followers-return wait unchanged");
-  assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
+  assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[5] >= 10 && checkpointWaits[5] <= 15,
+  assert(checkpointWaits[4] >= 10 && checkpointWaits[4] <= 15,
     "use the profile-settle range before the second Message click");
-  assert.deepEqual(checkpointWaits.slice(6), [30, 60],
+  assert.deepEqual(checkpointWaits.slice(5), [30, 60],
     "keep the later Message pause and Followers-return wait unchanged");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
   assert(incremental.attemptedUrls[0].endsWith("id=910"));

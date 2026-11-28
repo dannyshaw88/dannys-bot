@@ -5388,8 +5388,6 @@ export async function runGoogleChromeDm(
     for (const key of readGoogleChromeDmPendingContacts(historyFile, senderAccount)) pendingContacts.add(key);
     const importedUrls = (options.alreadyMessagedUrls ?? []).filter(value => googleChromeDmRecipientKey(value));
     recordGoogleChromeDmContacts(historyFile, senderAccount, importedUrls);
-    await waitAtFixedCheckpoint(30, "after the configured URL loads");
-    if (isStopped()) return result;
     const mainReady = await session.page.waitForFunction(() => {
       const doc = (globalThis as any).document;
       return !!doc.querySelector("main,[role='main']");
@@ -5488,26 +5486,19 @@ export async function runGoogleChromeDm(
     const processed = new Set<string>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
     let scrollPasses = 0;
-    let candidates: Awaited<ReturnType<typeof collectEligibleProfiles>>;
-    try {
-      candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
-    } catch (error: any) {
-      const noReadableRows = /no readable user rows/i.test(String(error?.message ?? error));
-      if (!noReadableRows || isStopped()) throw error;
-
-      // Some Facebook layouts open on an empty/virtualized top viewport. Give
-      // the identified Followers pane one safe scroll before declaring failure.
+    let candidates = await collectEligibleProfiles();
+    if (!candidates.length && !isStopped()) {
+      // Search the next Followers viewport immediately instead of waiting for
+      // the empty opening viewport to time out before the first scroll.
       const initialScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
-      if (!initialScroll.scrolled) throw error;
-      scrollPasses++;
-      emit(
-        `No readable profiles in the initial viewport; scrolled the ${initialScroll.target} ` +
-        `(${initialScroll.top}/${initialScroll.maxTop}px) to load the Followers list.`,
-      );
-      await waitAtRandomCheckpoint(5, 10, "after scrolling the configured Followers page");
-      if (isStopped()) return result;
-      candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+      if (initialScroll.scrolled) {
+        scrollPasses++;
+        emit("Scrolled the Followers list to search the next viewport.");
+        await waitAtRandomCheckpoint(5, 10, "after scrolling the configured Followers page");
+      }
     }
+    if (isStopped()) return result;
+    candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
     await captureWorkflowProbe("initial-followers-collected");
     let needsMessageDelay = false;
     const followersUrl = new URL(targetUrl.href);
