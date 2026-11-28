@@ -566,6 +566,16 @@ console.log("PASS: Facebook Send-label variants, matching chat Close, disabled/h
 // Execute the production dispatcher with browser-boundary stubs. No real account,
 // network request or message is used by this regression.
 const browserSource = await fs.readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8");
+const googleChromeControllerSource = await fs.readFile(
+  new URL("../../dannys-bot/src/components/GoogleChromeController.tsx", import.meta.url),
+  "utf8",
+);
+assert.match(browserSource, /Google Chrome is still starting; a second browser window was not opened/);
+assert.match(browserSource, /Google Chrome startup was cancelled by Stop/);
+assert.match(browserSource, /blocked a duplicate browser launch/);
+assert.match(googleChromeControllerSource, /onClick=\{\(\) => void stop\(\)\}/);
+assert.doesNotMatch(googleChromeControllerSource, /disabled=\{!running && !nextRunAt\}/);
+console.log("PASS: Stop stays clickable after UI errors, cancels pending Chrome startup, and blocks duplicate windows.");
 const collectStart = browserSource.indexOf("const collectEligibleProfiles = async () => session.page.evaluate");
 const collectEnd = browserSource.indexOf("\n    const targetSends = Math.min(amount, userLimit);", collectStart);
 assert(collectStart > 0 && collectEnd > collectStart);

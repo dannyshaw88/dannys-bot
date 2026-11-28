@@ -361,10 +361,9 @@ export function GoogleChromeController() {
         <Button
           variant="ghost"
           size="icon"
-          className={`h-14 w-14 text-red-600 ${running ? "" : "opacity-40"}`}
+          className="h-14 w-14 text-red-600"
           onClick={() => void stop()}
-          disabled={!running && !nextRunAt}
-          title="Stop"
+          title="Stop Google Chrome run or cancel its startup"
           aria-label="Stop"
           aria-pressed={running || !!nextRunAt}
         >

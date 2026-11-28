@@ -85,7 +85,8 @@ const electronSessions = new Map<number, ElectronSessionState>();
 function log(msg: string, category?: string) {
   const ts = new Date().toISOString().replace("T", " ").slice(0, 19);
   console.log(`[${ts}] [browser] ${msg}`);
-  const match = msg.match(/^\[googleChromeDm:(\d+)\]\s*(.*)$/s);
+  const match = msg.match(/^\[googleChromeDm:(\d+)\]\s*(.*)$/s)
+    ?? msg.match(/^\[(?:launch-timing|getOrCreate):(\d+)\]\s*(.*)$/s);
   if (match) {
     const explicitKind = category?.startsWith("googleChromeDmStatus:")
       ? category.slice("googleChromeDmStatus:".length) as GoogleChromeDmDebugKind
@@ -1188,6 +1189,7 @@ export function getSessionUserAgentApi(profileId: number): string | null | undef
 // A profile ID is in this Set while its getOrCreateSession call is actively
 // launching Chrome.  Other concurrent callers poll until it's done.
 const _launchingProfiles = new Set<number>();
+const _profileLaunchGeneration = new Map<number, number>();
 
 // ── Signup Browser Live Stream ────────────────────────────────────────────────
 // The signup route registers the temporary Chrome page here so the frontend
@@ -2209,6 +2211,15 @@ export async function getOrCreateSession(
 ): Promise<Session> {
   const isDeviceBrowser = profileId >= 1_000_000;
   const isStandaloneGoogleChrome = profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID;
+  const launchGeneration = _profileLaunchGeneration.get(profileId) ?? 0;
+  const launchWasCancelled = () => (_profileLaunchGeneration.get(profileId) ?? 0) !== launchGeneration;
+  const assertLaunchNotCancelled = async (browser?: Browser) => {
+    if (!isStandaloneGoogleChrome || !launchWasCancelled()) return;
+    _launchingProfiles.delete(profileId);
+    if (browser) await browser.close().catch(() => {});
+    appendGoogleChromeDmDebugLog(profileId, "Chrome startup was cancelled by Stop.", "stop");
+    throw new Error("Google Chrome startup was cancelled by Stop.");
+  };
   const launchStartedAt = Date.now();
   const logLaunchPhase = (phase: string) => {
     log(`[launch-timing:${profileId}] ${phase} (+${Date.now() - launchStartedAt}ms)`, "browser");
@@ -2315,12 +2326,23 @@ export async function getOrCreateSession(
     log(`[getOrCreate:${profileId}] launch already in progress — waiting`, "browser");
     for (let i = 0; i < 40; i++) {
       await new Promise(r => setTimeout(r, 500));
+      if (isStandaloneGoogleChrome && launchWasCancelled()) {
+        throw new Error("Google Chrome startup wait was cancelled by Stop.");
+      }
       const ready = sessions.get(profileId);
       if (ready?.proxyKey === newProxyKey) return ready;
       if (!_launchingProfiles.has(profileId)) break; // launch finished
     }
     const ready2 = sessions.get(profileId);
     if (ready2?.proxyKey === newProxyKey) return ready2;
+    if (isStandaloneGoogleChrome && _launchingProfiles.has(profileId)) {
+      appendGoogleChromeDmDebugLog(
+        profileId,
+        "Chrome is still starting; blocked a duplicate browser launch.",
+        "fail",
+      );
+      throw new Error("Google Chrome is still starting; a second browser window was not opened.");
+    }
     // Launch finished (possibly failed) or proxy changed — fall through.
   }
 
@@ -2331,6 +2353,7 @@ export async function getOrCreateSession(
   }
 
   _launchingProfiles.add(profileId);
+  await assertLaunchNotCancelled();
 
   // Build the --proxy-server arg using the correct protocol prefix.
   // HTTP proxies: "http://host:port" — credentials are supplied via page.authenticate() after launch.
@@ -2477,6 +2500,9 @@ export async function getOrCreateSession(
   const fullArgs = isStandaloneGoogleChrome
     ? standaloneChromeArgs
     : [...launchArgs, ...userDataArg, ...proxyArg];
+  if (isStandaloneGoogleChrome) {
+    appendGoogleChromeDmDebugLog(profileId, "Opening a new Google Chrome window.", "step");
+  }
   console.log(`[EB-DEBUG][browserSession] launching via ${puppeteerSource}, executablePath="${executablePath}"`);
   if (profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID) {
     log(
@@ -2503,6 +2529,10 @@ export async function getOrCreateSession(
     if (err?.stack) console.error(`[EB-DEBUG][browserSession] stack: ${err.stack}`);
     _launchingProfiles.delete(profileId);
     throw new Error(msg);
+  }
+  await assertLaunchNotCancelled(browser);
+  if (isStandaloneGoogleChrome) {
+    appendGoogleChromeDmDebugLog(profileId, "Google Chrome process started; preparing the browser page.", "step");
   }
   logLaunchPhase("Chrome launched");
 
@@ -2974,6 +3004,7 @@ export async function getOrCreateSession(
   });
   // ────────────────────────────────────────────────────────────────────────────
 
+  await assertLaunchNotCancelled(browser);
   const session: Session = { browser, page, pages: [page], activePage: 0, ws: null, frameLoop: null, framePending: false, screencastCdp: null, housekeepLoop: null, lastScreencastFrameAt: Date.now(), lastUrl: "", proxyKey: newProxyKey, userAgent, userAgentApi: userAgentApi ?? null, sessionToken: Symbol(), lastActivityAt: Date.now(), startedAt: Date.now(), resolvedTZ };
   sessions.set(profileId, session);
   log(`Chrome launched for profile ${profileId}`, "browser");
@@ -3336,7 +3367,16 @@ export async function getOrCreateSession(
   }
   }
 
+  if (isStandaloneGoogleChrome && launchWasCancelled()) {
+    await closeSession(profileId, { skipCookieSave: true });
+    _launchingProfiles.delete(profileId);
+    appendGoogleChromeDmDebugLog(profileId, "Chrome startup was cancelled by Stop.", "stop");
+    throw new Error("Google Chrome startup was cancelled by Stop.");
+  }
   logLaunchPhase("session ready");
+  if (isStandaloneGoogleChrome) {
+    appendGoogleChromeDmDebugLog(profileId, "Google Chrome session is ready.", "ok");
+  }
   _launchingProfiles.delete(profileId);
   return session;
 }
@@ -5098,9 +5138,22 @@ async function waitForGoogleChromeDmCheckpoint(seconds: number, isStopped: () =>
 
 export function stopGoogleChromeDmRun(profileId: number): boolean {
   const run = activeGoogleChromeDmRuns.get(profileId);
+  const launchInProgress = profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID && _launchingProfiles.has(profileId);
+  if (profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+    _profileLaunchGeneration.set(profileId, (_profileLaunchGeneration.get(profileId) ?? 0) + 1);
+    if (launchInProgress && sessions.has(profileId)) {
+      void closeSession(profileId, { skipCookieSave: true });
+    }
+  }
   if (!run) {
-    appendGoogleChromeDmDebugLog(profileId, "Stop requested, but no run was active.", "fail");
-    return false;
+    appendGoogleChromeDmDebugLog(
+      profileId,
+      launchInProgress
+        ? "Stop requested during Chrome startup; cancelling the pending launch."
+        : "Stop requested, but no run or Chrome startup was active.",
+      launchInProgress ? "stop" : "fail",
+    );
+    return launchInProgress;
   }
   run.stopped = true;
   appendGoogleChromeDmDebugLog(profileId, "Stop requested by the user.", "stop");
