@@ -100,6 +100,16 @@ export function scrollGoogleChromeDmFollowers(): {
     });
   for (const [element] of profileListPanes) addTarget(element, "profile-list");
 
+  // The configured URL is the Followers list, so use its largest scrollable
+  // content pane even when Facebook omits both the heading and profile links
+  // from the first virtualized viewport.
+  const contentPanes = contentRoot
+    ? (Array.from(contentRoot.querySelectorAll("*")) as any[])
+      .filter(isScrollable)
+      .sort((a, b) => (b.clientHeight * b.clientWidth) - (a.clientHeight * a.clientWidth))
+    : [];
+  for (const element of contentPanes) addTarget(element, "main-content");
+
   const pageRoot = root ?? doc.documentElement;
   const pageHeight = Math.max(pageRoot?.scrollHeight ?? 0, doc.documentElement?.scrollHeight ?? 0, doc.body?.scrollHeight ?? 0);
   const pageViewport = Math.max(1, win.innerHeight ?? pageRoot?.clientHeight ?? 1);

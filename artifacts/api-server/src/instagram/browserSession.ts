@@ -5388,6 +5388,8 @@ export async function runGoogleChromeDm(
     for (const key of readGoogleChromeDmPendingContacts(historyFile, senderAccount)) pendingContacts.add(key);
     const importedUrls = (options.alreadyMessagedUrls ?? []).filter(value => googleChromeDmRecipientKey(value));
     recordGoogleChromeDmContacts(historyFile, senderAccount, importedUrls);
+    await waitAtFixedCheckpoint(30, "after the configured URL loads");
+    if (isStopped()) return result;
     const mainReady = await session.page.waitForFunction(() => {
       const doc = (globalThis as any).document;
       return !!doc.querySelector("main,[role='main']");
@@ -5431,15 +5433,18 @@ export async function runGoogleChromeDm(
         .find(element => /^followers$/i.test((element.innerText || element.textContent || "").trim()))
         ?? (Array.from(main.querySelectorAll("span")) as any[]).reverse().find(element =>
           visibleCheck(element) && /^followers$/i.test((element.innerText || element.textContent || "").trim()));
-      if (!heading) return [];
-
-      let section: any = heading;
-      for (let depth = 0; section && depth < 8; depth++, section = section.parentElement) {
-        if (Array.from(section.querySelectorAll("a[href]") as any[]).some(anchor =>
+      let section: any = null;
+      for (let current: any = heading, depth = 0; current && depth < 8; current = current.parentElement, depth++) {
+        if (Array.from(current.querySelectorAll("a[href]") as any[]).some(anchor =>
           visibleCheck(anchor) && identity(anchor.href),
-        )) break;
+        )) {
+          section = current;
+          break;
+        }
       }
-      if (!section) return [];
+      // The configured URL already points at the list. Facebook can render it
+      // without a standalone "Followers" heading, so search its main content.
+      if (!section) section = main;
 
       const genericLabels = /^(sign up|log in|login|follow|message|view profile|profile|facebook)$/i;
       const candidates = new Map<string, { url: string; name: string; photoUrl?: string }>();
