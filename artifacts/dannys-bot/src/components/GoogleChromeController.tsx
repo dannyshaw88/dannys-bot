@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Settings, Play, Square, X } from "lucide-react";
+import { Bug, Settings, Play, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/hooks/use-toast";
 
 const PROFILE_ID = 10_000_000;
+type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
+type DebugEntry = { at: number; kind: DebugKind; message: string };
 
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
@@ -38,6 +40,8 @@ export function GoogleChromeController() {
   const { toast } = useToast();
   const isDesktopApp = typeof (window as any).electronAPI?.openBrowserWindow === "function";
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
   const [running, setRunning] = useState(false);
 
   const [urlEnabled, setUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.urlEnabled", false);
@@ -65,6 +69,46 @@ export function GoogleChromeController() {
   const stopRequested = useRef(false);
   const runRef = useRef<() => Promise<void>>(async () => {});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debugScrollRef = useRef<HTMLDivElement>(null);
+
+  const writeDebugLog = useCallback(async (message: string, kind: DebugKind = "step", reset = false) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1500);
+    try {
+      await fetch(`/api/browser/${PROFILE_ID}/send-dms/debug`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, kind, reset }),
+        signal: controller.signal,
+      });
+    } catch {}
+    finally { clearTimeout(timeout); }
+  }, []);
+
+  useEffect(() => {
+    if (!debugOpen) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/debug`, { cache: "no-store" });
+        const data = await response.json();
+        if (active && response.ok && data.ok === true && Array.isArray(data.entries)) {
+          setDebugEntries(data.entries);
+        }
+      } catch {}
+    };
+    void refresh();
+    const interval = setInterval(() => void refresh(), 750);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [debugOpen]);
+
+  useEffect(() => {
+    const element = debugScrollRef.current;
+    if (debugOpen && element) element.scrollTop = element.scrollHeight;
+  }, [debugEntries, debugOpen]);
 
   const scheduleNextRun = useCallback((min: number, max: number) => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -74,7 +118,9 @@ export function GoogleChromeController() {
 
   const run = useCallback(async () => {
     if (runLock.current) return;
+    await writeDebugLog("Play pressed; checking the Google Chrome settings.", "step", true);
     if (!isDesktopApp) {
+      await writeDebugLog("Run blocked: Google Chrome can only launch from the Aura Farming desktop app.", "fail");
       toast({
         title: "Open Aura Farming desktop app",
         description: "A web preview cannot open a browser window on your computer.",
@@ -83,11 +129,13 @@ export function GoogleChromeController() {
       return;
     }
     if (!urlEnabled || !url.trim()) {
+      await writeDebugLog("Run blocked: a page URL is not enabled or is empty.", "fail");
       toast({ title: "Set the page URL in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
     }
     if (!messageEnabled || !message.trim()) {
+      await writeDebugLog("Run blocked: Message is disabled or the message field is empty.", "fail");
       toast({ title: "Enable and enter a message in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -98,6 +146,7 @@ export function GoogleChromeController() {
       target = new URL(/^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`);
       if (!["http:", "https:"].includes(target.protocol)) throw new Error("Unsupported URL");
     } catch {
+      await writeDebugLog("Run blocked: the configured page URL is invalid.", "fail");
       toast({ title: "Enter a valid page URL in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -107,6 +156,7 @@ export function GoogleChromeController() {
     const delayMaxSeconds = Number(delayMax);
     if (!delayMin.trim() || !delayMax.trim() || !Number.isFinite(delayMinSeconds) ||
       !Number.isFinite(delayMaxSeconds) || delayMinSeconds < 0 || delayMaxSeconds < delayMinSeconds) {
+      await writeDebugLog("Run blocked: the minimum/maximum message delay range is invalid.", "fail");
       toast({ title: "Enter a valid message delay range in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -115,6 +165,7 @@ export function GoogleChromeController() {
     const minAmount = parsePositive(amountMin);
     const maxAmount = parsePositive(amountMax);
     if (amountEnabled && (minAmount === null || maxAmount === null || maxAmount < minAmount)) {
+      await writeDebugLog("Run blocked: the minimum/maximum message amount is invalid.", "fail");
       toast({ title: "Enter a valid message amount range in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -123,6 +174,7 @@ export function GoogleChromeController() {
     const minInterval = parsePositive(intervalMin);
     const maxInterval = parsePositive(intervalMax);
     if (scheduleEnabled && (minInterval === null || maxInterval === null || maxInterval < minInterval)) {
+      await writeDebugLog("Run blocked: the minimum/maximum run interval is invalid.", "fail");
       toast({ title: "Enter a valid run interval in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -130,6 +182,7 @@ export function GoogleChromeController() {
 
     const messageOptions = message.split("!!").map(part => part.trim()).filter(Boolean);
     if (!messageOptions.length) {
+      await writeDebugLog("Run blocked: no non-empty message option was found.", "fail");
       toast({ title: "Enter a non-empty message in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
@@ -192,9 +245,11 @@ export function GoogleChromeController() {
         toast({ title: "Send DMs stopped", description: data.notice, variant: "destructive" });
       }
     } catch (error: any) {
+      const errorMessage = error?.message ?? "The browser could not be started.";
+      await writeDebugLog(`Run request failed: ${errorMessage}`, "error");
       toast({
         title: "Google Chrome run failed",
-        description: error?.message ?? "The browser could not be started.",
+        description: errorMessage,
         variant: "destructive",
       });
     } finally {
@@ -208,7 +263,7 @@ export function GoogleChromeController() {
     amountEnabled, amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     scheduleNextRun, setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
-    stopMinutes, toast, url, urlEnabled, maxUsers,
+    stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
   ]);
   runRef.current = run;
 
@@ -271,6 +326,16 @@ export function GoogleChromeController() {
   return (
     <div className="h-full min-h-[300px] w-full flex items-start justify-center pt-8">
       <div className="flex items-center gap-3" role="group" aria-label="Google Chrome controls">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-14 w-14"
+          onClick={() => setDebugOpen(true)}
+          title="Debug log"
+          aria-label="Open Google Chrome debug log"
+        >
+          <Bug className="h-6 w-6" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -393,6 +458,48 @@ export function GoogleChromeController() {
           </div>
           <div className="flex justify-end border-t pt-3 shrink-0">
             <Button onClick={() => setSettingsOpen(false)}>Done</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={debugOpen} onOpenChange={setDebugOpen}>
+        <DialogContent className="flex max-h-[85vh] max-w-4xl flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
+            <DialogTitle>Google Chrome debug log</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            {running ? "Run is active. New entries appear while this panel is open." : "Latest run details and failure reasons."}
+          </p>
+          <div
+            ref={debugScrollRef}
+            className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs"
+            role="log"
+            aria-live="polite"
+            aria-label="Google Chrome run debug entries"
+          >
+            {debugEntries.length === 0 ? (
+              <p className="text-muted-foreground">No entries yet. Press Play to record run activity and errors.</p>
+            ) : debugEntries.map((entry, index) => (
+              <div key={`${entry.at}-${index}`} className="flex gap-2 break-words">
+                <time className="shrink-0 text-muted-foreground">
+                  {new Date(entry.at).toLocaleTimeString()}
+                </time>
+                <span className={
+                  entry.kind === "error" || entry.kind === "fail"
+                    ? "text-red-600 dark:text-red-400"
+                    : entry.kind === "stop"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : entry.kind === "ok"
+                        ? "text-green-600 dark:text-green-400"
+                        : "text-foreground"
+                }>
+                  {entry.message}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end border-t pt-3">
+            <Button onClick={() => setDebugOpen(false)}>Close</Button>
           </div>
         </DialogContent>
       </Dialog>

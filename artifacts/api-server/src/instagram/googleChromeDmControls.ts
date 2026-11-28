@@ -32,16 +32,10 @@ export function findGoogleChromeDmControl(element: any, action: "send" | "close"
   return null;
 }
 
-/** Resolve the unique blue primary control from the currently rendered target profile. */
-export function findGoogleChromeDmMessageButton(expectedName: string): any {
+/** Resolve the first blue primary control from the rendered profile's main content. */
+export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
-  const visible = (element: any) => {
-    const rect = element.getBoundingClientRect();
-    const style = getStyle(element);
-    return rect.width > 0 && rect.height > 0 &&
-      style.visibility !== "hidden" && style.display !== "none";
-  };
   const isFacebookBlue = (element: any) => {
     const styledNodes = [element, ...Array.from(element.querySelectorAll("*") as any[]).slice(0, 80)];
     return styledNodes.some(node => {
@@ -62,14 +56,8 @@ export function findGoogleChromeDmMessageButton(expectedName: string): any {
       return hue >= 195 && hue <= 235 && (max - min) / max >= 0.5;
     });
   };
-  const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
-    .replace(/\s+/g, " ").trim().toLowerCase();
   const main = doc.querySelector("main,[role='main']");
-  if (!main || !normalize(main.innerText || "").includes(normalize(expectedName))) return false;
-  const buttons = (Array.from(main.querySelectorAll("button,[role='button']")) as any[])
-    .filter(button => {
-      const rect = button.getBoundingClientRect();
-      return visible(button) && rect.width >= 40 && rect.height >= 18 && isFacebookBlue(button);
-    });
-  return buttons.length === 1 ? buttons[0] : false;
+  if (!main) return false;
+  return (Array.from(main.querySelectorAll("button,[role='button']")) as any[])
+    .find(isFacebookBlue) ?? false;
 }

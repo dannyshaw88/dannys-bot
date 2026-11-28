@@ -109,6 +109,11 @@ import {
   GOOGLE_CHROME_BROWSER_PROFILE_ID,
   type ProxyConfig,
 } from "../instagram/browserSession";
+import {
+  appendGoogleChromeDmDebugLog,
+  readGoogleChromeDmDebugLog,
+  resetGoogleChromeDmDebugLog,
+} from "../instagram/googleChromeDmDebugLog";
 import { tlsRequest, CHROME120_JA3, OKHTTP4_JA3 } from "../instagram/tlsTransport";
 import { automationEngine } from "../instagram/automationEngine";
 import { proxySlotManager } from "../instagram/proxySlotManager";
@@ -4796,6 +4801,34 @@ export async function registerInstagramRoutes(
     }
   });
 
+  app.get("/api/browser/:profileId/send-dms/debug", (req, res): void => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Send DMs debug is only available for the standalone Google Chrome browser" });
+      return;
+    }
+    res.json({ ok: true, entries: readGoogleChromeDmDebugLog(profileId) });
+  });
+
+  app.post("/api/browser/:profileId/send-dms/debug", (req, res): void => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Send DMs debug is only available for the standalone Google Chrome browser" });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (body.reset === true) resetGoogleChromeDmDebugLog(profileId);
+    const message = typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
+    if (message) {
+      const allowedKinds = new Set(["step", "ok", "fail", "error", "stop"]);
+      const kind = typeof body.kind === "string" && allowedKinds.has(body.kind)
+        ? body.kind as "step" | "ok" | "fail" | "error" | "stop"
+        : "step";
+      appendGoogleChromeDmDebugLog(profileId, message, kind);
+    }
+    res.json({ ok: true });
+  });
+
   app.post("/api/browser/:profileId/send-dms/run", async (req, res): Promise<void> => {
     const profileId = Number(req.params.profileId);
     if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
@@ -4882,6 +4915,7 @@ export async function registerInstagramRoutes(
     } catch (err: any) {
       const message = err?.message ?? "Send DMs run failed";
       console.error(`[googleChromeDm:${profileId}] run aborted: ${message}`);
+      appendGoogleChromeDmDebugLog(profileId, `Run request failed: ${String(message).slice(0, 1000)}`, "error");
       const status = /already active|open the Google Chrome browser|valid URL|valid minimum and maximum message delay|HTTP or HTTPS|enter a message|only available|Google Chrome was not found/i.test(message)
         ? 400
         : 500;

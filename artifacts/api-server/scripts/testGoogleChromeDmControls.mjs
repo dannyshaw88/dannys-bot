@@ -8,6 +8,24 @@ import path from "node:path";
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
 const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
+const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
+const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
+  await import(`data:text/javascript;base64,${Buffer.from(debugLogCode.code).toString("base64")}`);
+{
+  const profileId = 10_000_000;
+  resetGoogleChromeDmDebugLog(profileId);
+  appendGoogleChromeDmDebugLog(profileId, "Run started.", "step");
+  appendGoogleChromeDmDebugLog(profileId, "Stopped by user.", "stop");
+  const entries = readGoogleChromeDmDebugLog(profileId);
+  assert.deepEqual(entries.map(entry => [entry.kind, entry.message]), [
+    ["step", "Run started."], ["stop", "Stopped by user."],
+  ]);
+  assert.equal(typeof entries[0].at, "number");
+  resetGoogleChromeDmDebugLog(profileId);
+  assert.deepEqual(readGoogleChromeDmDebugLog(profileId), []);
+  console.log("PASS: Google Chrome debug entries preserve status, stop reason, timestamp, and reset.");
+}
 const delaySource = await fs.readFile(new URL("../src/instagram/googleChromeDmDelay.ts", import.meta.url), "utf8");
 const delayCode = await transform(delaySource, { loader: "ts", format: "esm" });
 const { waitForGoogleChromeDmDelay } = await import(`data:text/javascript;base64,${Buffer.from(delayCode.code).toString("base64")}`);
@@ -491,11 +509,10 @@ globalThis.getComputedStyle = node => node.style;
   };
   globalThis.document = { querySelector: () => main };
   globalThis.getComputedStyle = element => element.style;
-  assert.equal(findMessageButton("LinaVale"), button);
-  assert.equal(findMessageButton("Different profile"), false, "do not reuse a button after profile identity changes");
+  assert.equal(findMessageButton(), button);
   button.style.backgroundColor = "rgb(128, 128, 128)";
   button.innerText = "Message";
-  assert.equal(findMessageButton("LinaVale"), false, "button text alone is not enough without the blue target color");
+  assert.equal(findMessageButton(), false, "button text alone is not enough without the blue target color");
   button.style.backgroundColor = "rgb(8, 102, 255)";
   button.innerText = "Continue";
   const secondBlueButton = {
@@ -503,10 +520,10 @@ globalThis.getComputedStyle = node => node.style;
     style: { ...button.style },
   };
   main.querySelectorAll = () => [button, secondBlueButton];
-  assert.equal(findMessageButton("LinaVale"), false, "do not guess when multiple blue controls are visible");
+  assert.equal(findMessageButton(), button, "use the first blue control without label or uniqueness gates");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
-  console.log("PASS: resolve the unique visible blue control from the currently rendered matching profile.");
+  console.log("PASS: resolve the first blue control using color alone.");
 }
 
 for (const label of ["Send", "Press Enter to send", "Send message", "Send (Enter)"]) {
@@ -899,7 +916,7 @@ for (const stage of [
   `record renderer workload at ${stage}`);
 }
 assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close"]);
-assert(viewportScreenshotCount - viewportScreenshotsBefore >= 3, "capture list, profile, and restored-list screenshots");
+assert(viewportScreenshotCount - viewportScreenshotsBefore >= 2, "capture the list and restored-list screenshots");
 assert.equal(chatScreenshotCount - chatScreenshotsBefore, 2, "capture the chat before and after sending");
 assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,

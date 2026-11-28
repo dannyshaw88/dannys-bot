@@ -38,6 +38,11 @@ import {
   recognizeGoogleChromeDmScreenshot,
 } from "./googleChromeDmScreenshot";
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
+import {
+  appendGoogleChromeDmDebugLog,
+  resetGoogleChromeDmDebugLog,
+  type GoogleChromeDmDebugKind,
+} from "./googleChromeDmDebugLog";
 import { userAgents as UA_POOL } from "../shared/userAgents";
 
 // ── Electron native EB mode ───────────────────────────────────────────────────
@@ -77,9 +82,19 @@ interface ElectronSessionState {
 }
 const electronSessions = new Map<number, ElectronSessionState>();
 
-function log(msg: string, _category?: string) {
+function log(msg: string, category?: string) {
   const ts = new Date().toISOString().replace("T", " ").slice(0, 19);
   console.log(`[${ts}] [browser] ${msg}`);
+  const match = msg.match(/^\[googleChromeDm:(\d+)\]\s*(.*)$/s);
+  if (match) {
+    const explicitKind = category?.startsWith("googleChromeDmStatus:")
+      ? category.slice("googleChromeDmStatus:".length) as GoogleChromeDmDebugKind
+      : null;
+    const inferredKind: GoogleChromeDmDebugKind = /\b(error|failed|failure|aborted|unavailable|stopping|stop requested)\b/i.test(match[2])
+      ? "fail"
+      : "step";
+    appendGoogleChromeDmDebugLog(Number(match[1]), match[2], explicitKind ?? inferredKind);
+  }
 }
 
 // ── EB challenge classifier ───────────────────────────────────────────────────
@@ -5066,6 +5081,8 @@ export function reserveGoogleChromeDmRun(profileId: number): { stopped: boolean 
   if (activeGoogleChromeDmRuns.has(profileId)) {
     throw new Error("A Send DMs run is already active");
   }
+  resetGoogleChromeDmDebugLog(profileId);
+  appendGoogleChromeDmDebugLog(profileId, "Run reserved; browser automation is starting.", "step");
   const run = { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);
   return run;
@@ -5081,8 +5098,12 @@ async function waitForGoogleChromeDmCheckpoint(seconds: number, isStopped: () =>
 
 export function stopGoogleChromeDmRun(profileId: number): boolean {
   const run = activeGoogleChromeDmRuns.get(profileId);
-  if (!run) return false;
+  if (!run) {
+    appendGoogleChromeDmDebugLog(profileId, "Stop requested, but no run was active.", "fail");
+    return false;
+  }
   run.stopped = true;
+  appendGoogleChromeDmDebugLog(profileId, "Stop requested by the user.", "stop");
   return true;
 }
 
@@ -5130,9 +5151,9 @@ export async function runGoogleChromeDm(
 
   const run = reservation ?? { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);
-  const emit = (message: string, kind: "step" | "ok" | "fail" = "step") => {
+  const emit = (message: string, kind: "step" | "ok" | "fail" | "stop" = "step") => {
     wsWrite(session.ws, { type: "googleChromeDmStatus", message, kind });
-    log(`[googleChromeDm:${profileId}] ${message}`, "browser");
+    log(`[googleChromeDm:${profileId}] ${message}`, `googleChromeDmStatus:${kind}`);
   };
   const result: GoogleChromeDmResult = {
     totalEligible: 0, attempted: 0, sent: 0, skipped: 0, failed: 0,
@@ -5184,7 +5205,22 @@ export async function runGoogleChromeDm(
     ? Math.floor(options.amount as number)
     : Number.POSITIVE_INFINITY;
 
-  const isStopped = () => run.stopped || Date.now() >= stopAt;
+  let stopReasonLogged = false;
+  const isStopped = () => {
+    const userStopped = run.stopped;
+    const timeLimitReached = Date.now() >= stopAt;
+    if ((userStopped || timeLimitReached) && !stopReasonLogged) {
+      stopReasonLogged = true;
+      result.stopped = true;
+      emit(
+        userStopped
+          ? "Run stopped because the user pressed Stop."
+          : "Run stopped because the configured time limit was reached.",
+        "stop",
+      );
+    }
+    return userStopped || timeLimitReached;
+  };
   const waitAtFixedCheckpoint = async (seconds: number, stage: string) => {
     emit(`Waiting ${seconds} seconds ${stage}.`);
     const waitStartedAt = Date.now();
@@ -5373,6 +5409,7 @@ export async function runGoogleChromeDm(
     }
   };
   try {
+    emit("Run started.");
     startChatNetworkTrace("Full workflow");
     await captureWorkflowProbe("before-configured-url");
     emit(`Opening configured page: ${targetUrl.href}`);
@@ -5741,26 +5778,12 @@ export async function runGoogleChromeDm(
           buttonHandle = await session.page.waitForFunction(
             findGoogleChromeDmMessageButton,
             { timeout: Math.min(1_000, remainingMs), polling: 100 },
-            candidate.name,
           );
           const messageButton = buttonHandle.asElement();
           if (!messageButton) {
             messageButtonFailure = "The current Message control was not a live element.";
             await new Promise(resolve => setTimeout(resolve, Math.min(150, remainingMs)));
             continue;
-          }
-          const profileScreenshot = await captureRenderedViewport();
-          const profileOcr = await recognizeGoogleChromeDmScreenshot(profileScreenshot);
-          const profileNameVisible = googleChromeDmScreenshotContainsText(profileOcr, candidate.name);
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: profile screenshot captured ` +
-            `(${profileScreenshot.byteLength} bytes); profile name visible=${profileNameVisible}; ` +
-            `live Message handle=${!!messageButton}`,
-            "browser",
-          );
-          if (!profileNameVisible) {
-            messageButtonFailure = "The profile screenshot did not visibly confirm the selected name.";
-            break;
           }
           stopChatNetworkTrace ??= startChatNetworkTrace();
           await captureWorkflowProbe("before-message-click");
@@ -6213,7 +6236,17 @@ export async function runGoogleChromeDm(
     }
     }
 
-    if (isStopped()) result.stopped = true;
+    if (isStopped()) {
+      result.stopped = true;
+    } else if (Number.isFinite(userLimit) && result.attempted >= userLimit) {
+      emit(`Run stopped because the configured user limit was reached (${result.attempted}/${userLimit}).`, "stop");
+    } else if (Number.isFinite(amount) && result.sent >= amount) {
+      emit(`Run stopped because the configured send target was reached (${result.sent}/${amount}).`, "ok");
+    } else if (result.failed > 0) {
+      emit("Run ended after a failed step; see the preceding error entry.", "fail");
+    } else if (discovered.size > 0 && result.sent < targetSends) {
+      emit("Run stopped because there were no more eligible profiles to process.", result.failed ? "fail" : "step");
+    }
     log(
       `[googleChromeDm:${profileId}] Run scan summary: ${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
       `${filterCounts.girlsOnly} rejected by Girls Only, ${filterCounts.excludedName} excluded by name, ` +
