@@ -5390,12 +5390,6 @@ export async function runGoogleChromeDm(
     recordGoogleChromeDmContacts(historyFile, senderAccount, importedUrls);
     await waitAtFixedCheckpoint(30, "after the configured URL loads");
     if (isStopped()) return result;
-    const mainReady = await session.page.waitForFunction(() => {
-      const doc = (globalThis as any).document;
-      return !!doc.querySelector("main,[role='main']");
-    }, { timeout: 15_000, polling: 200 }).catch(() => null);
-    if (!mainReady) throw new Error("The Facebook page did not become ready. No messages were sent.");
-    await mainReady.dispose();
 
     const collectEligibleProfiles = async () => session.page.evaluate(() => {
       const doc = (globalThis as any).document;
@@ -5427,7 +5421,7 @@ export async function runGoogleChromeDm(
           return null;
         }
       };
-      const main = doc.querySelector("main,[role='main']");
+      const main = doc.querySelector("main,[role='main']") ?? doc.body;
       if (!main) return [];
       const heading = Array.from(main.querySelectorAll("h1,h2,h3,h4,[role='heading']") as any[])
         .find(element => /^followers$/i.test((element.innerText || element.textContent || "").trim()))
