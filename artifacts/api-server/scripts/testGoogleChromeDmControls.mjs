@@ -477,21 +477,36 @@ globalThis.getComputedStyle = node => node.style;
 }
 {
   const oldDocument = globalThis.document;
+  const oldGetComputedStyle = globalThis.getComputedStyle;
   const button = {
-    innerText: "Message",
-    style: { visibility: "visible", display: "block" },
+    innerText: "Continue",
+    style: { visibility: "visible", display: "block", backgroundColor: "rgb(8, 102, 255)" },
     getBoundingClientRect: () => ({ width: 60, height: 24 }),
     getAttribute: () => null,
+    querySelectorAll: () => [],
   };
   const main = {
     innerText: "LinaVale 9 followers 10 following Digital creator",
     querySelectorAll: () => [button],
   };
   globalThis.document = { querySelector: () => main };
+  globalThis.getComputedStyle = element => element.style;
   assert.equal(findMessageButton("LinaVale"), button);
   assert.equal(findMessageButton("Different profile"), false, "do not reuse a button after profile identity changes");
+  button.style.backgroundColor = "rgb(128, 128, 128)";
+  button.innerText = "Message";
+  assert.equal(findMessageButton("LinaVale"), false, "button text alone is not enough without the blue target color");
+  button.style.backgroundColor = "rgb(8, 102, 255)";
+  button.innerText = "Continue";
+  const secondBlueButton = {
+    ...button,
+    style: { ...button.style },
+  };
+  main.querySelectorAll = () => [button, secondBlueButton];
+  assert.equal(findMessageButton("LinaVale"), false, "do not guess when multiple blue controls are visible");
+  globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
-  console.log("PASS: resolve the unique visible Message button from the currently rendered matching profile.");
+  console.log("PASS: resolve the unique visible blue control from the currently rendered matching profile.");
 }
 
 for (const label of ["Send", "Press Enter to send", "Send message", "Send (Enter)"]) {

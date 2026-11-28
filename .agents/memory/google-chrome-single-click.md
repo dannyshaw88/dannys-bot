@@ -125,11 +125,11 @@ Send DMs must process one settled Followers viewport at a time: wait for its vis
 
 **How to apply:** Keep the viewport stable through the profile/chat round trip, fail closed on unreadable screenshots or uncertain history, and never advance to another user after an unconfirmed send. Screenshot/OCR evidence is transient and must not be persisted.
 
-For profile readiness, require screenshot OCR to confirm the selected profile name, but do not require OCR to read the Message button label. Confirm the unique visible Message control from the live DOM and click that element.
+For Google Chrome Send DMs, identify the profile's Message control by its visible blue background, not its text label. Require the selected profile name to be present and exactly one visible blue primary control in the profile's main content. Keep one native Puppeteer element click.
 
-**Why:** Facebook rendered a valid profile and one visible Message button, but OCR could not read the button label and incorrectly stopped before clicking.
+**Why:** The user reported that the text-based lookup was not finding the blue Message button on Windows and explicitly asked to target it by color.
 
-**How to apply:** Use screenshots for visible identity and chat text; use live, recipient-scoped DOM checks for controls. Keep the stricter exact-text screenshot check for the chat message after sending.
+**How to apply:** Match the control's live computed blue background color while retaining profile identity, visibility, uniqueness, screenshot name confirmation, and the single-click boundary. Fail closed if no unique blue control is found.
 
 Every path leaving a profile—including an existing-chat skip—must restore the exact configured Followers page before the next scroll. Refuse to scroll whenever the active URL is not that configured page.
 
