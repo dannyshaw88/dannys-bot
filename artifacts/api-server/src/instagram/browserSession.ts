@@ -5388,7 +5388,7 @@ export async function runGoogleChromeDm(
     for (const key of readGoogleChromeDmPendingContacts(historyFile, senderAccount)) pendingContacts.add(key);
     const importedUrls = (options.alreadyMessagedUrls ?? []).filter(value => googleChromeDmRecipientKey(value));
     recordGoogleChromeDmContacts(historyFile, senderAccount, importedUrls);
-    await waitAtFixedCheckpoint(30, "after the configured URL loads");
+    await waitAtRandomCheckpoint(5, 10, "after the configured URL loads");
     if (isStopped()) return result;
 
     const collectEligibleProfiles = async () => session.page.evaluate(() => {
@@ -5577,7 +5577,7 @@ export async function runGoogleChromeDm(
       }
       log(`[googleChromeDm:${profileId}] Configured Followers URL restored before the return wait`, "browser");
       await captureWorkflowProbe("followers-return-domcontentloaded");
-      await waitAtFixedCheckpoint(60, "after returning to the configured Followers URL");
+      await waitAtRandomCheckpoint(5, 10, "after returning to the configured Followers URL");
       if (isStopped()) {
         log(`[googleChromeDm:${profileId}] Stop requested during the return wait; browser remains on the configured Followers URL`, "browser");
         return;

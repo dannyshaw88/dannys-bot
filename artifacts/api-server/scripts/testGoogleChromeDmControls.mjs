@@ -887,10 +887,14 @@ assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "histor
 assert(viewportScreenshotCount - viewportScreenshotsBefore >= 3, "capture list, profile, and restored-list screenshots");
 assert.equal(chatScreenshotCount - chatScreenshotsBefore, 2, "capture the chat before and after sending");
 assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
-assert(checkpointWaits[0] >= 10 && checkpointWaits[0] <= 15,
+assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
+  "wait 5–10 randomized seconds after the configured URL loads");
+assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
   "wait 10–15 randomized seconds after the profile settles");
-assert.deepEqual(checkpointWaits.slice(1), [30, 60],
-  "keep the 30-second Message pause and configured-URL return wait unchanged");
+assert.deepEqual(checkpointWaits.slice(2, 3), [30],
+  "keep the 30-second Message pause unchanged");
+assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
+  "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
   "poll for the recipient composer for at most 30 seconds after the initial pause");
 assert.equal(editor.isConnected, false);
@@ -1088,16 +1092,22 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(incremental.sent, 2);
   assert.deepEqual(sendScrollPasses, [0, 1], "send from the current viewport before scrolling for the next user");
   assert.equal(scrollPasses, 1, "scroll exactly once between the two users");
-  assert(checkpointWaits[0] >= 10 && checkpointWaits[0] <= 15,
+  assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
+    "wait 5–10 randomized seconds after the configured URL loads");
+  assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
     "use the profile-settle range before the first Message click");
-  assert.deepEqual(checkpointWaits.slice(1, 3), [30, 60],
-    "keep the Message pause and Followers-return wait unchanged");
+  assert.deepEqual(checkpointWaits.slice(2, 3), [30],
+    "keep the Message pause unchanged");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
+    "wait 5–10 randomized seconds after returning to the configured Followers URL");
+  assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[4] >= 10 && checkpointWaits[4] <= 15,
+  assert(checkpointWaits[5] >= 10 && checkpointWaits[5] <= 15,
     "use the profile-settle range before the second Message click");
-  assert.deepEqual(checkpointWaits.slice(5), [30, 60],
-    "keep the later Message pause and Followers-return wait unchanged");
+  assert.deepEqual(checkpointWaits.slice(6, 7), [30],
+    "keep the later Message pause unchanged");
+  assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
+    "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
   assert(incremental.attemptedUrls[0].endsWith("id=910"));
   assert(incremental.attemptedUrls[1].endsWith("id=911"));
