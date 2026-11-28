@@ -271,15 +271,20 @@ const {
   assert.equal(inspect(composer, "Haven rose"), false, "new-thread notice must settle");
   composer.__auraDmEmptySince = Date.now() - 2500;
   assert.equal(inspect(composer, "Haven rose"), "empty");
-  panel.innerText += " Previous message without row attributes";
-  assert.equal(inspect(composer, "Haven rose"), false, "unclassified text beside a new-thread notice stays unknown, not empty");
+  panel.innerText += " Check Link Below to Talk with me https://comechat.vip/mex12omi";
+  assert.equal(inspect(composer, "Haven rose"), "empty",
+    "profile text beside the explicit new-thread notice does not block the composer");
   panel.innerText = "Haven rose 1.3K people follow this Model. When you send a message, Haven rose will see your public info.";
+  rows = [row("Previous conversation message")];
+  assert.equal(inspect(composer, "Haven rose"), "existing",
+    "an actual conversation row still wins over the new-thread notice");
+  rows = [];
   rows = [row(
     "Haven rose 1.3K people follow this Model. When you send a message, Haven rose will see your public info.",
     true,
   )];
-  assert.equal(inspect(composer, "Haven rose"), false,
-    "a profile-information card inside a generic row is not message history");
+  assert.equal(inspect(composer, "Haven rose"), "empty",
+    "a profile-information card inside a generic row does not override the new-thread notice");
   rows = [row("You sent: Hello there")];
   assert.equal(inspect(composer, "Haven rose"), "existing",
     "actual message text in a row still wins over the nearby profile card");
@@ -492,6 +497,28 @@ globalThis.getComputedStyle = node => node.style;
   }, "diagnostics expose readiness signals without returning profile or message text");
   globalThis.document = oldDocument;
   console.log("PASS: composer diagnostics report only selector counts and recipient-match booleans.");
+}
+{
+  const oldDocument = globalThis.document;
+  const editor = new Node("editor");
+  editor.getAttribute = name => name === "role" ? "textbox" : null;
+  const close = new Node("button", "Close chat");
+  const heading = new Node("heading", "Ele Meko");
+  const chat = new Node("container", "", [heading, close, editor]);
+  chat.innerText = [
+    "Ele Meko",
+    "1.3K people follow this",
+    "Check Link Below to Talk with me",
+    "https://comechat.vip/mex12omi",
+    "When you send a message, Ele Meko will see your public info.",
+    "Aa",
+  ].join("\n");
+  editor.__auraDmEmptySince = Date.now() - 3_000;
+  globalThis.document = { querySelectorAll: selector => chat.querySelectorAll(selector) };
+  assert.equal(historyModule.inspectGoogleChromeDmHistory(editor, "Ele Meko"), "empty",
+    "the explicit new-chat notice stays authoritative when unrelated profile details share the panel");
+  globalThis.document = oldDocument;
+  console.log("PASS: Messenger's empty-chat notice is not blocked by profile-card text.");
 }
 {
   const oldDocument = globalThis.document;

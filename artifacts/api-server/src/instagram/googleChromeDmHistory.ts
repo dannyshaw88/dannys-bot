@@ -181,22 +181,11 @@ export function inspectGoogleChromeDmHistory(element: any, expectedName = ""): "
 
   // Do not infer an empty thread merely from an empty textbox or missing rows.
   // Require Facebook's explicit new-conversation notice, settled across polls.
+  // Messenger can include profile-card details in this same panel; those are
+  // not conversation history and must not block the explicit empty-thread marker.
   const text = String(chatPanel.innerText || chatPanel.textContent || "").replace(/\s+/g, " ");
   const notice = text.match(/when you send a message,?\s+.+?\s+(?:will|can) see your public info/i);
   if (notice) {
-    // A new-thread notice is only proof of an empty conversation if nothing else
-    // in this owned panel looks like message content. Unknown extra text must not
-    // be treated as empty during reconciliation of an interrupted send.
-    const otherText = text.replace(notice[0], "")
-      .replace(new RegExp(expectedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "")
-      .replace(/\b\d+(?:[.,]\d+)?\s*[kmb]?\s+people follow this\b/ig, "")
-      .replace(/\bmodel\b/ig, "")
-      .replace(/\b(?:active now|available|close chat|send|more options|aa)\b/ig, "")
-      .replace(/[\s:·•.,!?-]+/g, "").trim();
-    if (otherText) {
-      delete element.__auraDmEmptySince;
-      return false;
-    }
     element.__auraDmEmptySince ??= Date.now();
     return Date.now() - element.__auraDmEmptySince >= 2000 ? "empty" : false;
   }
