@@ -33,8 +33,6 @@ import { inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
 import {
   classifyGoogleChromeDmHistoryScreenshot,
   getGoogleChromeDmChatScreenshotBounds,
-  googleChromeDmScreenshotContainsConfiguredMessage,
-  googleChromeDmScreenshotContainsText,
   recognizeGoogleChromeDmScreenshot,
 } from "./googleChromeDmScreenshot";
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
@@ -5634,14 +5632,25 @@ export async function runGoogleChromeDm(
       if (!image?.byteLength) throw new Error("The conversation screenshot could not be captured.");
       const screenshotMs = Date.now() - stageStartedAt;
       stageStartedAt = Date.now();
-      const text = await recognizeGoogleChromeDmScreenshot(image, 8_000, 2);
+      let text = "";
+      let ocrError: string | undefined;
+      stageStartedAt = Date.now();
+      try {
+        text = await recognizeGoogleChromeDmScreenshot(image, 8_000, 2);
+      } catch (error: any) {
+        ocrError = String(error?.message ?? error).slice(0, 240);
+        log(
+          `[googleChromeDm:${profileId}] Chat screenshot OCR unavailable; using Facebook's chat-panel state: ${ocrError}`,
+          "browser",
+        );
+      }
       log(
         `[googleChromeDm:${profileId}] Chat screenshot timing: settle=${settleMs}ms, bounds=${boundsMs}ms, ` +
         `panel=${bounds.width}x${bounds.height}, capture=${screenshotMs}ms, ` +
         `OCR=${Date.now() - stageStartedAt}ms, total=${Date.now() - captureStartedAt}ms.`,
         "browser",
       );
-      return { image, text };
+      return { image, text, ocrError };
     };
     const loadSettledViewport = async () => {
       const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
@@ -5986,19 +5995,6 @@ export async function runGoogleChromeDm(
       try {
         const recipientKey = googleChromeDmRecipientKey(candidate.url);
         const pendingAttempt = !!recipientKey && pendingContacts.has(recipientKey);
-        const screenshotStartedAt = Date.now();
-        const screenshot = await captureChatScreenshot(composer);
-        const configuredMessageVisible = googleChromeDmScreenshotContainsConfiguredMessage(
-          screenshot.text, candidate.name, messages,
-        );
-        let screenshotHistory = classifyGoogleChromeDmHistoryScreenshot(screenshot.text, candidate.name);
-        await captureWorkflowProbe("chat-screenshot-completed");
-        log(
-          `[googleChromeDm:${profileId}] ${expectedProfileKey}: chat screenshot/OCR finished ` +
-          `${Date.now() - screenshotStartedAt}ms after capture began ` +
-          `(${Date.now() - messageClickedAt}ms after Message click).`,
-          "browser",
-        );
         stopChatNetworkTrace?.();
         stopChatNetworkTrace = null;
         let history: "existing" | "empty" | false = false;
@@ -6009,16 +6005,29 @@ export async function runGoogleChromeDm(
         const historyWaitMs = Date.now() - historyStartedAt;
         history = await historyHandle?.jsonValue().catch(() => false) ?? false;
         await historyHandle?.dispose();
-        const configuredMessageConfirmed = configuredMessageVisible && history === "existing";
-        if (configuredMessageConfirmed) screenshotHistory = "existing";
+        await captureWorkflowProbe("chat-history-checked", candidate.name);
+        let screenshotHistory: "existing" | "empty" | "unknown" = "unknown";
+        let screenshotOcrError: string | undefined;
+        if (history === false) {
+          const screenshotStartedAt = Date.now();
+          const screenshot = await captureChatScreenshot(composer);
+          screenshotHistory = classifyGoogleChromeDmHistoryScreenshot(screenshot.text, candidate.name);
+          screenshotOcrError = screenshot.ocrError;
+          await captureWorkflowProbe("chat-screenshot-fallback-completed", candidate.name);
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: DOM chat history unavailable; ` +
+            `screenshot fallback=${screenshotHistory}, OCR error=${screenshotOcrError ?? "none"}, ` +
+            `elapsed=${Date.now() - screenshotStartedAt}ms.`,
+            "browser",
+          );
+        }
         log(
-          `[googleChromeDm:${profileId}] ${expectedProfileKey}: conversation screenshot captured ` +
-          `(${screenshot.image.byteLength} bytes); OCR=${screenshotHistory}, ` +
-          `configured message confirmed in message rows=${configuredMessageConfirmed}, DOM history=${history}; ` +
+          `[googleChromeDm:${profileId}] ${expectedProfileKey}: conversation state ` +
+          `DOM history=${history || "unknown"}, screenshot fallback=${screenshotHistory}; ` +
           `history wait=${historyWaitMs}ms, pending=${pendingAttempt}, saved=${alreadyMessaged.has(recipientKey ?? "")}`,
           "browser",
         );
-        if (screenshotHistory === "existing" && history === "existing") {
+        if (history === "existing") {
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
           if (recipientKey) {
             alreadyMessaged.add(recipientKey);
@@ -6026,7 +6035,7 @@ export async function runGoogleChromeDm(
           }
           result.skipped++;
           filterCounts.alreadyMessaged++;
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot shows existing conversation text; no message entered`, "browser");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; no message entered`, "browser");
           const close = await composer.evaluateHandle(findGoogleChromeDmControl, "close");
           try {
             const button = close.asElement();
@@ -6040,44 +6049,41 @@ export async function runGoogleChromeDm(
           await returnToFollowersViewport(candidate.name);
           break;
         }
-        if (screenshotHistory === "existing" && history !== "existing") {
+        if (screenshotHistory === "existing") {
           result.failed++;
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: chat-only screenshot and chat-panel history disagreed ` +
-            `(OCR=${screenshotHistory}, panel=${history || "unknown"}); refusing to mark previously messaged or type`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot fallback showed conversation text ` +
+            `while DOM history was ${history || "unknown"}; refusing to type`,
             "browser",
           );
           emit(
-            "The chat screenshot and this chat's message rows disagreed. Leaving it open without typing or marking the recipient as already messaged.",
+            "The chat screenshot showed conversation text but Facebook's chat panel could not confirm its history. Leaving it open without typing.",
             "fail",
           );
           break;
         }
-        if (history === "existing" && screenshotHistory !== "existing") {
+        if (history !== "empty" && screenshotHistory !== "empty") {
           result.failed++;
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: chat-panel history was not confirmed by screenshot ` +
-            `(OCR=${screenshotHistory}); refusing to skip or type`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: neither Facebook's chat panel nor screenshot fallback ` +
+            `confirmed an empty conversation (DOM=${history || "unknown"}, OCR=${screenshotHistory}, ` +
+            `OCR error=${screenshotOcrError ?? "none"})`,
             "browser",
           );
-          emit(
-            "This chat contains message rows, but the screenshot did not confirm their text. Leaving it open without typing or changing history.",
-            "fail",
-          );
-          break;
-        }
-        if (screenshotHistory === "unknown") {
-          result.failed++;
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot/history did not prove a rendered empty thread`, "browser");
           emit(
             pendingAttempt
-              ? "A prior send is unconfirmed and the chat screenshot does not prove the conversation is empty. Leaving it open and stopping; no retry was made."
-              : "The chat screenshot did not clearly prove an empty conversation. Leaving it open and stopping without sending.",
+              ? "A prior send is unconfirmed and the chat could not be confirmed empty. Leaving it open; no retry was made."
+              : "Facebook's chat panel could not confirm an empty conversation. Leaving it open without sending.",
             "fail",
           );
           break;
         }
-        if (screenshotHistory === "empty" && history === false) {
+        if (history === "empty") {
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's chat panel confirms a new empty conversation; no screenshot OCR needed`,
+            "browser",
+          );
+        } else if (screenshotHistory === "empty") {
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: the screenshot clearly shows Facebook's ` +
             `new-conversation notice; continuing despite the chat-panel DOM history being unavailable`,
@@ -6087,12 +6093,12 @@ export async function runGoogleChromeDm(
         if (pendingAttempt) {
           clearGoogleChromeDmPendingContacts(historyFile, senderAccount, [candidate.url]);
           pendingContacts.delete(recipientKey!);
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot and settled history prove the earlier attempt is absent`, "browser");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the empty chat confirms the earlier attempt is absent`, "browser");
         }
         if (recipientKey && alreadyMessaged.has(recipientKey)) {
           clearGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
           alreadyMessaged.delete(recipientKey);
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: cleared a stale saved-history marker because the screenshot showed an empty thread`, "browser");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: cleared a stale saved-history marker because the chat is empty`, "browser");
         }
         const messageIndex = Math.floor(Math.random() * messages.length);
         const message = personalizeGoogleChromeDmMessage(messages[messageIndex], candidate.name);
@@ -6191,23 +6197,11 @@ export async function runGoogleChromeDm(
           : false;
         if (confirmationHandle) await confirmationHandle.dispose().catch(() => {});
         if (confirmed) {
-          const sentScreenshot = await captureChatScreenshot(composer);
-          const screenshotConfirmed = googleChromeDmScreenshotContainsText(sentScreenshot.text, message);
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: post-send screenshot captured ` +
-            `(${sentScreenshot.image.byteLength} bytes); exact message OCR-visible=${screenshotConfirmed}`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook rendered the exact outgoing text ` +
+            `in a visible message row inside the selected conversation`,
             "browser",
           );
-          if (!screenshotConfirmed) {
-            result.failed++;
-            emit(
-              "The message appeared in the page structure, but the screenshot did not visibly confirm its text. " +
-              "Leaving the chat open and stopping; the recipient will be rechecked before any retry.",
-              "fail",
-            );
-            uncertainSend = true;
-            break;
-          }
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
           if (recipientKey) {
             pendingContacts.delete(recipientKey);

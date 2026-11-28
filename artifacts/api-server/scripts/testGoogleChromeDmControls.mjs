@@ -703,6 +703,7 @@ let scrollPages = [];
 const scrollLocations = [];
 let historyVerdict = "empty";
 let screenshotHistoryOverride = "";
+let screenshotOcrUnavailable = false;
 let hideSentTextInScreenshot = false;
 let senderId = "42";
 let facebookCookieMissing = false;
@@ -822,6 +823,7 @@ const dispatcherScreenshotModule = {
     const name = current?.name ?? "Haven rose";
     if (kind === "viewport-screenshot") return name;
     events.push("chat-ocr");
+    if (screenshotOcrUnavailable) throw new Error("spawn tesseract ENOENT");
     if (screenshotHistoryOverride === "empty-once") {
       screenshotHistoryOverride = "";
       return `${name} When you send a message, ${name} will see your public info. Aa Close chat`;
@@ -918,16 +920,16 @@ assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
 for (const stage of [
   "before-configured-url", "configured-url-domcontentloaded", "initial-followers-collected",
   "before-profile-navigation", "profile-domcontentloaded", "before-message-click",
-  "message-click-plus-30s", "message-chat-ready", "chat-screenshot-completed",
+  "message-click-plus-30s", "message-chat-ready", "chat-history-checked",
   "composer-typed", "send-clicked", "followers-return-domcontentloaded", "followers-return-settled",
 ]) {
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes(`Workflow render probe ${stage}:`) && line.includes('"taskDeltaMs"')),
   `record renderer workload at ${stage}`);
 }
-assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close"]);
+assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
 assert(viewportScreenshotCount - viewportScreenshotsBefore >= 2, "capture the list and restored-list screenshots");
-assert.equal(chatScreenshotCount - chatScreenshotsBefore, 2, "capture the chat before and after sending");
+assert.equal(chatScreenshotCount - chatScreenshotsBefore, 0, "DOM-confirmed empty chats and sends do not require screenshot OCR");
 assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
@@ -985,33 +987,20 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: an empty opening viewport scrolls the Followers list before waiting for rows.");
 }
 {
-  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=913", name: "Screenshot Existing" }];
-  screenshotHistoryOverride = "existing";
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=913", name: "No Tesseract" }];
+  screenshotOcrUnavailable = true;
   historyVerdict = "empty";
   events.length = 0; waits = 0;
-  checkpointWaits.length = 0;
-  const returnsBeforeSkip = followersReturnCount;
-  const scrollLocationsBeforeSkip = scrollLocations.length;
-  const configuredUrl = "https://www.facebook.com/profile.php?id=999&sk=followers";
-  backLocationOverride = "https://www.facebook.com/profile.php?id=888&sk=followers";
-  const screenshotExisting = await runGoogleChromeDm(10_000_000, {
-    url: configuredUrl,
-    message: "Local fixture only", amount: 1, skipAlreadyMessaged: true,
+  const withoutTesseract = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1,
   });
-  assert.equal(screenshotExisting.sent, 0);
-  assert.equal(screenshotExisting.skipped, 0, "a screenshot OCR positive alone must not mark the recipient as previously messaged");
-  assert.equal(screenshotExisting.failed, 1, "a mismatch between the screenshot and this chat's message rows fails closed");
-  assert(!events.includes("send") && !events.includes("composer"),
-    "conflicting evidence leaves the chat untouched");
-  assert(events.includes("history"), "check message rows only in the panel owning the verified composer");
-  assert.equal(
-    followersReturnCount - returnsBeforeSkip,
-    0,
-    "leave a conflicting chat open for inspection instead of treating it as a confirmed skip",
-  );
-  assert.equal(scrollLocations.length, scrollLocationsBeforeSkip, "never scroll after conflicting chat evidence");
-  screenshotHistoryOverride = "";
-  backLocationOverride = "";
+  assert.equal(withoutTesseract.sent, 1,
+    "a Facebook DOM-confirmed empty chat can be typed into and sent without the Tesseract executable");
+  assert.equal(sentMessageText, "Local fixture only", "the intended text was in the composer when Send was clicked");
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
+  assert(!events.includes("chat-ocr"), "skip OCR entirely when Facebook confirms the chat is empty");
+  screenshotOcrUnavailable = false;
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
@@ -1076,7 +1065,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(unrendered.sent, 0, "an emptied composer without a rendered message is not counted as sent");
   assert.equal(unrendered.failed, 1);
   assert.equal(unrendered.attempted, 1, "stop after the first unconfirmed Send click");
-  assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "history", "composer", "send", "render"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render"]);
   assert.equal(readPendingContacts(path.join(historyDirectory, "google-chrome-dm-history.json"), senderId).has("id:777"), true,
     "keep an uncertain attempt pending for conversation reconciliation");
   assert.equal(readContactsFromHistory(path.join(historyDirectory, "google-chrome-dm-history.json"), senderId).has("id:777"), false,
@@ -1104,19 +1093,20 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   hideSentTextInScreenshot = true;
   renderMessageOnSend = true;
   events.length = 0; waits = 0;
-  const screenshotUnconfirmed = await runGoogleChromeDm(10_000_000, {
+  const domConfirmed = await runGoogleChromeDm(10_000_000, {
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
     message: "Local fixture only", amount: 1,
   });
-  assert.equal(screenshotUnconfirmed.sent, 0);
-  assert.equal(screenshotUnconfirmed.failed, 1, "DOM-only visible text is not enough without screenshot OCR");
-  assert(events.includes("send") && !events.includes("close"), "keep the chat open when screenshot OCR cannot see the message");
+  assert.equal(domConfirmed.sent, 1, "the exact visible message row confirms a send without OCR");
+  assert.equal(domConfirmed.failed, 0);
+  assert(events.includes("send") && events.includes("close") && !events.includes("chat-ocr"),
+    "confirm and close the chat using Facebook's visible message row without screenshot OCR");
   hideSentTextInScreenshot = false;
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
-  console.log("PASS: neither history nor sent state advances without screenshot-confirmed visible text.");
+  console.log("PASS: Facebook's chat-panel history and exact visible outgoing row work without screenshot OCR.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=910", name: "First Scroll User" }];
@@ -1171,7 +1161,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve a detached Message button and use one fresh native click");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-detached", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close",
+    "navigate", "navigate", "message-detached", "message", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -1183,7 +1173,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve and retry a Message control with no clickable point");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-not-clickable", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close",
+    "navigate", "navigate", "message-not-clickable", "message", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -1195,7 +1185,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(delayed.sent, 1, "continue looking for the profile Message control after repeated timeouts");
   assert.equal(delayedMessageButtonWaits, 4);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
   messageButtonAvailableAfterTimeouts = 0;
 }
 {
@@ -1229,9 +1219,9 @@ assert.equal(two.sent, 2);
 assert.equal(gaps.length, 1, "one random gap between two successful messages");
 assert(gaps[0].seconds >= 0.03 && gaps[0].seconds <= 0.05);
 assert(gaps[0].elapsed >= 29);
-assert.deepEqual(events, [
-  "navigate", "navigate", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close",
-  "delay", "navigate", "message", "chat-ocr", "history", "composer", "send", "render", "chat-ocr", "close",
+  assert.deepEqual(events, [
+  "navigate", "navigate", "message", "history", "composer", "send", "render", "close",
+  "delay", "navigate", "message", "history", "composer", "send", "render", "close",
 ]);
 fixtureCandidates = [
   { url: "https://www.facebook.com/profile.php?id=123", name: "Haven rose", photoUrl },
@@ -1353,7 +1343,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "chat-ocr", "history", "close"], "existing conversation is closed without typing or sending");
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"], "existing conversation is closed without typing or sending");
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
