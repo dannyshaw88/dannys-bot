@@ -934,7 +934,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     const amount = sendDmAmountEnabled && amountMin !== null && amountMax !== null
       ? Math.floor(amountMin + Math.random() * (amountMax - amountMin + 1))
       : undefined;
-    let savedProgress: { url?: string; cursor?: number; messagedUrls?: string[] } = {};
+    let savedProgress: {
+      url?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
+    } = {};
     try {
       savedProgress = JSON.parse(sendDmProgress || "{}");
     } catch {
@@ -944,7 +946,19 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter(value => typeof value === "string").slice(-5000)
       : [];
-    const startIndex = continueWhereLeftOff && sameTarget && !skipAlreadyMessaged
+    const continuing = continueWhereLeftOff && sameTarget;
+    const processedUrls = continuing
+      ? [...new Set([
+        ...(Array.isArray(savedProgress.processedUrls)
+          ? savedProgress.processedUrls.filter(value => typeof value === "string")
+          : []),
+        ...(skipAlreadyMessaged ? alreadyMessagedUrls : []),
+      ])].slice(-5000)
+      : [];
+    const startScrollPasses = continuing && Number.isFinite(savedProgress.scrollPasses)
+      ? Math.max(0, Math.floor(Number(savedProgress.scrollPasses)))
+      : 0;
+    const startIndex = continuing
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
     const stopAfterMinutes = sendDmStopLimitsEnabled ? parsePositive(sendDmStopMinutes) ?? undefined : undefined;
@@ -974,7 +988,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
           stopAfterMinutes,
           skipAlreadyMessaged,
           alreadyMessagedUrls,
+          processedUrls,
           startIndex,
+          startScrollPasses,
           girlsOnly: sendDmGirlsOnly,
         }),
       });
@@ -988,10 +1004,15 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       const newMessagedUrls = Array.isArray(data.sentUrls)
         ? data.sentUrls.filter((value: unknown): value is string => typeof value === "string")
         : [];
+      const processedThisRun = Array.isArray(data.processedUrls)
+        ? data.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+        : [];
       const progress = {
         url: parsedUrl.href,
         cursor: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
         messagedUrls: [...new Set([...alreadyMessagedUrls, ...newMessagedUrls])].slice(-5000),
+        processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
+        scrollPasses: Number.isFinite(data.scrollPasses) ? Math.max(0, data.scrollPasses) : startScrollPasses,
       };
       setSendDmProgress(JSON.stringify(progress));
     } catch (error: any) {

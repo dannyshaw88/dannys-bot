@@ -4886,7 +4886,11 @@ export async function registerInstagramRoutes(
           failed: 0,
           attemptedUrls: [],
           sentUrls: [],
+          processedUrls: Array.isArray(body.processedUrls)
+            ? body.processedUrls.filter((value: unknown): value is string => typeof value === "string").slice(-5000)
+            : [],
           nextIndex: numberOrUndefined(body.startIndex) ?? 0,
+          scrollPasses: numberOrUndefined(body.startScrollPasses) ?? 0,
           stopped: true,
           notice: "Stopped before the browser run began.",
         });
@@ -4906,10 +4910,14 @@ export async function registerInstagramRoutes(
         alreadyMessagedUrls: Array.isArray(body.alreadyMessagedUrls)
           ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
           : [],
+        processedUrls: Array.isArray(body.processedUrls)
+          ? body.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+          : [],
         excludedNameTokens: Array.isArray(body.excludedNameTokens)
           ? body.excludedNameTokens.filter((value): value is string => typeof value === "string").slice(0, 500)
           : [],
         startIndex: numberOrUndefined(body.startIndex),
+        startScrollPasses: numberOrUndefined(body.startScrollPasses),
       }, runReservation);
       res.json({ ok: true, ...result });
     } catch (err: any) {

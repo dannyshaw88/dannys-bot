@@ -661,6 +661,8 @@ editor.type = async text => { editor.innerText = text; };
 let messageRendered = true;
 let renderMessageOnSend = true;
 let sentMessageText = "";
+const sentRecipientIds = [];
+let failComposerEvaluateHandle = false;
 const pageListeners = new Map();
 const emitPageEvent = (event, ...args) => {
   for (const listener of pageListeners.get(event) ?? []) listener(...args);
@@ -672,6 +674,7 @@ send.click = async () => {
   sendScrollPasses.push(scrollPasses);
   sentMessageText = editor.innerText;
   lastSentRecipientId = new URL(location).searchParams.get("id") ?? "";
+  sentRecipientIds.push(lastSentRecipientId);
   editor.innerText = "";
   messageRendered = renderMessageOnSend;
 };
@@ -684,7 +687,12 @@ const wrap = value => ({
     click: () => value.click(),
     type: text => value.type(text),
     evaluate: fn => fn(value),
-    evaluateHandle: async (fn, ...args) => wrap(fn(value, ...args)),
+    evaluateHandle: async (fn, ...args) => {
+      if (failComposerEvaluateHandle && value === editor && location.includes("id=620")) {
+        throw new Error("Runtime.callFunctionOn timed out");
+      }
+      return wrap(fn(value, ...args));
+    },
   } : null,
   jsonValue: async () => value,
   dispose: async () => {},
@@ -1136,6 +1144,69 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: Facebook's chat-panel history and exact visible outgoing row work without screenshot OCR.");
 }
 {
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=620", name: "Already Messaged" },
+    { url: "https://www.facebook.com/profile.php?id=621", name: "Next Recipient" },
+  ];
+  historyVerdict = url => url.includes("id=620") ? "existing" : "empty";
+  failComposerEvaluateHandle = true;
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  const returnsBefore = followersReturnCount;
+  const afterExistingChat = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, skipAlreadyMessaged: true,
+    delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(afterExistingChat.sent, 1,
+    "an existing chat must be skipped and the next eligible user processed");
+  assert.equal(afterExistingChat.skipped, 1);
+  assert.equal(afterExistingChat.failed, 0);
+  assert.deepEqual(sentRecipientIds, ["621"]);
+  assert.equal(followersReturnCount - returnsBefore, 2,
+    "return to the Followers list after both the skipped chat and the successful send");
+  assert(afterExistingChat.processedUrls.some(url => url.includes("id=620")));
+  assert(afterExistingChat.processedUrls.some(url => url.includes("id=621")));
+  assert(!globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("id:620") && line.includes("Message attempt failed")),
+  "never attempt the timed-out Close-control evaluation for an existing chat");
+  failComposerEvaluateHandle = false;
+  historyVerdict = "empty";
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: existing chats are skipped without the timed-out Close lookup, then scanning continues.");
+}
+{
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];
+  scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=456", name: "Resume Recipient" }]];
+  scrollPasses = 0;
+  collectFixture = null;
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  const resumed = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+    processedUrls: ["https://www.facebook.com/profile.php?id=123"],
+    startScrollPasses: 1,
+  });
+  assert.equal(resumed.sent, 1);
+  assert.deepEqual(sentRecipientIds, ["456"],
+    "resume at the saved scroll position instead of processing the first viewport again");
+  assert.equal(resumed.scrollPasses, 1);
+  assert(resumed.processedUrls.some(url => url.includes("id=123")));
+  assert(resumed.processedUrls.some(url => url.includes("id=456")));
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  scrollPages = [];
+  collectFixture = null;
+  scrollPasses = 0;
+  console.log("PASS: saved scroll count and processed profile identities resume the list without reprocessing prior users.");
+}
+{
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=910", name: "First Scroll User" }];
   collectFixture = null;
   scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=911", name: "Second Scroll User" }]];
@@ -1370,11 +1441,12 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"], "existing conversation is closed without typing or sending");
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history"],
+    "existing conversation is skipped without a separate Close-control call");
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
-    "disk history is still confirmed against a screenshot before skipping");
+    "disk history is still confirmed against the live conversation before skipping");
   fixtureCandidates = [{ url: "https://m.facebook.com/people/Haven/600/?ref=followers", name: "Haven rose", photoUrl }];
   events.length = 0; waits = 0;
   assert.equal((await runGoogleChromeDm(10_000_000, options)).sent, 0);

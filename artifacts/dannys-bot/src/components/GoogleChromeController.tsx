@@ -188,13 +188,27 @@ export function GoogleChromeController() {
       return;
     }
 
-    let savedProgress: { url?: string; cursor?: number; messagedUrls?: string[] } = {};
+    let savedProgress: {
+      url?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
+    } = {};
     try { savedProgress = JSON.parse(progress || "{}"); } catch {}
     const sameTarget = savedProgress.url === target.href;
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
       : [];
-    const startIndex = continueWhereLeftOff && sameTarget && !skipAlreadyMessaged
+    const continuing = continueWhereLeftOff && sameTarget;
+    const processedUrls = continuing
+      ? [...new Set([
+        ...(Array.isArray(savedProgress.processedUrls)
+          ? savedProgress.processedUrls.filter((value): value is string => typeof value === "string")
+          : []),
+        ...(skipAlreadyMessaged ? alreadyMessagedUrls : []),
+      ])].slice(-5000)
+      : [];
+    const startScrollPasses = continuing && Number.isFinite(savedProgress.scrollPasses)
+      ? Math.max(0, Math.floor(Number(savedProgress.scrollPasses)))
+      : 0;
+    const startIndex = continuing
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
     const amount = amountEnabled && minAmount !== null && maxAmount !== null
@@ -226,7 +240,9 @@ export function GoogleChromeController() {
           stopAfterMinutes,
           skipAlreadyMessaged,
           alreadyMessagedUrls,
+          processedUrls,
           startIndex,
+          startScrollPasses,
           girlsOnly,
         }),
       });
@@ -236,10 +252,15 @@ export function GoogleChromeController() {
       const sentUrls = Array.isArray(data.sentUrls)
         ? data.sentUrls.filter((value: unknown): value is string => typeof value === "string")
         : [];
+      const processedThisRun = Array.isArray(data.processedUrls)
+        ? data.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+        : [];
       setProgress(JSON.stringify({
         url: target.href,
         cursor: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
         messagedUrls: [...new Set([...alreadyMessagedUrls, ...sentUrls])].slice(-5000),
+        processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
+        scrollPasses: Number.isFinite(data.scrollPasses) ? Math.max(0, data.scrollPasses) : startScrollPasses,
       }));
       if (typeof data.notice === "string" && data.notice) {
         toast({ title: "Send DMs stopped", description: data.notice, variant: "destructive" });

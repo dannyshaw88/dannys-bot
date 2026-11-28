@@ -5093,8 +5093,10 @@ type GoogleChromeDmOptions = {
   skipAlreadyMessaged?: boolean;
   girlsOnly?: boolean;
   alreadyMessagedUrls?: string[];
+  processedUrls?: string[];
   excludedNameTokens?: string[];
   startIndex?: number;
+  startScrollPasses?: number;
 };
 
 type GoogleChromeDmResult = {
@@ -5106,7 +5108,9 @@ type GoogleChromeDmResult = {
   failed: number;
   attemptedUrls: string[];
   sentUrls: string[];
+  processedUrls: string[];
   nextIndex: number;
+  scrollPasses: number;
   stopped: boolean;
 };
 
@@ -5208,8 +5212,9 @@ export async function runGoogleChromeDm(
   };
   const result: GoogleChromeDmResult = {
     totalEligible: 0, attempted: 0, sent: 0, skipped: 0, failed: 0,
-    attemptedUrls: [], sentUrls: [], nextIndex: Math.max(0, Math.floor(options.startIndex ?? 0)),
-    stopped: false,
+    attemptedUrls: [], sentUrls: [], processedUrls: [],
+    nextIndex: Math.max(0, Math.floor(options.startIndex ?? 0)),
+    scrollPasses: 0, stopped: false,
   };
 
   const cleanUrl = (value: string) => {
@@ -5459,6 +5464,16 @@ export async function runGoogleChromeDm(
       return "";
     }
   };
+  const processedUrlByKey = new Map<string, string>();
+  for (const value of options.processedUrls ?? []) {
+    const key = profileKey(value);
+    if (key) processedUrlByKey.set(key, cleanUrl(value));
+  }
+  const markProcessed = (value: string) => {
+    const key = profileKey(value);
+    if (key) processedUrlByKey.set(key, cleanUrl(value));
+    result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
+  };
   try {
     emit("Run started.");
     startChatNetworkTrace("Full workflow");
@@ -5570,16 +5585,38 @@ export async function runGoogleChromeDm(
 
     const targetSends = Math.min(amount, userLimit);
     const discovered = new Map<string, { url: string; name: string; photoUrl?: string }>();
-    const processed = new Set<string>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
     let scrollPasses = 0;
+    const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
     let candidates = await collectEligibleProfiles();
-    if (!candidates.length && !isStopped()) {
+    if (startScrollPasses > 0 && !isStopped()) {
+      emit(`Restoring the saved Followers position (${startScrollPasses} scrolls).`);
+      for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
+        const scrollState = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+        if (!scrollState.scrolled) {
+          log(
+            `[googleChromeDm:${profileId}] Saved Followers position reached the list end after ` +
+            `${restored} of ${startScrollPasses} scrolls.`,
+            "browser",
+          );
+          break;
+        }
+        scrollPasses++;
+        result.scrollPasses = scrollPasses;
+        candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+      }
+      log(
+        `[googleChromeDm:${profileId}] Restored Followers position after ${scrollPasses} scrolls; ` +
+        `${candidates.length} profiles are visible.`,
+        "browser",
+      );
+    } else if (!candidates.length && !isStopped()) {
       // Search the next Followers viewport immediately instead of waiting for
       // the empty opening viewport to time out before the first scroll.
       const initialScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
       if (initialScroll.scrolled) {
         scrollPasses++;
+        result.scrollPasses = scrollPasses;
         emit("Scrolled the Followers list to search the next viewport.");
         await waitAtRandomCheckpoint(5, 10, "after scrolling the configured Followers page");
       }
@@ -5701,10 +5738,10 @@ export async function runGoogleChromeDm(
           ...visibleCandidate,
           photoUrl: visibleCandidate.photoUrl ?? previous?.photoUrl,
         });
-        if (processed.has(key)) continue;
+        if (processedUrlByKey.has(key)) continue;
         const reason = candidateFilterReason(visibleCandidate);
-        processed.add(key);
         if (reason) {
+          markProcessed(visibleCandidate.url);
           result.skipped++;
           filterCounts[reason]++;
           continue;
@@ -5731,6 +5768,7 @@ export async function runGoogleChromeDm(
           break;
         }
         scrollPasses++;
+        result.scrollPasses = scrollPasses;
         await waitAtRandomCheckpoint(5, 10, "after scrolling the configured Followers page");
         if (isStopped()) break;
         const settled = await loadSettledViewport();
@@ -6029,6 +6067,7 @@ export async function runGoogleChromeDm(
         );
         if (history === "existing") {
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
+          markProcessed(candidate.url);
           if (recipientKey) {
             alreadyMessaged.add(recipientKey);
             pendingContacts.delete(recipientKey);
@@ -6036,16 +6075,9 @@ export async function runGoogleChromeDm(
           result.skipped++;
           filterCounts.alreadyMessaged++;
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; no message entered`, "browser");
-          const close = await composer.evaluateHandle(findGoogleChromeDmControl, "close");
-          try {
-            const button = close.asElement();
-            if (!button) { result.failed++; break; }
-            await button.click();
-            const closed = await session.page.waitForFunction((element: any) => !element.isConnected,
-              { timeout: 5_000, polling: 100 }, composer).catch(() => null);
-            if (!closed) { result.failed++; break; }
-            await closed.dispose();
-          } finally { await close.dispose(); }
+          // Returning to the list discards this profile's Messenger panel.
+          // A separate Close-control evaluation can time out on Facebook's
+          // busy renderer and incorrectly abort the entire list scan.
           await returnToFollowersViewport(candidate.name);
           break;
         }
@@ -6203,6 +6235,7 @@ export async function runGoogleChromeDm(
             "browser",
           );
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
+          markProcessed(candidate.url);
           if (recipientKey) {
             pendingContacts.delete(recipientKey);
             alreadyMessaged.add(recipientKey);
@@ -6311,6 +6344,8 @@ export async function runGoogleChromeDm(
       `Run finished: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
       result.failed ? "fail" : "ok",
     );
+    result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
+    result.scrollPasses = scrollPasses;
     return result;
   } catch (error: any) {
     const reason = String(error?.message ?? error ?? "unknown error").slice(0, 500);

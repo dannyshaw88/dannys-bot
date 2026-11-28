@@ -167,4 +167,5 @@
 - [Button overlay positioning](button-overlay-positioning.md) — position toolbar overlays through wrappers so shared Button elevation does not override their layout
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
 - [Standalone Chrome resource profile](google-chrome-resource-profile.md) — keep mass-account renderer, heap, and cache limits off the single-user Google Chrome browser
+- [Google Chrome DM list continuation](google-chrome-dm-resume.md) — persist processed profiles and scroll passes; existing chats skip directly back to the list without a Close evaluation
 - [Facebook chat-history detection](google-chrome-new-thread-ocr.md) — use chat DOM first; packaged Windows Electron may lack Tesseract, so OCR must never block normal typing or send confirmation
