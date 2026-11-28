@@ -2455,7 +2455,7 @@ export async function getOrCreateSession(
     "--new-window",
     "--no-first-run",
     "--no-default-browser-check",
-    "--window-size=1280,800",
+    "--start-maximized",
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ...userDataArg,
   ];
@@ -2478,6 +2478,7 @@ export async function getOrCreateSession(
       headless: isStandaloneGoogleChrome ? !IS_ELECTRON_EB : true,
       executablePath,
       args: fullArgs,
+      ...(isStandaloneGoogleChrome ? { defaultViewport: null } : {}),
       ignoreHTTPSErrors: true,
     });
     console.log(`[EB-DEBUG][browserSession] browser launched successfully ✓`);
@@ -2499,7 +2500,9 @@ export async function getOrCreateSession(
   // produce screenshots at ~1082×2402 (412×915 @ 2.625x scale) which, when drawn
   // onto the 1280×760 canvas, cause severe stretching.  Force desktop dimensions so
   // the Puppeteer screenshot always matches the canvas size exactly.
-  await page.setViewport({ width: 1280, height: 760 });
+  if (!isStandaloneGoogleChrome) {
+    await page.setViewport({ width: 1280, height: 760 });
+  }
 
   // Authenticate proxy if credentials supplied — HTTP proxies only.
   // page.authenticate() handles the 407 Proxy Auth challenge Chromium receives on CONNECT.
