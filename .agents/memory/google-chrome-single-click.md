@@ -166,3 +166,9 @@ The user reported that manual scrolling, profile visits, and chat opens load alm
 **Why:** This manual-versus-macro comparison is the user's confirmed reproduction condition; adding more fixed waits does not diagnose it.
 
 **How to apply:** Investigate automation-specific navigation, scans, screenshots, and preview throttling. Distinguish delayed preview frames from a slow renderer, and measure complete downloads rather than response headers before attributing delays to Facebook.
+
+Do not describe Send DMs as working based on fixture or browser-boundary regression tests alone. A complete macro test must cover the real signed-in Windows Chrome flow, including scrolling the configured Followers list, opening a profile and conversation, typing into that conversation's composer, and confirming the exact outgoing message.
+
+**Why:** The user clarified that prior checks did not test the whole macro and reported that the real run did not scroll. The available Replit workflow logs are not evidence that the Windows macro executed.
+
+**How to apply:** State exactly which layers were tested. Before claiming end-to-end success, verify the complete flow on the user's actual desktop app or inspect logs from that exact run; never treat passing fixtures, a successful build, or unrelated preview logs as proof.

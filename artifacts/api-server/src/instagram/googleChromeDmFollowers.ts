@@ -47,21 +47,66 @@ export function scrollGoogleChromeDmFollowers(): {
   if (!doc || !win) return { scrolled: false, atBottom: true, top: 0, maxTop: 0, target: "missing-document" };
 
   const main = doc.querySelector("main,[role='main']");
-  const headings = main
-    ? Array.from(main.querySelectorAll("h1,h2,h3,h4,[role='heading'],span")) as any[]
+  const contentRoot = main ?? doc.body ?? doc.documentElement;
+  const headings = contentRoot
+    ? Array.from(contentRoot.querySelectorAll("h1,h2,h3,h4,[role='heading'],span")) as any[]
     : [];
   const heading = headings.reverse().find(element =>
     /^followers$/i.test((element.innerText || element.textContent || "").trim()),
   );
   const targets: Array<{ element: any; page: boolean; label: string }> = [];
   const seen = new Set<any>();
+  const isScrollable = (element: any) => {
+    const style = (globalThis as any).getComputedStyle(element);
+    return element.scrollHeight > element.clientHeight + 4 && /auto|scroll|overlay/.test(style.overflowY);
+  };
+  const addTarget = (element: any, label: string) => {
+    if (!element || seen.has(element) || !isScrollable(element)) return;
+    targets.push({ element, page: false, label });
+    seen.add(element);
+  };
+
   let container = heading?.parentElement;
   for (let depth = 0; container && container !== doc.body && depth < 12; depth++, container = container.parentElement) {
-    const style = (globalThis as any).getComputedStyle(container);
-    if (container.scrollHeight > container.clientHeight + 4 && /auto|scroll/.test(style.overflowY) && !seen.has(container)) {
-      targets.push({ element: container, page: false, label: "followers-panel" });
-      seen.add(container);
+    addTarget(container, "followers-panel");
+  }
+
+  // Facebook sometimes renders the Followers list without a heading, or places
+  // the heading outside the actual scrolling pane. In that layout, find the
+  // smallest scrollable ancestor shared by multiple visible profile links.
+  const profileLinks = contentRoot
+    ? (Array.from(contentRoot.querySelectorAll("a[href]")) as any[]).filter(anchor => {
+      const href = String(anchor.href || anchor.getAttribute("href") || "");
+      const profileLink = /facebook\.com\/(?:profile\.php\?id=\d+|people\/[^/]+\/\d+)/i.test(href);
+      const rect = anchor.getBoundingClientRect?.();
+      const style = (globalThis as any).getComputedStyle(anchor);
+      return profileLink && rect && rect.width > 0 && rect.height > 0 &&
+        style.visibility !== "hidden" && style.display !== "none";
+    })
+    : [];
+  const sharedAncestors = new Map<any, number>();
+  for (const anchor of profileLinks) {
+    let ancestor = anchor.parentElement;
+    for (let depth = 0; ancestor && ancestor !== contentRoot && depth < 10; depth++, ancestor = ancestor.parentElement) {
+      sharedAncestors.set(ancestor, (sharedAncestors.get(ancestor) ?? 0) + 1);
     }
+  }
+  const profileListPanes = [...sharedAncestors.entries()]
+    .filter(([element, count]) => count >= 2 && isScrollable(element))
+    .sort((a, b) => {
+      const areaA = a[0].clientHeight * a[0].clientWidth;
+      const areaB = b[0].clientHeight * b[0].clientWidth;
+      return areaA - areaB;
+    });
+  for (const [element] of profileListPanes) addTarget(element, "profile-list");
+
+  // Do not move past visible profile rows while Facebook is still loading their
+  // avatars; the caller will retry collection after the current render settles.
+  const hasPendingProfileImages = profileLinks.some(anchor =>
+    Array.from(anchor.querySelectorAll("img") as any[]).some(image => !image.complete),
+  );
+  if (hasPendingProfileImages) {
+    return { scrolled: false, atBottom: false, top: 0, maxTop: 0, target: "waiting-for-profile-images" };
   }
 
   const pageRoot = root ?? doc.documentElement;
@@ -84,7 +129,11 @@ export function scrollGoogleChromeDmFollowers(): {
     const before = metrics(target);
     if (before.maxTop <= before.top + 4) continue;
     const nextTop = Math.min(before.maxTop, before.top + Math.max(300, Math.floor(before.viewport * 0.75)));
-    target.element.scrollTop = nextTop;
+    if (target.page && typeof win.scrollTo === "function") {
+      win.scrollTo(0, nextTop);
+    } else {
+      target.element.scrollTop = nextTop;
+    }
     const after = metrics(target);
     if (after.top > before.top + 1) {
       return { scrolled: true, atBottom: false, top: after.top, maxTop: after.maxTop, target: after.target };

@@ -54,7 +54,10 @@ const historyDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "chrome-dm-hist
 const followersCode = await transform(await fs.readFile(
   new URL("../src/instagram/googleChromeDmFollowers.ts", import.meta.url), "utf8",
 ), { loader: "ts", format: "esm" });
-const { waitForGoogleChromeDmFollowers: waitFollowers } = await import(`data:text/javascript;base64,${Buffer.from(followersCode.code).toString("base64")}`);
+const {
+  waitForGoogleChromeDmFollowers: waitFollowers,
+  scrollGoogleChromeDmFollowers: scrollFollowers,
+} = await import(`data:text/javascript;base64,${Buffer.from(followersCode.code).toString("base64")}`);
 {
   let reads = 0;
   const rows = await waitFollowers(async () => ++reads < 4 ? [] : [{ name: "Loaded user" }],
@@ -64,6 +67,40 @@ const { waitForGoogleChromeDmFollowers: waitFollowers } = await import(`data:tex
   await assert.rejects(() => waitFollowers(async () => [], () => false, 0), /no readable user rows/);
   assert.deepEqual(await waitFollowers(async () => { throw new Error("must not read after Stop"); }, () => true), []);
   console.log("PASS: actual follower-row readiness retries, bounded empty-page failure and responsive Stop.");
+}
+{
+  const pane = {
+    clientHeight: 600, clientWidth: 600, scrollHeight: 1400, scrollTop: 0,
+    style: { overflowY: "auto" }, querySelectorAll: () => [],
+  };
+  const makeAnchor = id => ({
+    href: `https://www.facebook.com/profile.php?id=${id}`,
+    parentElement: pane,
+    style: { visibility: "visible", display: "block" },
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ width: 80, height: 30 }),
+    querySelectorAll: () => [],
+  });
+  const content = {
+    clientHeight: 600, clientWidth: 800, scrollHeight: 600, scrollTop: 0,
+    querySelectorAll: selector => selector === "a[href]" ? [makeAnchor(101), makeAnchor(102)] : [],
+  };
+  const documentElement = { clientHeight: 600, scrollHeight: 600, scrollTop: 0 };
+  const body = { clientHeight: 600, scrollHeight: 600, scrollTop: 0 };
+  globalThis.document = {
+    body, documentElement, scrollingElement: documentElement,
+    querySelector: () => content,
+  };
+  globalThis.window = { innerHeight: 600, scrollY: 0, scrollTo: (_x, y) => { globalThis.window.scrollY = y; } };
+  globalThis.getComputedStyle = element => element.style ?? { overflowY: "visible" };
+  const scroll = scrollFollowers();
+  assert.equal(scroll.scrolled, true, "scroll a profile-list pane even when Facebook omits its Followers heading");
+  assert.equal(scroll.target, "profile-list");
+  assert(scroll.top > 0 && pane.scrollTop > 0, "move the actual nested list instead of the page shell");
+  delete globalThis.document;
+  delete globalThis.window;
+  delete globalThis.getComputedStyle;
+  console.log("PASS: locate and scroll Facebook's nested profile list when its Followers heading is absent.");
 }
 {
   const {
@@ -768,11 +805,11 @@ const dispatcherScreenshotModule = {
 };
 const scrollFixture = () => {
   scrollLocations.push(location);
-  if (!scrollPages.length) return { scrolled: false, atBottom: true };
+  if (!scrollPages.length) return { scrolled: false, atBottom: true, target: "none", top: 0, maxTop: 0 };
   const nextViewport = scrollPages.shift();
   scrollPasses++;
   collectFixture = () => nextViewport;
-  return { scrolled: true, atBottom: false };
+  return { scrolled: true, atBottom: false, target: "profile-list", top: 450, maxTop: 1200 };
 };
 const gaps = [];
 const checkpointWaits = [];
@@ -874,6 +911,33 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert(!events.includes("message"), "never attempt messaging without a verified sender account");
   facebookCookieMissing = false;
   console.log("PASS: open the configured page before blocking an unverified Facebook account.");
+}
+{
+  fixtureCandidates = [];
+  collectFixture = null;
+  scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=918", name: "Initially Hidden User" }]];
+  scrollPasses = 0;
+  scrollLocations.length = 0;
+  checkpointWaits.length = 0;
+  events.length = 0;
+  waits = 0;
+  const initialScroll = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(initialScroll.sent, 1, JSON.stringify({ initialScroll, events, logs: globalThis.__chromeDmFixture.browserLogs.slice(-10) }));
+  assert.equal(scrollPasses, 1, "make one verified Followers-list scroll before retrying an empty initial viewport");
+  assert.equal(sendScrollPasses.at(-1), 1, "do not attempt a recipient until the initial scroll reveals a stable row");
+  assert(scrollLocations.every(url => url === followersLocation), "initial fallback scroll stays on the configured Followers URL");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line => line.includes("scrolled the profile-list")));
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  collectFixture = null;
+  scrollPages = [];
+  scrollPasses = 0;
+  console.log("PASS: an empty opening viewport triggers a safe Followers-list scroll before giving up.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=913", name: "Screenshot Existing" }];
