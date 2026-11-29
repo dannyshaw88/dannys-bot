@@ -990,8 +990,8 @@ assert.equal(chatScreenshotCount - chatScreenshotsBefore, 0, "DOM-confirmed empt
 assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
-assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
-  "wait 10–15 randomized seconds after the profile settles");
+assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
+  "wait 3–5 randomized seconds after the profile settles, before the Message button");
 assert.deepEqual(checkpointWaits.slice(2, 3), [30],
   "keep the 30-second Message pause unchanged");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
@@ -1285,16 +1285,16 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(scrollPasses, 1, "scroll exactly once between the two users");
   assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
     "wait 5–10 randomized seconds after the configured URL loads");
-  assert(checkpointWaits[1] >= 10 && checkpointWaits[1] <= 15,
-    "use the profile-settle range before the first Message click");
+  assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
+    "use the shorter pre-Message range before the first Message click");
   assert.deepEqual(checkpointWaits.slice(2, 3), [30],
     "keep the Message pause unchanged");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
   assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[5] >= 10 && checkpointWaits[5] <= 15,
-    "use the profile-settle range before the second Message click");
+  assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
+    "use the shorter pre-Message range before the second Message click");
   assert.deepEqual(checkpointWaits.slice(6, 7), [30],
     "keep the later Message pause unchanged");
   assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,

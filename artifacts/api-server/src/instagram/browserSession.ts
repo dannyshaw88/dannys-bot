@@ -5884,7 +5884,7 @@ export async function runGoogleChromeDm(
       }).catch(() => null);
       log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: profile navigation returned after ${navigationElapsed}ms; timing=${JSON.stringify(navigationTiming)}${navigationFailure ? "; navigation timed out but URL matched" : ""}`, "browser");
       await captureWorkflowProbe("profile-domcontentloaded");
-      await waitAtRandomCheckpoint(10, 15, "after the selected profile loads");
+      await waitAtRandomCheckpoint(3, 5, "after the selected profile loads");
       if (isStopped()) break;
 
       let messageButtonClicked = false;
