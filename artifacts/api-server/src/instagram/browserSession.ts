@@ -6009,7 +6009,8 @@ export async function runGoogleChromeDm(
           markProcessed(candidate.url);
           result.skipped++;
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a Sign up / Log in control, not Message; skipping only this user`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a Sign up / Log in control, not Message; skipping only this user` +
+            (targetDiagnostics ? `; primaryControl=${JSON.stringify(targetDiagnostics)}` : ""),
             "browser",
           );
           emit(`${candidate.name} shows a Sign up button instead of Message; skipping this user and continuing.`, "step");

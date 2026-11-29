@@ -1779,7 +1779,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
   assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"],
-    "close the chat window opened for the skipped existing conversation");</｜DSML｜ parameter name=
+    "close the chat window opened for the skipped existing conversation");
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
