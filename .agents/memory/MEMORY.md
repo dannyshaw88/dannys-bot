@@ -137,3 +137,4 @@
 - [Button overlay positioning](button-overlay-positioning.md) — position toolbar overlays through wrappers so shared Button elevation does not override their layout
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
 - [Google Chrome DM navigation](google-chrome-dm-navigation.md) — colour-only blue control must be label-gated for Sign up/Log in skips; return to Followers via repeated Back; occluded Chrome needs bounded paint waits and backgrounding flags
+- [Google Chrome DM send confirmation](google-chrome-dm-send-confirmation.md) — confirm sends by re-querying the live document (composer nodes detach on submit); page-evaluated functions must be self-contained

@@ -45,7 +45,7 @@ const sentBuild = await build({
   entryPoints: [fileURLToPath(new URL("../src/instagram/googleChromeDmSent.ts", import.meta.url))],
   bundle: true, write: false, platform: "node", format: "esm", logLevel: "silent",
 });
-const { inspectGoogleChromeDmSentMessage: inspectSent } = await import(
+const { inspectGoogleChromeDmSentMessage: inspectSent, clickGoogleChromeDmSend: clickSend, diagnoseGoogleChromeDmSendState: diagnoseSend } = await import(
   `data:text/javascript;base64,${Buffer.from(sentBuild.outputFiles[0].text).toString("base64")}`,
 );
 const screenshotBuild = await build({
@@ -299,45 +299,114 @@ const {
   globalThis.getComputedStyle = oldStyle;
   console.log("PASS: canonical IDs, account-scoped disk history, corrupt-history fail-closed handling, old text/media and unknown/loading chat guards.");
 }
+class Node {
+  constructor(kind, label = "", children = []) {
+    this.kind = kind;
+    this.label = label;
+    this.children = children;
+    this.style = { visibility: "visible", display: "block" };
+    for (const child of children) child.parentElement = this;
+  }
+  getBoundingClientRect() {
+    return this.rect ?? { left: 10, top: 10, right: 30, bottom: 30, width: 20, height: 20 };
+  }
+  getAttribute(name) {
+    if (name === "aria-label") return this.label;
+    if (name === "title") return this.title ?? null;
+    if (name === "aria-disabled") return this.ariaDisabled ? "true" : null;
+    return null;
+  }
+  contains(node) {
+    return this.children.some(child => child === node || child.contains?.(node));
+  }
+  querySelectorAll(selector) {
+    const matches = [];
+    for (const node of this.children) {
+      if (selector.includes("[role='listitem']")
+        ? ["text", "row", "span", "heading", "button"].includes(node.kind)
+        : selector.includes("contenteditable") ? node.kind === "editor"
+        : selector.includes("h1,") ? node.kind === "heading" || node.kind === "button"
+        : selector.includes("button") ? node.kind === "button"
+        : false) matches.push(node);
+      matches.push(...node.querySelectorAll(selector));
+    }
+    return matches;
+  }
+}
 {
   const oldStyle = globalThis.getComputedStyle;
   globalThis.getComputedStyle = node => node.style;
-  const rect = { left: 20, top: 20, right: 320, bottom: 80, width: 300, height: 60 };
-  const style = { visibility: "visible", display: "block" };
-  const close = {
-    innerText: "", style, getBoundingClientRect: () => rect,
-    getAttribute: name => name === "aria-label" ? "Close chat" : null,
-  };
-  const editor = {
-    isConnected: true, innerText: "Hello there!", textContent: "", value: "",
-    style, getBoundingClientRect: () => rect,
-  };
-  let rows = [];
-  const panel = {
-    querySelectorAll: selector => selector.includes("contenteditable") ? [editor]
-      : selector === "button,[role='button']" ? [close]
-      : selector.includes("[role='row']") ? rows : [],
-  };
-  editor.parentElement = panel;
-  globalThis.document = { documentElement: { clientWidth: 800, clientHeight: 600 } };
-  const row = text => ({
-    innerText: text, textContent: text, style, getBoundingClientRect: () => rect,
-    contains: () => false,
-  });
-  assert.equal(inspectSent(editor, "Hello there!"), false, "a matching draft alone is not a sent message");
+  const sendControl = new Node("button", "Send");
+  const closeControl = new Node("button", "Close chat");
+  const editor = new Node("editor");
+  editor.innerText = "Hello there!";
+  const sentRow = new Node("row");
+  const rowText = new Node("text");
+  sentRow.children.push(rowText);
+  rowText.parentElement = sentRow;
+  const panel = new Node("container", "", [closeControl, editor, sentRow, sendControl]);
+  const root = new Node("container", "", [panel]);
+  const viewport = { clientWidth: 800, clientHeight: 600 };
+  globalThis.document = { documentElement: viewport, querySelectorAll: selector => root.querySelectorAll(selector) };
+
+  assert.equal(inspectSent("Hello there!"), false, "a draft still in the composer is not a sent message");
   editor.innerText = "";
-  assert.equal(inspectSent(editor, "Hello there!"), false, "an empty composer alone is not delivery proof");
-  rows = [row("You sent: Hello there!")];
-  assert.equal(inspectSent(editor, "Hello there!"), true, "require the exact text in a visible row of this chat");
-  rows = [row("You sent: Something else")];
-  assert.equal(inspectSent(editor, "Hello there!"), false, "a different message is not delivery proof");
-  rows = [row("You sent: Hello there!")];
-  const offscreen = { ...rect, top: 900, bottom: 960 };
-  rows[0].getBoundingClientRect = () => offscreen;
-  assert.equal(inspectSent(editor, "Hello there!"), false, "offscreen content is not visibly rendered");
+  assert.equal(inspectSent("Hello there!"), false, "an empty composer alone is not delivery proof");
+  rowText.innerText = "You sent: Hello there!";
+  assert.equal(inspectSent("Hello there!"), true, "confirm the exact text in a rendered conversation row");
+  rowText.innerText = "You sent: Something else";
+  assert.equal(inspectSent("Hello there!"), false, "a different message is not delivery proof");
+  rowText.innerText = "Hello there!";
+  rowText.rect = { left: 20, top: 900, right: 320, bottom: 960, width: 300, height: 60 };
+  assert.equal(inspectSent("Hello there!"), false, "offscreen content is not visibly rendered");
+  rowText.rect = undefined;
+
+  // Facebook markup changes must not stop a delivered message being counted.
+  const secondClose = new Node("button", "Close chat");
+  secondClose.parentElement = panel;
+  panel.children.push(secondClose);
+  assert.equal(inspectSent("Hello there!"), true, "exact text in a chat surface survives an unidentifiable panel");
+  panel.children.pop();
+  assert.equal(inspectSent("Hello there!"), true, "the identified panel still confirms the send");
+
+  // The same text on the page behind the chat is never proof of a send.
+  const pageText = new Node("text");
+  pageText.innerText = "Hello there!";
+  const pageRoot = new Node("container", "", [new Node("container", "", [pageText])]);
+  globalThis.document = { documentElement: viewport, querySelectorAll: selector => pageRoot.querySelectorAll(selector) };
+  assert.equal(inspectSent("Hello there!"), false, "text outside a chat surface is never proof of a send");
+
+  globalThis.document = { documentElement: viewport, querySelectorAll: selector => root.querySelectorAll(selector) };
+  const clicks = [];
+  sendControl.click = () => clicks.push("send");
+  editor.innerText = "Hello there!";
+  assert.equal(clickSend("Hello there!"), true, "a draft still in its composer is submitted again");
+  assert.deepEqual(clicks, ["send"], "click the conversation's own Send control once");
+  editor.innerText = "";
+  assert.equal(clickSend("Hello there!"), false, "never click Send when no composer holds the message");
+  assert.deepEqual(clicks, ["send"], "do not click Send a second time without a live draft");
+
+  editor.innerText = "Hello there!";
+  const diagnostics = diagnoseSend("Hello there!");
+  assert.equal(diagnostics.visibleComposers, 1, "diagnostics report the live composer count");
+  assert.deepEqual(diagnostics.composerTexts, ["Hello there!"], "diagnostics report the draft still in the composer");
+  assert.equal(diagnostics.identifiedPanels, 1, "diagnostics report whether the chat panel could be identified");
+  assert(diagnostics.containsMatches >= 1, "diagnostics report whether the message text is rendered at all");
+
+  // These functions are serialised into the Facebook page by Puppeteer, so each
+  // one must be self-contained and must not close over module scope.
+  for (const [label, fn, arg] of [
+    ["send confirmation", inspectSent, "Hello there!"],
+    ["Send re-click", clickSend, "Hello there!"],
+    ["send diagnostics", diagnoseSend, "Hello there!"],
+  ]) {
+    const detached = new Function(`return (${fn.toString()})`)();
+    assert.doesNotThrow(() => detached(arg), `${label} must be self-contained for the browser`);
+  }
+
   globalThis.document = undefined;
   globalThis.getComputedStyle = oldStyle;
-  console.log("PASS: sent confirmation requires a cleared composer and exact message text in a visible row of that same conversation.");
+  console.log("PASS: send confirmation works from the live document, closing each chat's own control and reporting what the page looked like when it cannot confirm.");
 }
 const photoUrl = "https://images.example.test/personal-picture.jpg";
 const internationalNames = JSON.parse(await fs.readFile(
@@ -417,33 +486,6 @@ for (const name of ["Luna Beauty Studio", "BambiShop", "Bambi123", "Florin", "Fl
 console.log("PASS: Luna, Bambi and Anya plus broader international female-name coverage; picture and male/business exclusions preserved.");
 console.log("PASS: strict positive-name match, one/two name parts, male/ambiguous and unknown-name rejection, multilingual names and required non-placeholder photo.");
 
-class Node {
-  constructor(kind, label = "", children = []) {
-    this.kind = kind;
-    this.label = label;
-    this.children = children;
-    this.style = { visibility: "visible", display: "block" };
-    for (const child of children) child.parentElement = this;
-  }
-  getBoundingClientRect() { return { width: 20, height: 20 }; }
-  getAttribute(name) {
-    if (name === "aria-label") return this.label;
-    if (name === "title") return this.title ?? null;
-    if (name === "aria-disabled") return this.ariaDisabled ? "true" : null;
-    return null;
-  }
-  querySelectorAll(selector) {
-    const matches = [];
-    for (const node of this.children) {
-      if (selector.includes("contenteditable") ? node.kind === "editor"
-        : selector.includes("h1,") ? node.kind === "heading" || node.kind === "button"
-        : selector.includes("button") ? node.kind === "button"
-        : false) matches.push(node);
-      matches.push(...node.querySelectorAll(selector));
-    }
-    return matches;
-  }
-}
 globalThis.getComputedStyle = node => node.style;
 {
   const { findGoogleChromeDmComposer: findComposer } = composerModule;
@@ -715,9 +757,14 @@ const emitPageEvent = (event, ...args) => {
 };
 const sendScrollPasses = [];
 const send = new Node("button", "Press Enter to send");
+let swallowedFirstSend = false;
 send.click = async () => {
   events.push("send");
   sendScrollPasses.push(scrollPasses);
+  if (swallowedFirstSend) {
+    swallowedFirstSend = false;
+    return;
+  }
   sentMessageText = editor.innerText;
   lastSentRecipientId = new URL(location).searchParams.get("id") ?? "";
   sentRecipientIds.push(lastSentRecipientId);
@@ -831,10 +878,16 @@ const page = {
     else viewportScreenshotCount++;
     return Buffer.from(options?.clip ? "chat-screenshot" : "viewport-screenshot");
   },
-  evaluate: async fn => {
+  evaluate: async (fn, ...args) => {
     const text = fn.toString();
     if (text.includes("__chromeDmFixture.scroll()")) return globalThis.__chromeDmFixture.scroll();
     if (fn === globalThis.__chromeDmFixture.closeChats) return globalThis.__chromeDmFixture.closeChatsRun();
+    if (fn === globalThis.__chromeDmFixture.sentModule.inspectGoogleChromeDmSentMessage) {
+      if (events[events.length - 1] !== "render") events.push("render");
+      return messageRendered && editor.innerText === "";
+    }
+    if (fn === globalThis.__chromeDmFixture.sentModule.clickGoogleChromeDmSend) return clickSendFixture();
+    if (fn === globalThis.__chromeDmFixture.sentModule.diagnoseGoogleChromeDmSendState) return sendDiagnosticsFixture(args[0]);
     if (text.includes("closePattern") && text.includes("editorSelector")) {
       return { x: 0, y: 0, width: 320, height: 500 };
     }
@@ -874,10 +927,6 @@ const page = {
         throw new Error("Composer fixture did not render");
       }
       return wrap(editor);
-    }
-    if (fn === inspectSent) {
-      events.push("render");
-      return wrap(messageRendered && editor.innerText === "");
     }
     if (fn === historyModule.inspectGoogleChromeDmHistory) {
       events.push("history");
@@ -953,11 +1002,21 @@ const closeChatsFixture = () => {
   editor.isConnected = false;
   return { clicked: 1, remaining: 0 };
 };
+// Mirrors the browser-side retry: only clicks Send when the draft is still sitting in a composer.
+const clickSendFixture = () => {
+  if (!editor.innerText) return false;
+  return Promise.resolve(send.click()).then(() => true);
+};
+const sendDiagnosticsFixture = () => ({
+  visibleComposers: editor.innerText ? 1 : 0,
+  composerTexts: editor.innerText ? [editor.innerText] : [],
+  identifiedPanels: 1,
+});
 globalThis.__chromeDmFixture = {
   waitFollowers,
   historyModule, historyDirectory, path,
   composerModule,
-  sentModule: { inspectGoogleChromeDmSentMessage: inspectSent },
+  sentModule: { inspectGoogleChromeDmSentMessage: inspectSent, clickGoogleChromeDmSend: clickSend, diagnoseGoogleChromeDmSendState: diagnoseSend },
   screenshotModule: dispatcherScreenshotModule,
   personalizationModule,
   page, find: (_handle, action) => find(editor, action),
@@ -981,7 +1040,7 @@ const waitForGoogleChromeDmFollowers = (read, stopped) => globalThis.__chromeDmF
 const setTimeout = callback => globalThis.setTimeout(callback, 0);
 const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
-const { inspectGoogleChromeDmSentMessage } = globalThis.__chromeDmFixture.sentModule;
+const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
@@ -1185,6 +1244,30 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
   console.log("PASS: a cleared composer without a visible outgoing message stays unconfirmed, keeps its chat open and reconciles safely on retry.");
+}
+{
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=777", name: "Swallowed Send Recipient" }];
+  historyVerdict = "empty";
+  renderMessageOnSend = true;
+  swallowedFirstSend = true;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const recovered = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1,
+  });
+  assert.equal(recovered.sent, 1, "a swallowed Send click is retried once and the message is still counted");
+  assert.equal(recovered.failed, 0, "a retried send never fails the run");
+  assert.equal(events.filter(event => event === "send").length, 2, "click Send again while the draft stays in the composer");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("Send was clicked again because the message was still sitting in its composer")),
+  "log that Send was clicked a second time");
+  swallowedFirstSend = false;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: a Send click that leaves the draft in the composer is clicked once more instead of ending the run.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=912", name: "Screenshot Missing Send" }];

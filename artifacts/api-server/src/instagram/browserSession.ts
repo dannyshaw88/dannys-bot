@@ -29,7 +29,7 @@ import {
   recordGoogleChromeDmPendingContacts,
   inspectGoogleChromeDmHistory,
 } from "./googleChromeDmHistory";
-import { inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
+import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
 import {
   classifyGoogleChromeDmHistoryScreenshot,
   getGoogleChromeDmChatScreenshotBounds,
@@ -6289,26 +6289,40 @@ export async function runGoogleChromeDm(
         await sendButtonHandle!.dispose();
 
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the exact outgoing message to render in the conversation`, "browser");
+        // Poll the live document instead of an element handle: Facebook replaces
+        // the composer node when a message is submitted, so a handle captured
+        // before the click is often detached and the old check never confirmed
+        // a delivered message. If the draft is still in the composer after a few
+        // seconds the click was swallowed, so Send is clicked once more.
         const renderDeadline = Date.now() + 20_000;
-        let confirmationHandle: any = null;
-        while (!confirmationHandle && !isStopped() && Date.now() < renderDeadline) {
-          const remainingMs = renderDeadline - Date.now();
-          confirmationHandle = await session.page.waitForFunction(
-            inspectGoogleChromeDmSentMessage,
-            { timeout: Math.min(1_000, remainingMs), polling: 200 },
-            composer,
-            message,
-          ).catch(() => null);
+        let confirmed = false;
+        let sendRetried = false;
+        while (!isStopped() && Date.now() < renderDeadline) {
+          confirmed = await session.page.evaluate(inspectGoogleChromeDmSentMessage, message)
+            .then((value: unknown) => value === true)
+            .catch(() => false);
+          if (confirmed) break;
+          const waitedMs = 20_000 - Math.max(0, renderDeadline - Date.now());
+          if (!sendRetried && waitedMs >= 6_000) {
+            sendRetried = true;
+            const reclicked = await session.page.evaluate(clickGoogleChromeDmSend, message)
+              .then((value: unknown) => value === true)
+              .catch(() => false);
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: ` +
+              (reclicked
+                ? "Send was clicked again because the message was still sitting in its composer"
+                : "the message is no longer in its composer; waiting for Facebook to render the outgoing row"),
+              "browser",
+            );
+          }
+          await new Promise(resolve => setTimeout(resolve, 400));
         }
         if (isStopped()) {
           result.stopped = true;
           emit("Stopped while waiting for the outgoing message to render. The chat remains open and the recipient will be rechecked before any retry.");
           break;
         }
-        const confirmed = confirmationHandle
-          ? await confirmationHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-          : false;
-        if (confirmationHandle) await confirmationHandle.dispose().catch(() => {});
         if (confirmed) {
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook rendered the exact outgoing text ` +
@@ -6338,6 +6352,13 @@ export async function runGoogleChromeDm(
           }
         } else {
           result.failed++;
+          const sendDiagnostics = await session.page.evaluate(diagnoseGoogleChromeDmSendState, message)
+            .catch(() => null);
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: send outcome diagnostics ` +
+            `${JSON.stringify(sendDiagnostics)}`,
+            "browser",
+          );
           emit(
             "Send was clicked, but the exact outgoing message did not render in this conversation within 20 seconds. " +
             "Leaving the chat open and stopping; the recipient will be rechecked before any retry.",
