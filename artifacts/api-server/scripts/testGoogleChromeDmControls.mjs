@@ -7,7 +7,7 @@ import path from "node:path";
 
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
-const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, closeGoogleChromeDmChats: closeChats } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
 const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
@@ -565,6 +565,39 @@ globalThis.getComputedStyle = node => node.style;
   assert.equal(isSignupControl(null), false, "a missing control is never treated as Sign up");
   console.log("PASS: the blue primary control is rejected only when it is a Sign up / Log in control.");
 }
+{
+  const oldDocument = globalThis.document;
+  const makePanel = () => {
+    const composer = new Node("editor");
+    const close = new Node("button", "Close chat");
+    const minimize = new Node("button", "Minimize chat");
+    const panel = new Node("container", "", [minimize, close, composer]);
+    return { composer, close, minimize, panel };
+  };
+  const first = makePanel();
+  const second = makePanel();
+  const root = new Node("container", "", [first.panel, second.panel]);
+  globalThis.document = { querySelectorAll: selector => root.querySelectorAll(selector) };
+  const clicked = [];
+  first.close.click = () => { clicked.push("first"); first.composer.style.display = "none"; };
+  second.close.click = () => { clicked.push("second"); second.composer.style.display = "none"; };
+  first.minimize.click = () => clicked.push("minimize");
+  second.minimize.click = () => clicked.push("minimize");
+  assert.deepEqual(closeChats(), { clicked: 2, remaining: 0 },
+    "close every open chat window, not just one");
+  assert.deepEqual(clicked, ["first", "second"], "click each chat's own Close control and never Minimize");
+
+  const sharedEditor = new Node("editor");
+  const sharedClose = new Node("button", "Close chat");
+  const shared = new Node("container", "", [sharedClose, sharedEditor, new Node("editor")]);
+  globalThis.document = { querySelectorAll: selector => shared.querySelectorAll(selector) };
+  sharedClose.click = () => clicked.push("shared");
+  const ambiguous = closeChats();
+  assert.equal(ambiguous.clicked, 0, "never close through a container that holds another chat");
+  assert.equal(ambiguous.remaining, 2, "leave both chats open when the panel cannot be isolated");
+  globalThis.document = oldDocument;
+  console.log("PASS: every open chat window is closed after a message, and ambiguous panels are left alone.");
+}
 
 for (const label of ["Send", "Press Enter to send", "Send message", "Send (Enter)"]) {
   const editor = new Node("editor");
@@ -801,6 +834,7 @@ const page = {
   evaluate: async fn => {
     const text = fn.toString();
     if (text.includes("__chromeDmFixture.scroll()")) return globalThis.__chromeDmFixture.scroll();
+    if (fn === globalThis.__chromeDmFixture.closeChats) return globalThis.__chromeDmFixture.closeChatsRun();
     if (text.includes("closePattern") && text.includes("editorSelector")) {
       return { x: 0, y: 0, width: 320, height: 500 };
     }
@@ -913,6 +947,12 @@ const scrollFixture = () => {
 };
 const gaps = [];
 const checkpointWaits = [];
+const closeChatsFixture = () => {
+  if (globalThis.__chromeDmFixture.chatRefusesToClose) return { clicked: 0, remaining: 1 };
+  events.push("close");
+  editor.isConnected = false;
+  return { clicked: 1, remaining: 0 };
+};
 globalThis.__chromeDmFixture = {
   waitFollowers,
   historyModule, historyDirectory, path,
@@ -922,6 +962,7 @@ globalThis.__chromeDmFixture = {
   personalizationModule,
   page, find: (_handle, action) => find(editor, action),
   findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl,
+  closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
   composerUnavailable: false, browserLogs: [],
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
@@ -945,6 +986,7 @@ const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshot
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
 const isGoogleChromeDmSignupControl = globalThis.__chromeDmFixture.isSignupControl;
+const closeGoogleChromeDmChats = globalThis.__chromeDmFixture.closeChats;
 const scrollGoogleChromeDmFollowers = () => globalThis.__chromeDmFixture.scroll();
 const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
@@ -977,7 +1019,7 @@ assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
 for (const stage of [
   "before-configured-url", "configured-url-domcontentloaded", "initial-followers-collected",
   "before-profile-navigation", "profile-domcontentloaded", "before-message-click",
-  "message-click-plus-30s", "message-chat-ready", "chat-history-checked",
+  "message-click-plus-wait", "message-chat-ready", "chat-history-checked",
   "composer-typed", "send-clicked", "followers-return-domcontentloaded", "followers-return-settled",
 ]) {
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
@@ -992,8 +1034,8 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert.deepEqual(checkpointWaits.slice(2, 3), [30],
-  "keep the 30-second Message pause unchanged");
+assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+  "wait 5–10 randomized seconds after clicking Message, before sending");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
@@ -1240,6 +1282,28 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: a blue Sign up control aborts only that user and the scan continues.");
 }
 {
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=650", name: "Stuck Chat User" }];
+  historyVerdict = "empty";
+  globalThis.__chromeDmFixture.chatRefusesToClose = true;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const stuckClose = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(stuckClose.sent, 1, "a confirmed send is counted even when the chat will not close");
+  assert.equal(stuckClose.failed, 0, "a chat that will not close must never fail the run");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("closed 0 chat control(s); 1 chat composer(s) still open")),
+  "record the chat that stayed open");
+  globalThis.__chromeDmFixture.chatRefusesToClose = false;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: a chat that cannot be closed no longer aborts the run after the first message.");
+}
+{
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];
   scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=456", name: "Resume Recipient" }]];
   scrollPasses = 0;
@@ -1287,16 +1351,16 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert.deepEqual(checkpointWaits.slice(2, 3), [30],
-    "keep the Message pause unchanged");
+  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+    "wait 5–10 randomized seconds after the Message click");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
   assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
   assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert.deepEqual(checkpointWaits.slice(6, 7), [30],
-    "keep the later Message pause unchanged");
+  assert(checkpointWaits[6] >= 5 && checkpointWaits[6] <= 10,
+    "wait 5–10 randomized seconds after the later Message click");
   assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");

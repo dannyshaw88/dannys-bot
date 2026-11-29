@@ -14,7 +14,7 @@ import { instagramApiCalls } from "../shared/schema";
 import { storage } from "../storage";
 import { generateEbFingerprint } from "./browserFingerprint";
 import { LEAKS_PAGE_HTML } from "./leaksPage";
-import { findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
+import { closeGoogleChromeDmChats, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import { scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
@@ -5284,16 +5284,6 @@ export async function runGoogleChromeDm(
     }
     return userStopped || timeLimitReached;
   };
-  const waitAtFixedCheckpoint = async (seconds: number, stage: string) => {
-    emit(`Waiting ${seconds} seconds ${stage}.`);
-    const waitStartedAt = Date.now();
-    await waitForGoogleChromeDmCheckpoint(seconds, isStopped);
-    log(
-      `[googleChromeDm:${profileId}] Fixed wait ${stage} completed after ${Date.now() - waitStartedAt}ms.`,
-      "browser",
-    );
-    if (isStopped()) result.stopped = true;
-  };
   const waitAtRandomCheckpoint = async (minSeconds: number, maxSeconds: number, stage: string) => {
     const seconds = minSeconds + Math.random() * (maxSeconds - minSeconds);
     emit(`Waiting ${seconds.toFixed(1)} seconds ${stage} (randomized ${minSeconds}–${maxSeconds} seconds).`);
@@ -5757,6 +5747,29 @@ export async function runGoogleChromeDm(
       await captureWorkflowProbe("followers-return-settled");
       emit("Followers viewport restored, settled, and screenshot-captured before continuing.");
     };
+    // Closing must never depend on an element handle: Facebook's renderer can time
+    // out a handle-based close lookup, which previously left the first chat open
+    // and aborted the whole run. Scan the live page and close every open chat
+    // panel, retrying while any composer is still rendered.
+    const closeOpenChats = async (stage: string) => {
+      let clicked = 0;
+      let remaining = 0;
+      for (let pass = 0; pass < 4; pass++) {
+        const outcome = await session.page.evaluate(closeGoogleChromeDmChats).catch(() => null);
+        if (!outcome) break;
+        clicked += outcome.clicked;
+        remaining = outcome.remaining;
+        if (!remaining) break;
+        if (!outcome.clicked && pass > 0) break;
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+      log(
+        `[googleChromeDm:${profileId}] ${stage}: closed ${clicked} chat control(s); ` +
+        `${remaining} chat composer(s) still open.`,
+        "browser",
+      );
+      return { clicked, remaining };
+    };
     const initialImage = await captureRenderedViewport();
     emit(`Followers viewport rendered and captured (${candidates.length} visible profiles, ${initialImage.byteLength} screenshot bytes).`);
 
@@ -5934,9 +5947,9 @@ export async function runGoogleChromeDm(
           messageButtonClicked = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          await waitAtFixedCheckpoint(30, "after clicking Message");
+          await waitAtRandomCheckpoint(5, 10, "after clicking Message");
           if (isStopped()) break;
-          await captureWorkflowProbe("message-click-plus-30s", candidate.name);
+          await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
           stopChatNetworkTrace?.();
           stopChatNetworkTrace = null;
@@ -6313,30 +6326,15 @@ export async function runGoogleChromeDm(
           result.sentUrls.push(cleanUrl(candidate.url));
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: exact outgoing message is visible in the matching conversation`, "browser");
           emit(`Message sent to ${candidate.name}.`, "ok");
-          const closeHandle = await composer.evaluateHandle(findGoogleChromeDmControl, "close");
-          try {
-            const closeButton = closeHandle.asElement();
-            if (!closeButton) {
-              emit("Message sent, but the matching chat Close button could not be confirmed; stopping.");
-              break;
-            }
-            await closeButton.click();
-            const closed = await session.page.waitForFunction((element: any) => {
-              if (!element.isConnected) return true;
-              const rect = element.getBoundingClientRect();
-              const style = (globalThis as any).getComputedStyle(element);
-              return !rect.width || !rect.height || style.display === "none" || style.visibility === "hidden";
-            }, { timeout: 5_000, polling: 100 }, composer).catch(() => null);
-            if (!closed) {
-              emit("Message sent, but closing the chat was not confirmed; stopping.");
-              break;
-            }
-            await closed.dispose();
-          } catch {
-            emit("Message sent, but the matching chat could not be closed; stopping.");
-            break;
-          } finally {
-            await closeHandle.dispose();
+          // Close every chat window that is open, not just this one. A close
+          // problem must never abort the run: returning to the Followers list
+          // discards any panel that is still rendered.
+          const chatClose = await closeOpenChats(`${expectedProfileKey}: after the confirmed send`);
+          if (chatClose.remaining > 0) {
+            emit(
+              "Message sent. A chat window is still open; returning to the Followers list, which closes it.",
+              "step",
+            );
           }
         } else {
           result.failed++;
