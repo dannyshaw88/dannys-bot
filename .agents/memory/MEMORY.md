@@ -20,13 +20,11 @@
 - [DM inbox host fix](dm-warmup-sequence.md) — direct_v2/inbox needs webGet on www.instagram.com with EB cookies, not mobileSessionGet on i.instagram.com
 - [Check Inbox row targeting](check-inbox-row-targeting.md) — select any geometry-qualified inbox row; do not require sender/text/resource semantics before tapping and backing out
 - [API Leak Check socks5 geo](api-leak-check-socks5.md) — resolveProxyGeo uses raw TCP HTTP CONNECT (HTTP proxies only); for socks5 fall back to fetching ip-api.com through SocksProxyAgent directly
-- [Mobile mirror video stream](mobile-mirror-video-stream.md) — phone mirror uses WebCodecs H.264 decode (client side); PNG polling is fallback-only; AU cuts need first_mb_in_slice==0
-- [Mirror wake and stale status](mirror-wake-and-stale-status.md) — keep the 10-second Farm-page wake as one initial retry; never periodically wake during automation, and tolerate longer decoder gaps
+- [Mobile mirror notes](additional-memory-pointers.md) — stream decode, wake/standby retry, Farm thumbnail cleanup, and letterbox tap scaling pointers grouped there
 - [Scrcpy mirror wire protocol](scrcpy-mirror-protocol.md) — verify control-message layout against the server's decompiled ControlMessageReader
 - [Manual vs automated input parity](mobile-manual-vs-automated-input-parity.md) — check manual and automated callsites separately; a timing fix in one path doesn't fix its sibling
 - [Mobile tap trace diagnostics](tap-trace-diagnostics.md) — put tap ID, target, actor, caller, and reason in text; exact-input mode does not prove an operator tap
 - [Mobile tab explicit power-on](mobile-tab-explicit-power-on.md) — phone mirror stream must only start on Power button press or automation toggle, never on tab mount alone
-- [Farm mirror-live cleanup](farm-mirror-live-cleanup.md) — clear the server thumbnail flag when the detail mirror unmounts, or Farm SVG stays black polling stale screencaps
 - [Automation-cycle real-phone lifecycle](automation-cycle-lifecycle.md) — cycle power, Instagram, tools, close, and lock; do not toggle airplane mode during HST closing
 - [GitHub Actions Windows installer duplication](github-actions-windows-installer-duplication.md) — build-windows-installer.yml is canonical; keep deprecated stubs inert
 - [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — merge unrelated history; never force-push or track cookies, databases, or device tools
@@ -40,16 +38,12 @@
 - [Make a Post image alteration scope](make-a-post-image-alteration-scope.md) — keep alteration controls in the shared caption section for every image source
 - [Ghost Browser UA handoff](ghost-browser-ua-handoff.md) — pass the full embedded browser UA to Electron, never the compact Instagram API device UA
 - [Instagram media-picker default selection](instagram-media-picker-default-selection.md) — newest photo is preselected; detect it and don't retap or it will be deselected
-- [Mirror video letterbox tap scaling](mobile-mirror-video-letterbox-tap-scale.md) — map taps through the actual content rectangle to avoid edge drift
 - [Reels action-icon column detection](reels-action-icon-detection.md) — Reels actions form a right-edge column; check diagnostics before changing unverified labels
 - [Collision Preventer turn priority](collision-preventer-turn-priority.md) — preserve due times through collision rest; queued slots run before fresh intervals
 - [Trust Score mobile settings](trust-score-mobile-settings.md) — Trust Score tiers use the mobile-engine Human Session Tool surface, not browser-tool settings, and must not start live device cycles.
 - [Account switcher render settling](account-switcher-render-settle.md) — profile-tab accessibility can precede visible Instagram navigation; wait briefly before the long-press
 - [Electron debug log fresh session](electron-debug-log-fresh-session.md) — truncate the Windows server debug log at process startup, then append normally within that session
-- [Keyboard calibration layer navigation](keyboard-calibration-layer-navigation.md) — calibrated typing must switch through ABC, ?123, and extended symbols in order; emoji opener is terminal
-- [Keyboard named-key bind execution](keyboard-named-key-bind-execution.md) — named controls need an explicit per-device calibration lookup; character typing alone does not press Emoji/Emoticon binds
-- [Keyboard calibration UX](keyboard-calibration-ux.md) — warm caches on open, save edits per key, and merge wizard results into the existing map
-- [Fixed navigation calibration](mobile-navigation-calibration.md) — fixed Instagram controls use a serial+screen-size map separate from keyboard calibration; missing/stale points fail closed
+- [Keyboard calibration notes](additional-memory-pointers.md) — ABC/?123/symbols order, named-key binds, per-device maps, and wizard merge pointers grouped there
 - [Imported workspace verification](imported-workspace-verification.md) — use package-level commands; root scripts include stale paths and unrelated errors
 - [View Feed ad-action safety](view-feed-ad-action-safety.md) — sponsored cards and unconfirmed media bounds must never receive guessed double-taps; use confirmed action nodes or skip
 - [View Feed fresh-node action validation](view-feed-fresh-node-validation.md) — rescan before each action, verify state changes, and never infer a repost sheet from a global label
@@ -59,9 +53,7 @@
 - [Settings wide control rows](settings-wide-control-rows.md) — long explanatory settings text needs full-width, top-aligned control rows rather than a narrow centered layout
 - [HST restart recovery](hst-restart-recovery.md) — startup recovery and manual toggle-on must use separate scheduling paths; preserve slot identity in background settings responses
 - [Mobile Search tab detector](mobile-search-tab-detector.md) — validate unlabeled bottom-nav nodes from the live accessibility row; never derive a tap coordinate from screen dimensions
-- [Follow search field lookup](follow-search-field-lookup.md) — live top search resource nodes first with retries; visual matching is fallback only
-- [Follow search readiness handoff](follow-search-readiness-handoff.md) — stop Spread backups and later tool taps when Search focus/clear is unconfirmed
-- [Follow search miss execution gate](follow-search-miss-execution-gate.md) — after five exact result misses, disable Follow for the current slot execution; filter rejections do not count
+- [Follow flow notes](additional-memory-pointers.md) — search field lookup, readiness handoff, miss gate, exact-target gate, and one-back navigation pointers grouped there
 - [Story exit confirmation](stories-exit-before-next-tool.md) — verify the Story viewer closed before starting another phone tool; Back once, then fail closed
 - [Instagram Home tab icon detector](home-tab-icon-detector.md) — use the live house-icon screenshot with polarity-invariant matching; no Home accessibility or coordinate fallback
 - [Home icon packaging](home-icon-packaging.md) — packaged Windows builds must bundle a self-contained Home reference; never depend on workspace attached_assets
@@ -84,24 +76,18 @@
 - [Device removal state boundary](device-removal-state-boundary.md) — removing a farm device must purge account-owned state before serial reuse
 - [Device restart error UX](device-restart-error-ux.md) — keep ADB restart errors nonmodal and logged; never treat an unconfirmed timeout as reboot success
 - [Account import state boundary](account-import-state-boundary.md) — additive imports preserve existing slot IDs, TrustScores, countdowns, and settings; only explicit deletion purges them
-- [TrustScore persistence and loading](trustscore-persistence-and-loading.md) — migrate legacy numeric timer keys and never block account-slot rendering on profile hydration
-- [TrustScore navigation save](trustscore-duration-navigation-save.md) — debounced TrustScore settings must flush pending writes when the editor unmounts
-- [Trust Score render cache](trust-score-render-cache.md) — deduplicate slot assignment loads and cache trust-level definitions across badge instances
-- [TrustScore expiry promotion](trustscore-expiry-promotion.md) — publish the committed next score directly; never double-write the assignment at timer expiry
+- [TrustScore extra notes](additional-memory-pointers.md) — persistence/loading, navigation save, render cache, expiry promotion, and assignment autosave pointers grouped there
 - [Males Only allowlist filter](males-only-allowlist-filter.md) — explicit comma-separated names match HikerAPI username, full name, or bio; never infer gender
 - [Mobile offline HST gate](mobile-offline-hst-gate.md) — pause all slot cycles on non-ready ADB state while preserving the saved toggle for reconnect resume
-- [Follow exact-target gate](follow-exact-target-gate.md) — match exact username labels even if their text node is disabled; verify profile navigation before follow
 - [Private profile Inject Browsing gate](private-profile-inject-browsing.md) — detect the live private-profile notice before rolling browsing; still allow Follow when Skip Private is off
 - [Mobile account restriction screen](mobile-account-restriction-screen.md) — pause on Instagram’s “What happened” restriction overlay, tap live top-right close, verify dismissal, then resume
 - [UIAutomator attribute order](ui-automator-attribute-order.md) — parse complete nodes; never assume text/content-desc appears before bounds
 - [Follow search template scan](follow-search-template-scan.md) — large multi-template search must be single-flight and yield during scans to protect native screenshot work
-- [Follow one-back navigation](follow-one-back-navigation.md) — after profile follow, one Back returns to search results; a second Back exits Explore to Home
-- [Follow Back surface validation](follow-back-surface-validation.md) — a visible search field can remain over a profile; validate the profile surface before sending search key events
 - [Per-device mother-code personality](per-device-mother-code-personality.md) — derive stable timing and gesture accents from serial while preserving per-action randomness and saved profile bounds
 - [Zero-weight swipe modes](zero-weight-swipe-modes.md) — an explicit 0–0 weight range disables a gesture; never treat zero as “not configured”
 - [Diagnostic API liveness](diagnostic-api-liveness.md) — child object presence and ChildProcess.killed do not prove the API is alive; track exit state and read the configured log
 - [Sharp Windows access violations](sharp-windows-access-violation.md) — serialize native Sharp screenshot decoding and keep libvips concurrency/cache conservative under multi-device polling
-- [Debug screenshot throttle](debug-screenshot-timestamp-dedupe.md) — cap screenshots at one per 2 seconds per device, never queue a backlog, and retain cycle-boundary frames
+- [Debug screenshot evidence notes](additional-memory-pointers.md) — throttle, composite text, slot folders, and capture timing pointers grouped there
 - [Mobile tool discovery polling](mobile-tool-discovery-polling.md) — never run synchronous adb/emulator version probes on screenshot or device-status polling paths
 - [Mobile HST background rendering](mobile-hst-background-rendering.md) — keep hidden slot runtimes alive without mounting expensive editors or full settings hydration
 - [Account switch method rollout](account-switch-method-rollout.md) — alternate Profile-tab long-press switching is hardcoded internal variation, never an HST setting
@@ -118,13 +104,11 @@
 - [Fix AI Slop Windows binary packaging](fix-ai-slop-windows-binary.md) — Windows dependency installs skip lifecycle scripts, so explicitly install, verify, and bundle ffmpeg.exe
 - [Update Bio screen gate](update-bio-screen-gate.md) — require the dedicated Bio editor marker; generic form markers also occur on Edit Profile and can select Name
 - [Update Bio typing verification](update-bio-text-verification.md) — calibrated tap dispatch is not proof of entered text; read the focused field back before saving
-- [Debug screenshot text](debug-screenshot-text.md) — wrap complete buffered log lines in server composites instead of clipping them to one row
 - [Device debug-log boundaries and colours](debug-log-colour-ownership.md) — clear per-device lines at HST lease start; retain action/API history and keep tool-owned colours
 - [Account-switch durable boundaries](account-switch-durable-boundaries.md) — persist switch boundaries in the API log; the rolling device trace can disappear on restart
 - [View Feed visual reference packaging](view-feed-visual-reference-packaging.md) — Like must use a real decodable heart PNG; never ship an unvalidated embedded placeholder
 - [View Feed visual scan timing](view-feed-visual-scan-timing.md) — reuse the caller's complete UI dump; visual matching must stay coarse-to-fine and fail closed
 - [HST recovery and stable slot keys](hst-recovery-stable-slot-keys.md) — enumerate account slots and resolve persistent IDs before legacy numeric settings keys during startup recovery
-- [Debug screenshot slot folders](debug-screenshot-slot-folders.md) — name evidence folders by persisted Phone Farm slot plus model, never USB serial order
 - [Jarvee import and picker handling](jarvee-import-session-persistence.md) — keep import data memory-only; preserve source UAs and pair unique device rows with model-matched defaults plus all override variants
 - [ADB device-loss race handling](adb-device-loss-race.md) — reuse successful screen dimensions and classify mid-cycle ADB disappearance explicitly, never fall back to guessed gesture coordinates
 - [Mobile metric write parity](mobile-metric-write-parity.md) — every new HST counter must cover normal, pre-switch, and aborted writes, with legacy read aliases when history used another key
@@ -133,39 +117,23 @@
 - [USB phone-data consent](usb-phone-data-consent.md) — image uploads require accepting Android’s live phone-data dialog; repeated prompts can indicate USB re-enumeration
 - [Mobile collision coordinator](mobile-collision-coordinator.md) — every device automation owner must acquire and release a lease token through one shared per-device coordinator
 - [Notification Back surface guard](notification-back-surface-guard.md) — calibrated upper-left Back is Home's Create button when the notification surface disappears; confirm the live surface first
-- [Debug screenshot capture timing](debug-screenshot-capture-timing.md) — filename time orders the phone frame; embedded log labels can be stale behind the per-device capture queue
 - [WhatsApp contact automation safety](whatsapp-contact-automation-safety.md) — index recipient numbers per device in a durable file; fail closed when identity is ambiguous
 - [Manual Instagram launch diagnostics](manual-instagram-launch-probe.md) — physical/mirror opens bypass launchInstagram; use delayed samples to filter transient splash frames
 - [Windows packaged diagnostic parity](windows-packaged-diagnostic-parity.md) — source diagnostics require rebuilding the embedded API, frontend, and Electron dist before Windows logs contain them
 - [Instagram ChallengeActivity white surface](instagram-challenge-white-surface.md) — paired ADB/H.264 evidence can identify a real full-screen Instagram challenge, not a mirror freeze
 - [Windows mirror diagnostics](windows-electron-mirror-diagnostics.md) — diagnose stalls using the packaged Windows Electron logs; Replit API workflow output is not evidence from the affected device
-- [TrustScore assignment autosave isolation](trustscore-assignment-autosave.md) — assigned TrustScore templates alone control tool switches; ignore legacy slot overrides and stale autosaves
 - [SMS contact selection only](sms-contact-selection-only.md) — the Phone Apps SMS action adds only the requested unselected contacts in Google Messages; it never composes or sends
 - [Additional focused project pointers](additional-memory-pointers.md) — less frequently used UI, manual-search, camera, and tooling notes remain indexed separately
 - [Replit preview API routing](replit-preview-api-routing.md) — when the public preview routes `/api` through the `/__mockup` server, proxy it to the top-level API
-- [Snapchat reply history identity](snapchat-reply-history-identity.md) — keep one timestamped conversation per contact/device/slot; exclude scan noise and preserve slot-scoped clearing
 - [Manual Android diagnostics across USB disconnects](manual-android-disconnect-diagnostics.md) — persist minimal state on-device while unplugged, then retrieve after reconnect; host-only ADB capture cannot observe the disconnected interval
 - [Idle phone-mirror log volume](idle-phone-mirror-log-volume.md) — suppress routine mirror heartbeats and restart chatter while automation is idle; preserve active-cycle diagnostics and real errors
-- [Snapchat Luna reply typing](snapchat-luna-reply-typing.md) — decode emoji entities and strip an exact contact-name prefix before sending live chat text to Luna
-- [Snapchat Upload Video tap calibration](snapchat-video-link-accessibility.md) — expand More before the calibrated Paperclip, then use a separate per-device calibrated Text tap
-- [Snapchat View Snaps navigation](snapchat-view-snaps-exit.md) — exact right-edge midpoint tap advances; send one Android Back at completion
 - [Uncapped quantity maxima](uncapped-quantity-maxima.md) — count/amount maxima stay uncapped while numeric settings fields remain fixed at 3 characters wide
-- [Snapchat idle recovery ordering](snapchat-idle-recovery-ordering.md) — reopen Snapchat from cycle finalization after the stalled tool unwinds, before releasing the device lease
-- [Snapchat notification permission prompt](snapchat-notification-permission.md) — tap the visible Don't allow before account/banner navigation; do not add a dedicated post-tap dismissal check
-- [Snapchat Add Friends screen test](snapchat-add-friends-confirmation.md) — import Inspect dumps into a phone preview that runs the real row-positioning and scroll helpers
-- [Snapchat incoming-call dismissal](snapchat-incoming-call-dismissal.md) — piggyback detection on existing UI reads; tap only the live Not Now control
-- [Snapchat module isolation](snapchat-tool-isolation.md) — keep tools isolated and recheck their live toggle during loops; Upload a Snap crops before Send To
+- [Snapchat tool notes](additional-memory-pointers.md) — history identity, Luna typing, upload/view-snaps taps, recovery ordering, permission and call prompts grouped there
 - [Per-device remote input latency](device-remote-input-latency.md) — fast physical touches with slow ADB-injected inputs point to the device/transport path, not the typing profile
-- [Snapchat unread label precedence](snapchat-my-ai-exclusion.md) — a recognized unread-chat label takes precedence over the former My AI name-based exclusion
-- [Snapchat tools from an open chat](snapchat-tools-open-chat.md) — dismiss the keyboard, exit the verified chat, then confirm Camera before Add/Accept Friends
 - [Farm device proxy routing](farm-device-proxy-routing.md) — prefer laptop broadband plus a per-device proxy exit; device Wi-Fi plus assigned proxy is the fallback
-- [Snapchat ad-experience popup](snapchat-ad-experience-popup.md) — check only when Reply to Unread Chats cannot find/open chats, then choose Smaller In-Feed Ads and retry once
 - [Phone Farm device capacity](phone-farm-device-capacity.md) — device slots have no fixed total cap; the grid-size selector controls per-page visibility
 - [Cycle HTTP connections](automation-cycle-http-connections.md) — acknowledge starts promptly; long-held cycle requests can starve mirrors and controls without CPU overload
-- [Google Chrome browser click parity](google-chrome-single-click.md) — find Message by blue color only, then use one native click
-- [Google Chrome Send DMs status display](google-chrome-send-dms-status.md) — keep completion summaries and progress narration out of the toolbar and activity log
+- [Google Chrome tool notes](additional-memory-pointers.md) — click parity, DM status display, resource profile, list continuation, and chat-history detection grouped there
 - [Button overlay positioning](button-overlay-positioning.md) — position toolbar overlays through wrappers so shared Button elevation does not override their layout
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
-- [Standalone Chrome resource profile](google-chrome-resource-profile.md) — keep mass-account renderer, heap, and cache limits off the single-user Google Chrome browser
-- [Google Chrome DM list continuation](google-chrome-dm-resume.md) — persist processed profiles and scroll passes; existing chats skip directly back to the list without a Close evaluation
-- [Facebook chat-history detection](google-chrome-new-thread-ocr.md) — use chat DOM first; packaged Windows Electron may lack Tesseract, so OCR must never block normal typing or send confirmation
+- [Google Chrome DM navigation](google-chrome-dm-navigation.md) — colour-only blue control must be label-gated for Sign up/Log in skips; return to Followers via repeated Back; occluded Chrome needs bounded paint waits and backgrounding flags

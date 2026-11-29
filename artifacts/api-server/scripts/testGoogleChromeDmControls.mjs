@@ -7,7 +7,7 @@ import path from "node:path";
 
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
-const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
 const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
@@ -552,6 +552,19 @@ globalThis.getComputedStyle = node => node.style;
   globalThis.document = oldDocument;
   console.log("PASS: resolve the first blue control using color alone.");
 }
+{
+  const labelled = text => ({ innerText: text, textContent: text, getAttribute: () => null });
+  for (const text of ["Sign up", "Sign Up", "Log in", "Register", "Join Facebook", "Create new account"]) {
+    assert.equal(isSignupControl(labelled(text)), true, `${text} is a Sign up / Log in control`);
+  }
+  for (const text of ["Message", "Follow", "Search", "Send", "See all"]) {
+    assert.equal(isSignupControl(labelled(text)), false, `${text} is not a Sign up control`);
+  }
+  assert.equal(isSignupControl({ innerText: "", getAttribute: name => name === "aria-label" ? "Sign up" : null }), true,
+    "the aria-label alone identifies a Sign up control");
+  assert.equal(isSignupControl(null), false, "a missing control is never treated as Sign up");
+  console.log("PASS: the blue primary control is rejected only when it is a Sign up / Log in control.");
+}
 
 for (const label of ["Send", "Press Enter to send", "Send message", "Send (Enter)"]) {
   const editor = new Node("editor");
@@ -686,7 +699,7 @@ const wrap = value => ({
     ...value,
     click: () => value.click(),
     type: text => value.type(text),
-    evaluate: fn => fn(value),
+    evaluate: async fn => fn(value),
     evaluateHandle: async (fn, ...args) => {
       if (failComposerEvaluateHandle && value === editor && location.includes("id=620")) {
         throw new Error("Runtime.callFunctionOn timed out");
@@ -701,8 +714,16 @@ let detachNextMessageClick = false;
 let notClickableNextMessageClick = false;
 let delayedMessageButtonWaits = 0;
 let messageButtonAvailableAfterTimeouts = 0;
+// Profile IDs whose blue primary control is a Sign up / Log in control instead
+// of Facebook's Message button.
+const signupOnlyProfileIds = [];
+const messageButtonLabel = () => signupOnlyProfileIds.some(id => location.includes(`id=${id}`))
+  ? "Sign up"
+  : "Message";
 const composerWaitTimeouts = [];
-const message = { click: async () => {
+const message = {
+  getAttribute: name => name === "aria-label" ? messageButtonLabel() : null,
+  click: async () => {
   if (notClickableNextMessageClick) {
     notClickableNextMessageClick = false;
     events.push("message-not-clickable");
@@ -900,7 +921,7 @@ globalThis.__chromeDmFixture = {
   screenshotModule: dispatcherScreenshotModule,
   personalizationModule,
   page, find: (_handle, action) => find(editor, action),
-  findMessageButton, findGoogleChromeDmMessageButton: findMessageButton,
+  findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl,
   composerUnavailable: false, browserLogs: [],
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
@@ -923,6 +944,7 @@ const { inspectGoogleChromeDmSentMessage } = globalThis.__chromeDmFixture.sentMo
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
+const isGoogleChromeDmSignupControl = globalThis.__chromeDmFixture.isSignupControl;
 const scrollGoogleChromeDmFollowers = () => globalThis.__chromeDmFixture.scroll();
 const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
@@ -1177,6 +1199,45 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
   console.log("PASS: existing chats are skipped without the timed-out Close lookup, then scanning continues.");
+}
+{
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=640", name: "Signup Only User" },
+    { url: "https://www.facebook.com/profile.php?id=641", name: "Next Recipient" },
+  ];
+  signupOnlyProfileIds.push("640");
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const returnsBeforeSignup = followersReturnCount;
+  const afterSignup = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(afterSignup.sent, 1,
+    "a blue Sign up control aborts only that user and the next user is still messaged");
+  assert.equal(afterSignup.skipped, 1);
+  assert.equal(afterSignup.failed, 0, "a Sign up button is not a failed step for the whole run");
+  assert.deepEqual(sentRecipientIds, ["641"], "continue with the next eligible user after the skipped one");
+  assert.equal(followersReturnCount - returnsBeforeSignup, 2,
+    "go back to the Followers list for the Sign up user and again after the successful send");
+  assert(afterSignup.processedUrls.some(url => url.includes("id=640")));
+  assert(!globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("id:640") && line.includes("Message attempt failed")),
+  "never click a Sign up control as if it were the Message button");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("skipping only this user")),
+  "record that only the Sign up user was skipped");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("backed with browser Back") || line.includes("browser Back after") || line.includes("with browser Back")),
+  "restore the Followers list through browser history");
+  signupOnlyProfileIds.length = 0;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: a blue Sign up control aborts only that user and the scan continues.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];

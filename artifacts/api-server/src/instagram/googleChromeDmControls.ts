@@ -61,3 +61,22 @@ export function findGoogleChromeDmMessageButton(): any {
   return (Array.from(main.querySelectorAll("button,[role='button']")) as any[])
     .find(isFacebookBlue) ?? false;
 }
+
+/**
+ * Runs in the browser via Puppeteer against the blue control already selected by
+ * colour. Facebook sometimes shows a blue "Sign up" / "Log in" control instead of
+ * "Message" on profiles it will not let this account message; clicking it opens a
+ * registration dialog and derails the run, so the caller skips that user.
+ */
+export function isGoogleChromeDmSignupControl(element: any): boolean {
+  if (!element) return false;
+  const labels = [
+    element.innerText, element.textContent,
+    element.getAttribute?.("aria-label"), element.getAttribute?.("title"),
+    element.getAttribute?.("data-tooltip-content"),
+  ];
+  return labels.filter(Boolean).some((label: string) =>
+    /(?:^|\b)(?:sign\s?up|log\s?in|register|join(?:\s+facebook)?|create\s+(?:new\s+)?account)(?:\b|$)/i
+      .test(String(label).replace(/\s+/g, " ").trim()),
+  );
+}

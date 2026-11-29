@@ -14,7 +14,7 @@ import { instagramApiCalls } from "../shared/schema";
 import { storage } from "../storage";
 import { generateEbFingerprint } from "./browserFingerprint";
 import { LEAKS_PAGE_HTML } from "./leaksPage";
-import { findGoogleChromeDmControl, findGoogleChromeDmMessageButton } from "./googleChromeDmControls";
+import { findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import { scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
@@ -2492,6 +2492,13 @@ export async function getOrCreateSession(
     "--no-first-run",
     "--no-default-browser-check",
     "--start-maximized",
+    // The Send DMs tool must run whether or not its Chrome window is in front of
+    // other windows or restored from the taskbar. Without these, Chrome throttles
+    // timers, requestAnimationFrame and the compositor for occluded/minimised
+    // windows, so screenshots stall and the cycle stops progressing.
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ...userDataArg,
   ];
@@ -5637,14 +5644,21 @@ export async function runGoogleChromeDm(
         return true;
       } catch { return false; }
     };
+    // Chrome throttles requestAnimationFrame and the compositor when its window
+    // is minimised or completely covered by other windows. Bound every paint wait
+    // so the cycle can still progress while the browser is not in the foreground.
     const settlePaint = async () => {
       await session.page.evaluate(async () => {
         const doc = (globalThis as any).document;
-        await Promise.race([
-          doc?.fonts?.ready ?? Promise.resolve(),
-          new Promise(resolve => setTimeout(resolve, 1_500)),
+        const bounded = (promise: any, ms: number) => Promise.race([
+          promise,
+          new Promise(resolve => setTimeout(resolve, ms)),
         ]);
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await bounded(doc?.fonts?.ready ?? Promise.resolve(), 1_500);
+        await bounded(
+          new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          2_000,
+        );
       });
     };
     const captureRenderedViewport = async () => {
@@ -5697,16 +5711,36 @@ export async function runGoogleChromeDm(
     const returnToFollowersViewport = async (profileName: string) => {
       if (isFollowersPage()) return;
       log(`[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL`, "browser");
-      try {
-        await session.page.goBack({ waitUntil: "domcontentloaded", timeout: 30_000 });
-      } catch (error: any) {
-        log(
-          `[googleChromeDm:${profileId}] Browser Back did not finish (${String(error?.message ?? error).slice(0, 120)}); reloading the configured Followers URL`,
-          "browser",
-        );
+      // The Followers list, the profile page and the opened chat are separate
+      // history entries, so one Back only returns to the profile. Step back until
+      // the Followers page is active instead of reloading the URL, which throws
+      // away the scroll position the run was working from.
+      let backAttempts = 0;
+      while (!isFollowersPage() && backAttempts < 3) {
+        backAttempts++;
+        try {
+          await session.page.goBack({ waitUntil: "domcontentloaded", timeout: 30_000 });
+        } catch (error: any) {
+          log(
+            `[googleChromeDm:${profileId}] Browser Back attempt ${backAttempts} did not finish ` +
+            `(${String(error?.message ?? error).slice(0, 120)}); checking the current page`,
+            "browser",
+          );
+        }
+        if (!isFollowersPage()) await new Promise(resolve => setTimeout(resolve, 500));
       }
       if (!isFollowersPage()) {
+        log(
+          `[googleChromeDm:${profileId}] Browser history did not reach the Followers page after ${backAttempts} Back step(s); ` +
+          `reloading the configured Followers URL`,
+          "browser",
+        );
         await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      } else {
+        log(
+          `[googleChromeDm:${profileId}] Returned to the configured Followers URL with browser Back after ${backAttempts} step(s); the list position was preserved`,
+          "browser",
+        );
       }
       if (!isFollowersPage()) {
         throw new Error("The configured Followers URL could not be restored.");
@@ -5856,6 +5890,10 @@ export async function runGoogleChromeDm(
       let messageButtonClicked = false;
       let messageButtonFailure = "";
       let messageButtonAttempts = 0;
+      // Set when the blue primary control is a Sign up / Log in control rather
+      // than Message. Facebook shows that instead of Message for users this
+      // account cannot message; the run must skip just that user.
+      let blueControlWasSignup = false;
       const messageButtonWaitStartedAt = Date.now();
       const messageButtonDeadline = messageButtonWaitStartedAt + 30_000;
       let messageClickedAt = 0;
@@ -5884,6 +5922,11 @@ export async function runGoogleChromeDm(
             messageButtonFailure = "The current Message control was not a live element.";
             await new Promise(resolve => setTimeout(resolve, Math.min(150, remainingMs)));
             continue;
+          }
+          if (await messageButton.evaluate(isGoogleChromeDmSignupControl).catch(() => false)) {
+            blueControlWasSignup = true;
+            messageButtonFailure = "The profile's blue primary control is a Sign up / Log in control, not Message.";
+            break;
           }
           stopChatNetworkTrace ??= startChatNetworkTrace();
           await captureWorkflowProbe("before-message-click");
@@ -5917,6 +5960,31 @@ export async function runGoogleChromeDm(
       }
       if (!messageButtonClicked) {
         stopChatNetworkTrace?.();
+        if (blueControlWasSignup) {
+          // Facebook offers a blue Sign up control instead of Message for users
+          // this account cannot message. Abort only this user: return to the
+          // Followers list and continue with the next one.
+          markProcessed(candidate.url);
+          result.skipped++;
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a Sign up / Log in control, not Message; skipping only this user`,
+            "browser",
+          );
+          emit(`${candidate.name} shows a Sign up button instead of Message; skipping this user and continuing.`, "step");
+          try {
+            await returnToFollowersViewport(candidate.name);
+          } catch (error: any) {
+            result.failed++;
+            emit(
+              `Could not restore the Followers list after skipping ${candidate.name}, so the run stopped ` +
+              `(${String(error?.message ?? error).slice(0, 160)}).`,
+              "fail",
+            );
+            break;
+          }
+          if (isStopped()) break;
+          continue;
+        }
         const buttonDiagnostics = await session.page.evaluate((expectedName: string) => {
           const doc = (globalThis as any).document;
           const styleOf = (globalThis as any).getComputedStyle as (element: any) => any;
