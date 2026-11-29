@@ -75,6 +75,8 @@ const followersCode = await transform(await fs.readFile(
 const {
   waitForGoogleChromeDmFollowers: waitFollowers,
   scrollGoogleChromeDmFollowers: scrollFollowers,
+  captureGoogleChromeDmFollowersScroll: captureFollowersScroll,
+  restoreGoogleChromeDmFollowersScroll: restoreFollowersScroll,
 } = await import(`data:text/javascript;base64,${Buffer.from(followersCode.code).toString("base64")}`);
 {
   let reads = 0;
@@ -119,6 +121,75 @@ const {
   delete globalThis.window;
   delete globalThis.getComputedStyle;
   console.log("PASS: locate and scroll Facebook's nested profile list when its Followers heading is absent.");
+}
+{
+  const oldGetComputedStyle = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = element => element.style ?? { overflowY: "visible" };
+  const anchors = [];
+  const pane = {
+    clientHeight: 600, clientWidth: 600, scrollHeight: 2400, scrollTop: 900,
+    style: { overflowY: "auto" },
+    getBoundingClientRect: () => ({ width: 600, height: 600, top: 0 }),
+    querySelectorAll: selector => selector === "a[href]" ? anchors : selector === "*" ? [pane] : [],
+  };
+  anchors.push(
+    {
+      href: "https://www.facebook.com/profile.php?id=101", getAttribute: () => null,
+      getBoundingClientRect: () => ({ width: 80, height: 30, top: 940 - pane.scrollTop }),
+    },
+    {
+      href: "https://www.facebook.com/profile.php?id=102", getAttribute: () => null,
+      getBoundingClientRect: () => ({ width: 80, height: 30, top: 1020 - pane.scrollTop }),
+    },
+  );
+  const documentElement = { clientHeight: 600, scrollHeight: 600, scrollTop: 0 };
+  globalThis.document = {
+    body: documentElement, documentElement, scrollingElement: documentElement,
+    querySelector: () => pane,
+  };
+  globalThis.window = { innerHeight: 600, scrollY: 0, scrollTo: (_x, y) => { globalThis.window.scrollY = y; } };
+
+  const saved = captureFollowersScroll();
+  assert.equal(saved.top, 900, "record the nested list offset the run was working from");
+  assert.equal(saved.target, "profile-list");
+  assert.equal(saved.anchor, anchors[0].href, "record the profile link at the top of the list viewport");
+  assert.equal(saved.anchorOffset, 40);
+
+  // Closing the chat panel can drop the list back to the top; the return must put
+  // it back on the same row instead of scrolling the whole list again.
+  pane.scrollTop = 0;
+  const restored = restoreFollowersScroll(saved);
+  assert.equal(restored.anchorFound, true);
+  assert.equal(restored.restored, true);
+  assert.equal(pane.scrollTop, 900, "restore the same row of the Followers list after the return");
+
+  // When the anchor row is not rendered yet, the recorded offset is used instead.
+  anchors.length = 0;
+  pane.scrollTop = 0;
+  const numeric = restoreFollowersScroll(saved);
+  assert.equal(numeric.anchorFound, false);
+  assert.equal(numeric.restored, true);
+  assert.equal(pane.scrollTop, 900, "restore the recorded offset when the anchor row is missing");
+
+  // A Followers list that scrolls with the page is restored through the window.
+  const flat = {
+    clientHeight: 600, clientWidth: 800, scrollHeight: 3000, scrollTop: 0,
+    style: { overflowY: "visible" }, querySelectorAll: () => [],
+  };
+  globalThis.document = { body: flat, documentElement: flat, scrollingElement: flat, querySelector: () => flat };
+  globalThis.window.scrollY = 700;
+  const pageSaved = captureFollowersScroll();
+  assert.equal(pageSaved.target, "page");
+  assert.equal(pageSaved.top, 700);
+  globalThis.window.scrollY = 0;
+  const pageRestored = restoreFollowersScroll(pageSaved);
+  assert.equal(globalThis.window.scrollY, 700, "restore the page offset when the list scrolls with the page");
+  assert.equal(pageRestored.restored, true);
+
+  delete globalThis.document;
+  delete globalThis.window;
+  globalThis.getComputedStyle = oldGetComputedStyle;
+  console.log("PASS: the Followers position is captured and restored so the list resumes at the same user.");
 }
 {
   const {
@@ -944,6 +1015,8 @@ const page = {
         messageControlVisible: !signupControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
       };
     }
+    if (fn === globalThis.__chromeDmFixture.captureFollowersScroll) return captureFollowersPositionFixture();
+    if (fn === globalThis.__chromeDmFixture.restoreFollowersScroll) return restoreFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.sentModule.clickGoogleChromeDmSend) return clickSendFixture();
     if (fn === globalThis.__chromeDmFixture.sentModule.diagnoseGoogleChromeDmSendState) return sendDiagnosticsFixture(args[0]);
     if (text.includes("closePattern") && text.includes("editorSelector")) {
@@ -1057,6 +1130,14 @@ const scrollFixture = () => {
 };
 const gaps = [];
 const checkpointWaits = [];
+const captureFollowersPositionFixture = () => ({
+  top: 450, maxTop: 1200, target: "profile-list", anchor: null, anchorOffset: 0,
+});
+let followersPositionRestoreCalls = 0;
+const restoreFollowersPositionFixture = () => {
+  followersPositionRestoreCalls++;
+  return { restored: true, top: 450, target: "profile-list", anchorFound: false, delta: 0 };
+};
 const closeChatsFixture = () => {
   if (globalThis.__chromeDmFixture.chatRefusesToClose) return { clicked: 0, remaining: 1 };
   events.push("close");
@@ -1083,6 +1164,7 @@ globalThis.__chromeDmFixture = {
   page, find: (_handle, action) => find(editor, action),
   findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl,
   diagnoseMessageTarget,
+  captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
   composerUnavailable: false, browserLogs: [],
   scroll: scrollFixture,
@@ -1104,6 +1186,8 @@ const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChrome
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
 const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
 const diagnoseGoogleChromeDmMessageTarget = globalThis.__chromeDmFixture.diagnoseMessageTarget;
+const captureGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.captureFollowersScroll;
+const restoreGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.restoreFollowersScroll;
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
@@ -1514,6 +1598,35 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
   console.log("PASS: an uncloseable chat is retried before the next profile and never ends the run.");
+}
+{
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=680", name: "First Sender" },
+    { url: "https://www.facebook.com/profile.php?id=681", name: "Second Sender" },
+  ];
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  followersPositionRestoreCalls = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const savedPosition = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 2, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(savedPosition.sent, 2);
+  assert.equal(followersPositionRestoreCalls, 2,
+    "put the Followers list back where it was after every return instead of leaving it at the top");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("saved the Followers position")),
+  "record where the Followers list stood before opening a profile");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("Followers position restore")),
+  "record the restored Followers position after the return");
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: the Followers position is saved before each profile and restored on the way back.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];

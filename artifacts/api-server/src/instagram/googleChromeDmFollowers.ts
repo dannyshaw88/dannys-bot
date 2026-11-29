@@ -33,7 +33,145 @@ export async function waitForGoogleChromeDmFollowers<T>(
   return latestRows;
 }
 
-/** Scroll the Followers list and report whether any relevant scroll surface moved. */
+/**
+ * Runs in the browser via Puppeteer. Records where the Followers list is scrolled
+ * to — the surface holding the offset, the offset itself, and the profile link at
+ * the top of the viewport. Closing a chat panel, and any Followers reload, can put
+ * the list back at the top; without this the run would scroll the whole list again
+ * before it reached the next user.
+ */
+export function captureGoogleChromeDmFollowersScroll(): {
+  top: number;
+  maxTop: number;
+  target: string;
+  anchor: string | null;
+  anchorOffset: number;
+} {
+  const doc = (globalThis as any).document;
+  const win = (globalThis as any).window;
+  const missing = { top: 0, maxTop: 0, target: "missing-document", anchor: null, anchorOffset: 0 };
+  if (!doc || !win) return missing;
+  const main = typeof doc.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
+  const contentRoot = main ?? doc.body ?? doc.documentElement;
+  const anchors = contentRoot && typeof contentRoot.querySelectorAll === "function"
+    ? (Array.from(contentRoot.querySelectorAll("a[href]")) as any[]).filter(anchor => {
+      const href = String(anchor.href || anchor.getAttribute?.("href") || "");
+      const rect = anchor.getBoundingClientRect?.();
+      return /facebook\.com\/(?:profile\.php\?id=\d+|people\/[^/]+\/\d+)/i.test(href) && rect && rect.top >= -4;
+    })
+    : [];
+  const anchorElement = anchors
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] ?? null;
+  const anchor = anchorElement ? String(anchorElement.href || anchorElement.getAttribute?.("href")) : null;
+  const anchorOffset = anchorElement ? Math.round(anchorElement.getBoundingClientRect().top) : 0;
+  // The scroll helper moves the nested profile list when one is scrolled, and the
+  // page shell otherwise, so record whichever surface currently holds the offset.
+  const scrolledPane = contentRoot && typeof contentRoot.querySelectorAll === "function"
+    ? (Array.from(contentRoot.querySelectorAll("*")) as any[])
+      .filter(pane => typeof pane?.scrollTop === "number" && pane.scrollHeight > pane.clientHeight + 4)
+      .filter(pane => pane.scrollTop > 4)
+      .sort((a, b) => (a.clientHeight * a.clientWidth) - (b.clientHeight * b.clientWidth))[0] ?? null
+    : null;
+  if (scrolledPane) {
+    return {
+      top: Math.round(scrolledPane.scrollTop),
+      maxTop: Math.max(0, Math.round(scrolledPane.scrollHeight - scrolledPane.clientHeight)),
+      target: "profile-list",
+      anchor,
+      anchorOffset,
+    };
+  }
+  const pageRoot = doc.scrollingElement ?? doc.documentElement;
+  const pageHeight = Math.max(
+    pageRoot?.scrollHeight ?? 0,
+    doc.documentElement?.scrollHeight ?? 0,
+    doc.body?.scrollHeight ?? 0,
+  );
+  return {
+    top: Math.round(win.scrollY ?? pageRoot?.scrollTop ?? 0),
+    maxTop: Math.max(0, Math.round(pageHeight - (win.innerHeight ?? pageRoot?.clientHeight ?? 0))),
+    target: "page",
+    anchor,
+    anchorOffset,
+  };
+}
+
+/**
+ * Runs in the browser via Puppeteer. Puts the Followers list back where it was
+ * when the run left for a profile. The top visible profile link is used as the
+ * reference when it is rendered, and the recorded offset otherwise, so the list
+ * resumes at the same row instead of being scrolled from the top again.
+ */
+export function restoreGoogleChromeDmFollowersScroll(position: {
+  top: number;
+  maxTop: number;
+  target: string;
+  anchor: string | null;
+  anchorOffset: number;
+}): { restored: boolean; top: number; target: string; anchorFound: boolean; delta: number } {
+  const doc = (globalThis as any).document;
+  const win = (globalThis as any).window;
+  if (!doc || !win || !position) {
+    return { restored: false, top: 0, target: "missing-document", anchorFound: false, delta: 0 };
+  }
+  const main = typeof doc.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
+  const contentRoot = main ?? doc.body ?? doc.documentElement;
+  const pageRoot = doc.scrollingElement ?? doc.documentElement;
+  const nested = contentRoot && typeof contentRoot.querySelectorAll === "function"
+    ? (Array.from(contentRoot.querySelectorAll("*")) as any[])
+      .filter(pane => typeof pane?.scrollTop === "number" && pane.scrollHeight > pane.clientHeight + 4)
+      .sort((a, b) => (a.clientHeight * a.clientWidth) - (b.clientHeight * b.clientWidth))[0] ?? null
+    : null;
+  const usePage = position.target === "page" || !nested;
+  const currentTop = () => Math.round(usePage
+    ? (win.scrollY ?? pageRoot?.scrollTop ?? 0)
+    : nested.scrollTop);
+  const setTop = (top: number) => {
+    const maxTop = usePage
+      ? Math.max(0, Math.max(
+        pageRoot?.scrollHeight ?? 0, doc.documentElement?.scrollHeight ?? 0, doc.body?.scrollHeight ?? 0,
+      ) - (win.innerHeight ?? 0))
+      : Math.max(0, nested.scrollHeight - nested.clientHeight);
+    const next = Math.max(0, Math.min(maxTop, Math.round(top)));
+    if (usePage && typeof win.scrollTo === "function") win.scrollTo(0, next);
+    else if (usePage) pageRoot.scrollTop = next;
+    else nested.scrollTop = next;
+    return next;
+  };
+  const savedAnchor = position.anchor ?? null;
+  const savedId = savedAnchor
+    ? /[?&]id=(\d+)/.exec(savedAnchor)?.[1] ?? /\/people\/[^/]+\/(\d+)/.exec(savedAnchor)?.[1] ?? null
+    : null;
+  const anchorElement = savedAnchor && typeof contentRoot?.querySelectorAll === "function"
+    ? (Array.from(contentRoot.querySelectorAll("a[href]")) as any[]).find(anchor => {
+      const href = String(anchor.href || anchor.getAttribute?.("href") || "");
+      if (href === savedAnchor) return true;
+      return !!savedId && href.includes(`id=${savedId}`);
+    }) ?? null
+    : null;
+  if (anchorElement) {
+    const delta = Math.round(anchorElement.getBoundingClientRect().top - position.anchorOffset);
+    if (Math.abs(delta) >= 8) setTop(currentTop() + delta);
+    const drift = Math.round(anchorElement.getBoundingClientRect().top - position.anchorOffset);
+    return {
+      restored: Math.abs(drift) < 40,
+      top: currentTop(),
+      target: usePage ? "page" : "profile-list",
+      anchorFound: true,
+      delta,
+    };
+  }
+  const before = currentTop();
+  const after = setTop(position.top);
+  return {
+    restored: Math.abs(after - position.top) <= Math.max(40, Math.round(Math.abs(position.top) * 0.1)),
+    top: after,
+    target: usePage ? "page" : "profile-list",
+    anchorFound: false,
+    delta: after - before,
+  };
+}
+
 export function scrollGoogleChromeDmFollowers(): {
   scrolled: boolean;
   atBottom: boolean;

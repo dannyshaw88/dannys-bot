@@ -17,7 +17,7 @@ import { LEAKS_PAGE_HTML } from "./leaksPage";
 import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
-import { scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
+import { captureGoogleChromeDmFollowersScroll, restoreGoogleChromeDmFollowersScroll, scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
 import { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } from "./googleChromeDmComposer";
 import {
   clearGoogleChromeDmContacts,
@@ -5698,44 +5698,71 @@ export async function runGoogleChromeDm(
       const image = await captureRenderedViewport();
       return { rows, screenshotBytes: image.byteLength };
     };
+    // Where the Followers list stood when the run left for a profile, so the list
+    // can be put back there on the way home. Without it, closing the chat panel or
+    // a Followers reload leaves the list at the top and the run scrolls the whole
+    // list again before it reaches the next user.
+    let followersListPosition: {
+      top: number;
+      maxTop: number;
+      target: string;
+      anchor: string | null;
+      anchorOffset: number;
+    } | null = null;
     const returnToFollowersViewport = async (profileName: string) => {
-      if (isFollowersPage()) return;
-      log(`[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL`, "browser");
-      // The Followers list, the profile page and the opened chat are separate
-      // history entries, so one Back only returns to the profile. Step back until
-      // the Followers page is active instead of reloading the URL, which throws
-      // away the scroll position the run was working from.
-      let backAttempts = 0;
-      while (!isFollowersPage() && backAttempts < 3) {
-        backAttempts++;
-        try {
-          await session.page.goBack({ waitUntil: "domcontentloaded", timeout: 30_000 });
-        } catch (error: any) {
+      if (!isFollowersPage()) {
+        log(`[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL`, "browser");
+        // The Followers list, the profile page and the opened chat are separate
+        // history entries, so one Back only returns to the profile. Step back until
+        // the Followers page is active instead of reloading the URL, which throws
+        // away the scroll position the run was working from.
+        let backAttempts = 0;
+        while (!isFollowersPage() && backAttempts < 3) {
+          backAttempts++;
+          try {
+            await session.page.goBack({ waitUntil: "domcontentloaded", timeout: 30_000 });
+          } catch (error: any) {
+            log(
+              `[googleChromeDm:${profileId}] Browser Back attempt ${backAttempts} did not finish ` +
+              `(${String(error?.message ?? error).slice(0, 120)}); checking the current page`,
+              "browser",
+            );
+          }
+          if (!isFollowersPage()) await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        if (!isFollowersPage()) {
           log(
-            `[googleChromeDm:${profileId}] Browser Back attempt ${backAttempts} did not finish ` +
-            `(${String(error?.message ?? error).slice(0, 120)}); checking the current page`,
+            `[googleChromeDm:${profileId}] Browser history did not reach the Followers page after ${backAttempts} Back step(s); ` +
+            `reloading the configured Followers URL`,
+            "browser",
+          );
+          await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        } else {
+          log(
+            `[googleChromeDm:${profileId}] Returned to the configured Followers URL with browser Back after ${backAttempts} step(s)`,
             "browser",
           );
         }
-        if (!isFollowersPage()) await new Promise(resolve => setTimeout(resolve, 500));
-      }
-      if (!isFollowersPage()) {
-        log(
-          `[googleChromeDm:${profileId}] Browser history did not reach the Followers page after ${backAttempts} Back step(s); ` +
-          `reloading the configured Followers URL`,
-          "browser",
-        );
-        await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
-      } else {
-        log(
-          `[googleChromeDm:${profileId}] Returned to the configured Followers URL with browser Back after ${backAttempts} step(s); the list position was preserved`,
-          "browser",
-        );
-      }
-      if (!isFollowersPage()) {
-        throw new Error("The configured Followers URL could not be restored.");
+        if (!isFollowersPage()) {
+          throw new Error("The configured Followers URL could not be restored.");
+        }
       }
       log(`[googleChromeDm:${profileId}] Configured Followers URL restored before the return wait`, "browser");
+      // Put the list back on the row the run was working from. This also covers the
+      // case where closing the chat panel already moved the browser onto the
+      // Followers list, which otherwise resumes at the top of the list.
+      if (followersListPosition) {
+        const restoredPosition = await session.page.evaluate(restoreGoogleChromeDmFollowersScroll, followersListPosition)
+          .catch(() => null);
+        log(
+          `[googleChromeDm:${profileId}] Followers position restore: ` +
+          (restoredPosition
+            ? `restored=${restoredPosition.restored}, surface=${restoredPosition.target}, top=${restoredPosition.top}, ` +
+              `anchorFound=${restoredPosition.anchorFound}, moved=${restoredPosition.delta}, saved=${followersListPosition.top}`
+            : "unavailable"),
+          "browser",
+        );
+      }
       await captureWorkflowProbe("followers-return-domcontentloaded");
       await waitAtRandomCheckpoint(5, 10, "after returning to the configured Followers URL");
       if (isStopped()) {
@@ -5879,6 +5906,19 @@ export async function runGoogleChromeDm(
         // A chat left open by an earlier profile must not follow us into the next
         // one, so it is closed here instead of assumed to be gone.
         await closeOpenChats(`${expectedProfileKey}: before opening the next profile`);
+      }
+      // Remember the Followers row the run is working from, so the return puts the
+      // list back there instead of at the top of the list.
+      const savedFollowersPosition = await session.page.evaluate(captureGoogleChromeDmFollowersScroll)
+        .catch(() => null);
+      if (savedFollowersPosition && Number.isFinite(savedFollowersPosition.top)) {
+        followersListPosition = savedFollowersPosition;
+        log(
+          `[googleChromeDm:${profileId}] ${expectedProfileKey}: saved the Followers position ` +
+          `(surface=${savedFollowersPosition.target}, top=${savedFollowersPosition.top} of ${savedFollowersPosition.maxTop}, ` +
+          `anchor=${savedFollowersPosition.anchor ? "yes" : "no"}) for the return`,
+          "browser",
+        );
       }
       let navigationFailure = "";
       try {
