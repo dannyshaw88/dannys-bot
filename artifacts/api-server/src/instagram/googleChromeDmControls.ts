@@ -204,6 +204,26 @@ export function isGoogleChromeDmSignupControl(element: any): boolean {
 }
 
 /**
+ * Runs in the browser via Puppeteer. True when the blue primary control the run
+ * resolved is a WhatsApp control rather than Message. Facebook renders WhatsApp
+ * as the filled blue control on profiles that link WhatsApp, and clicking it
+ * opens a WhatsApp surface instead of a Messenger composer, so the caller skips
+ * that user instead of entering the run's message there.
+ */
+export function isGoogleChromeDmWhatsappControl(element: any): boolean {
+  if (!element) return false;
+  const labels = [
+    element.innerText, element.textContent,
+    element.getAttribute?.("aria-label"), element.getAttribute?.("title"),
+    element.getAttribute?.("data-tooltip-content"),
+  ];
+  return labels.filter(Boolean).some((label: string) =>
+    /^(?:send\s+|message\s+(?:on|via)\s+|chat\s+(?:on|via)\s+)?whats\s?app(?:\s+message)?$/i
+      .test(String(label).replace(/\s+/g, " ").trim()),
+  );
+}
+
+/**
  * Runs in the browser via Puppeteer. Reports what the primary-control search saw
  * when no Message control could be clicked, so the debug log separates a control
  * that never rendered from a profile that shows Sign up / Log in instead.
@@ -251,6 +271,8 @@ export function diagnoseGoogleChromeDmMessageTarget(): Record<string, unknown> {
     blueLabels: blue.slice(0, 6).map(node => labelsOf(node)[0] ?? ""),
     blueInMain: main?.contains ? blue.some(node => main.contains(node)) : false,
     messageControlVisible: nodes.some(node => labelsOf(node).some(value => /^message$/i.test(value))),
+    whatsappControlVisible: blue.some(node => labelsOf(node).some(value =>
+      /^(?:send\s+|message\s+(?:on|via)\s+|chat\s+(?:on|via)\s+)?whats\s?app(?:\s+message)?$/i.test(value))),
     signupControlVisible: blue.some(node => labelsOf(node).some(value =>
       /(?:^|\b)(?:sign\s?up|log\s?in|register|join(?:\s+facebook)?|create\s+(?:new\s+)?account)(?:\b|$)/i.test(value))),
   };

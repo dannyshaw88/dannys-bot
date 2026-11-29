@@ -7,7 +7,7 @@ import path from "node:path";
 
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
-const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, isGoogleChromeDmWhatsappControl: isWhatsappControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
 const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
@@ -704,6 +704,19 @@ globalThis.getComputedStyle = node => node.style;
   console.log("PASS: the blue primary control is rejected only when it is a Sign up / Log in control.");
 }
 {
+  const labelled = text => ({ innerText: text, textContent: text, getAttribute: () => null });
+  for (const text of ["WhatsApp", "Whatsapp", "Whats App", "Send WhatsApp message", "Message on WhatsApp", "Chat on WhatsApp"]) {
+    assert.equal(isWhatsappControl(labelled(text)), true, `${text} is a WhatsApp control`);
+  }
+  for (const text of ["Message", "Follow", "Sign up", "WhatsApp about", "See all"]) {
+    assert.equal(isWhatsappControl(labelled(text)), false, `${text} is not a WhatsApp control`);
+  }
+  assert.equal(isWhatsappControl({ innerText: "", getAttribute: name => name === "aria-label" ? "WhatsApp" : null }), true,
+    "the aria-label alone identifies a WhatsApp control");
+  assert.equal(isWhatsappControl(null), false, "a missing control is never treated as WhatsApp");
+  console.log("PASS: the blue primary control is recognised as WhatsApp so that user can be skipped.");
+}
+{
   const oldDocument = globalThis.document;
   const makePanel = () => {
     const composer = new Node("editor");
@@ -918,8 +931,15 @@ const signupOnlyProfileIds = [];
 // diagnostics report a blue Sign up / Log in control.
 const messageButtonMissingProfileIds = [];
 const signupControlVisibleProfileIds = [];
+// Profile IDs whose blue primary control is WhatsApp instead of Message, and
+// profiles whose live page diagnostics report a blue WhatsApp control.
+const whatsappOnlyProfileIds = [];
+const whatsappControlVisibleProfileIds = [];
 const signupControlVisibleFor = () => signupControlVisibleProfileIds.some(id => location.includes(`id=${id}`));
-const messageButtonLabel = () => signupOnlyProfileIds.some(id => location.includes(`id=${id}`))
+const whatsappControlVisibleFor = () => whatsappControlVisibleProfileIds.some(id => location.includes(`id=${id}`));
+const messageButtonLabel = () => whatsappOnlyProfileIds.some(id => location.includes(`id=${id}`))
+  ? "WhatsApp"
+  : signupOnlyProfileIds.some(id => location.includes(`id=${id}`))
   ? "Sign up"
   : "Message";
 const composerWaitTimeouts = [];
@@ -971,6 +991,22 @@ let fixtureCandidates = [
   { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
 ];
 latestCandidates = fixtureCandidates;
+// Each selected profile is worked in its own tab, so the fixture models real tabs:
+// the Followers tab keeps its URL for the whole run while a profile tab navigates.
+// followersTabNavigations records what the Followers tab itself was sent to, which
+// proves the run never re-navigates it (and so never loses its scroll position).
+const followersTabNavigations = [];
+const profileTabNavigations = [];
+// Each tab tracks its own URL, and `location` mirrors whichever tab navigated last
+// so the recipient/verdict helpers see the page the run is actually working on.
+let followersTabLocation = "";
+let workTabLocation = "";
+const gotoImpl = async url => {
+  location = url;
+  if (!url.includes("sk=followers")) lastSentRecipientId = "";
+  if (url.includes("sk=followers")) followersLocation = url;
+  events.push("navigate");
+};
 const page = {
   metrics: async () => ({
     TaskDuration: 2, ScriptDuration: 1, LayoutDuration: 0.1,
@@ -983,18 +1019,18 @@ const page = {
   },
   off: (event, listener) => pageListeners.get(event)?.delete(listener),
   cookies: async () => facebookCookieMissing ? [] : [{ name: "c_user", value: senderId }],
-  goto: async url => {
-    location = url;
-    if (!url.includes("sk=followers")) lastSentRecipientId = "";
-    if (url.includes("sk=followers")) followersLocation = url;
-    events.push("navigate");
-  },
+  goto: async url => { followersTabLocation = url; followersTabNavigations.push(url); return gotoImpl(url); },
   goBack: async () => {
     location = backLocationOverride || followersLocation;
+    followersTabLocation = location;
     backLocationOverride = "";
     followersReturnCount++;
   },
-  url: () => location,
+  url: () => followersTabLocation,
+  isClosed: () => false,
+  close: async () => {},
+  setUserAgent: async () => {},
+  setViewport: async () => {},
   screenshot: async options => {
     if (options?.clip) chatScreenshotCount++;
     else viewportScreenshotCount++;
@@ -1002,7 +1038,7 @@ const page = {
   },
   evaluate: async (fn, ...args) => {
     const text = fn.toString();
-    if (text.includes("__chromeDmFixture.scroll()")) return globalThis.__chromeDmFixture.scroll();
+    if (text.includes("__chromeDmFixture.scroll(")) return globalThis.__chromeDmFixture.scroll(page.url());
     if (fn === globalThis.__chromeDmFixture.closeChats) return globalThis.__chromeDmFixture.closeChatsRun();
     if (fn === globalThis.__chromeDmFixture.sentModule.inspectGoogleChromeDmSentMessage) {
       if (events[events.length - 1] !== "render") events.push("render");
@@ -1011,8 +1047,9 @@ const page = {
     if (fn === globalThis.__chromeDmFixture.diagnoseMessageTarget) {
       return {
         readyState: "complete", hasMain: true, visibleControls: 3, blueControls: 1,
-        blueLabels: signupControlVisibleFor() ? ["Sign up"] : ["Message"], blueInMain: false,
-        messageControlVisible: !signupControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
+        blueLabels: signupControlVisibleFor() ? ["Sign up"] : whatsappControlVisibleFor() ? ["WhatsApp"] : ["Message"], blueInMain: false,
+        messageControlVisible: !signupControlVisibleFor() && !whatsappControlVisibleFor(),
+        whatsappControlVisible: whatsappControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
       };
     }
     if (fn === globalThis.__chromeDmFixture.captureFollowersScroll) return captureFollowersPositionFixture();
@@ -1083,6 +1120,19 @@ const page = {
     return wrap(true); // Verified profile identity.
   },
 };
+// A profile tab: its own URL and closed state, the same handlers as the Followers tab.
+let workTabClosed = false;
+const makeWorkTab = () => {
+  workTabClosed = false;
+  return {
+    ...page,
+    goto: async url => { workTabLocation = url; profileTabNavigations.push(url); return gotoImpl(url); },
+    url: () => workTabLocation,
+    isClosed: () => workTabClosed,
+    close: async () => { workTabClosed = true; },
+  };
+};
+const browser = { newPage: async () => makeWorkTab() };
 const dispatcherScreenshotModule = {
   ...screenshotModule,
   recognizeGoogleChromeDmScreenshot: async image => {
@@ -1120,8 +1170,8 @@ const dispatcherScreenshotModule = {
     return `${name} Aa Close chat`;
   },
 };
-const scrollFixture = () => {
-  scrollLocations.push(location);
+const scrollFixture = (activePageUrl) => {
+  scrollLocations.push(activePageUrl ?? location);
   if (!scrollPages.length) return { scrolled: false, atBottom: true, target: "none", top: 0, maxTop: 0 };
   const nextViewport = scrollPages.shift();
   scrollPasses++;
@@ -1162,7 +1212,8 @@ globalThis.__chromeDmFixture = {
   screenshotModule: dispatcherScreenshotModule,
   personalizationModule,
   page, find: (_handle, action) => find(editor, action),
-  findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl,
+  findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl, isWhatsappControl,
+  browser,
   diagnoseMessageTarget,
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
@@ -1192,13 +1243,30 @@ const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshot
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
 const isGoogleChromeDmSignupControl = globalThis.__chromeDmFixture.isSignupControl;
+const isGoogleChromeDmWhatsappControl = globalThis.__chromeDmFixture.isWhatsappControl;
+const sendTabsUpdate = () => {};
+const stopScreencast = async () => {};
+const startScreencast = async () => {};
+const applyStealthScripts = async () => {};
+const buildUAMetadata = () => undefined;
+const pendingFileChoosers = new Map();
 const closeGoogleChromeDmChats = globalThis.__chromeDmFixture.closeChats;
-const scrollGoogleChromeDmFollowers = () => globalThis.__chromeDmFixture.scroll();
+const scrollGoogleChromeDmFollowers = () => globalThis.__chromeDmFixture.scroll(fixtureSession.page.url());
 const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
 const GOOGLE_CHROME_BROWSER_PROFILE_ID = 10000000;
 const activeGoogleChromeDmRuns = new Map();
-const sessions = new Map([[10000000, {page: globalThis.__chromeDmFixture.page}]]);
+const fixtureSession = {
+  page: globalThis.__chromeDmFixture.page,
+  pages: [globalThis.__chromeDmFixture.page],
+  activePage: 0,
+  lastUrl: "",
+  userAgent: "",
+  userAgentApi: null,
+  resolvedTZ: "UTC",
+  browser: globalThis.__chromeDmFixture.browser,
+};
+const sessions = new Map([[10000000, fixtureSession]]);
 const findGoogleChromeDmControl = globalThis.__chromeDmFixture.find;
 const waitForGoogleChromeDmDelay = globalThis.__chromeDmFixture.wait;
 const waitForGoogleChromeDmCheckpoint = globalThis.__chromeDmFixture.checkpoint;
@@ -1235,7 +1303,12 @@ for (const stage of [
 assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
 assert(viewportScreenshotCount - viewportScreenshotsBefore >= 2, "capture the list and restored-list screenshots");
 assert.equal(chatScreenshotCount - chatScreenshotsBefore, 0, "DOM-confirmed empty chats and sends do not require screenshot OCR");
-assert.equal(followersReturnCount - followersReturnsBefore, 1, "restore the follower page before ending the run");
+assert.equal(followersReturnCount - followersReturnsBefore, 0,
+  "the Followers tab is never navigated away from, so no browser Back is needed");
+assert(followersTabNavigations.every(url => url.includes("sk=followers")),
+  "the Followers tab is only ever sent to the configured Followers URL");
+assert(profileTabNavigations.some(url => url.includes("id=123")),
+  "open the selected profile in its own tab instead of the Followers tab");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
@@ -1457,8 +1530,10 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(afterExistingChat.skipped, 1);
   assert.equal(afterExistingChat.failed, 0);
   assert.deepEqual(sentRecipientIds, ["621"]);
-  assert.equal(followersReturnCount - returnsBefore, 2,
-    "return to the Followers list after both the skipped chat and the successful send");
+  assert.equal(followersReturnCount - returnsBefore, 0,
+    "return to the Followers tab by closing the profile tab, never through browser history");
+  assert.equal(profileTabNavigations.filter(url => url.includes("id=620") || url.includes("id=621")).length, 2,
+    "open each selected profile in its own tab");
   assert(afterExistingChat.processedUrls.some(url => url.includes("id=620")));
   assert(afterExistingChat.processedUrls.some(url => url.includes("id=621")));
   assert(!globalThis.__chromeDmFixture.browserLogs.some(line =>
@@ -1497,8 +1572,10 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(afterSignup.skipped, 1);
   assert.equal(afterSignup.failed, 0, "a Sign up button is not a failed step for the whole run");
   assert.deepEqual(sentRecipientIds, ["641"], "continue with the next eligible user after the skipped one");
-  assert.equal(followersReturnCount - returnsBeforeSignup, 2,
-    "go back to the Followers list for the Sign up user and again after the successful send");
+  assert.equal(followersReturnCount - returnsBeforeSignup, 0,
+    "return to the Followers tab by closing the profile tab after the skipped user too");
+  assert(profileTabNavigations.some(url => url.includes("id=640")),
+    "open the skipped user's profile in its own tab");
   assert(afterSignup.processedUrls.some(url => url.includes("id=640")));
   assert(!globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes("id:640") && line.includes("Message attempt failed")),
@@ -1507,8 +1584,8 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     line.includes("skipping only this user")),
   "record that only the Sign up user was skipped");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("backed with browser Back") || line.includes("browser Back after") || line.includes("with browser Back")),
-  "restore the Followers list through browser history");
+    line.includes("Closed the profile tab after Signup Only User")),
+  "close the profile tab to return to the untouched Followers list");
   signupOnlyProfileIds.length = 0;
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
@@ -1551,6 +1628,108 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: an unresolved Message control is skipped when the live page proves the blue Sign up control.");
 }
 {
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=700", name: "WhatsApp User" },
+    { url: "https://www.facebook.com/profile.php?id=701", name: "Next Recipient" },
+  ];
+  // The profile's filled blue control is WhatsApp, so the run must not click it.
+  whatsappOnlyProfileIds.push("700");
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const afterWhatsapp = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(afterWhatsapp.sent, 1,
+    "a blue WhatsApp control skips only that user and the next user is still messaged");
+  assert.equal(afterWhatsapp.skipped, 1);
+  assert.equal(afterWhatsapp.failed, 0, "a WhatsApp button is not a failed step for the whole run");
+  assert.deepEqual(sentRecipientIds, ["701"], "continue with the next eligible user after the skipped one");
+  assert.equal(events.filter(event => event === "message").length, 1,
+    "never click a WhatsApp control as if it were the Message button");
+  assert(afterWhatsapp.processedUrls.some(url => url.includes("id=700")));
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("id:700") && line.includes("the blue primary control is WhatsApp")),
+  "record why the WhatsApp user was skipped");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("WhatsApp User shows a WhatsApp button instead of Message; skipping this user and continuing.")),
+  "explain the skip to the user");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("Closed the profile tab after WhatsApp User")),
+  "return to the untouched Followers tab after skipping the WhatsApp user");
+  whatsappOnlyProfileIds.length = 0;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: a blue WhatsApp control skips that user and the run continues.");
+}
+{
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=710", name: "Unresolved WhatsApp User" },
+    { url: "https://www.facebook.com/profile.php?id=711", name: "Next Recipient" },
+  ];
+  // Facebook's Message lookup never resolves for id=710 and the live page shows
+  // the blue WhatsApp control instead; the run must skip just that user.
+  messageButtonMissingProfileIds.push("710");
+  whatsappControlVisibleProfileIds.push("710");
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const afterUnresolvedWhatsapp = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(afterUnresolvedWhatsapp.sent, 1,
+    "a profile whose Message lookup never resolves is skipped, not fatal");
+  assert.equal(afterUnresolvedWhatsapp.failed, 0,
+    "the run keeps going once the live page proves a blue WhatsApp control");
+  assert.equal(afterUnresolvedWhatsapp.skipped, 1);
+  assert.deepEqual(sentRecipientIds, ["711"], "continue with the next eligible user");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("id:710") && line.includes("primaryControl=") && line.includes('"whatsappControlVisible":true')),
+  "log the live-page diagnostics that decided the skip");
+  messageButtonMissingProfileIds.length = 0;
+  whatsappControlVisibleProfileIds.length = 0;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: an unresolved Message control is skipped when the live page proves the blue WhatsApp control.");
+}
+{
+  // If a profile tab cannot be opened, the run must fall back to the previous
+  // single-tab behaviour (and its browser-Back return) instead of failing.
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=690", name: "No Second Tab" }];
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const openTab = globalThis.__chromeDmFixture.browser.newPage;
+  globalThis.__chromeDmFixture.browser.newPage = async () => { throw new Error("no extra tabs available"); };
+  const returnsBeforeFallback = followersReturnCount;
+  const singleTab = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  globalThis.__chromeDmFixture.browser.newPage = openTab;
+  assert.equal(singleTab.sent, 1, "a run without a profile tab still sends");
+  assert.equal(singleTab.failed, 0);
+  assert.equal(followersReturnCount - returnsBeforeFallback, 1,
+    "fall back to returning through browser Back when no profile tab can be opened");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("working in the Followers tab instead")),
+  "log the single-tab fallback");
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: a run that cannot open a profile tab falls back to the single-tab return.");
+}
+{
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=650", name: "Stuck Chat User" }];
   historyVerdict = "empty";
   globalThis.__chromeDmFixture.chatRefusesToClose = true;
@@ -1589,15 +1768,18 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(carriedChat.sent, 2, "a chat that will not close never stops the run across profiles");
   assert.equal(carriedChat.failed, 0);
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("before opening the next profile: closed 0 chat control(s); 1 chat composer(s) still open")),
-  "retry the close before the next profile instead of letting a docked chat follow the run");
+    line.includes("id:670: after the confirmed send: closed 0 chat control(s); 1 chat composer(s) still open")),
+  "record the chat that stayed open after the send");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("Closed the profile tab after Stuck Chat Sender")),
+  "close the profile tab so a docked chat cannot follow the run to the next user");
   globalThis.__chromeDmFixture.chatRefusesToClose = false;
   sentRecipientIds.length = 0;
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
-  console.log("PASS: an uncloseable chat is retried before the next profile and never ends the run.");
+  console.log("PASS: an uncloseable chat is closed with its profile tab and never ends the run.");
 }
 {
   fixtureCandidates = [

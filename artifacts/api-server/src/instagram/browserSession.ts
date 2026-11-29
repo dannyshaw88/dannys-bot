@@ -14,7 +14,7 @@ import { instagramApiCalls } from "../shared/schema";
 import { storage } from "../storage";
 import { generateEbFingerprint } from "./browserFingerprint";
 import { LEAKS_PAGE_HTML } from "./leaksPage";
-import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
+import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl, isGoogleChromeDmWhatsappControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import { captureGoogleChromeDmFollowersScroll, restoreGoogleChromeDmFollowersScroll, scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
@@ -5471,6 +5471,9 @@ export async function runGoogleChromeDm(
     if (key) processedUrlByKey.set(key, cleanUrl(value));
     result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
   };
+  // Profile tab opened for the user currently being processed. Declared out here so
+  // the run's finally block can always close it, even on an unexpected throw.
+  let dmWorkTab: Page | null = null;
   try {
     emit("Run started.");
     startChatNetworkTrace("Full workflow");
@@ -5710,8 +5713,16 @@ export async function runGoogleChromeDm(
       anchorOffset: number;
     } | null = null;
     const returnToFollowersViewport = async (profileName: string) => {
+      // Closing the profile tab is the whole return journey when a profile tab was
+      // used: the Followers tab was never navigated away from, so it still holds
+      // the exact row, scroll offset and rendered rows the run was working from.
+      const backOnFollowersTab = await closeDmWorkTab(`after ${profileName}`);
       if (!isFollowersPage()) {
-        log(`[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL`, "browser");
+        log(
+          `[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL` +
+          (backOnFollowersTab ? " (its tab is active but on another URL)" : " (the Followers tab is not available)"),
+          "browser",
+        );
         // The Followers list, the profile page and the opened chat are separate
         // history entries, so one Back only returns to the profile. Step back until
         // the Followers page is active instead of reloading the URL, which throws
@@ -5809,6 +5820,95 @@ export async function runGoogleChromeDm(
         "browser",
       );
       return { clicked, remaining };
+    };
+    // The Followers tab must stay exactly where it is. Navigating it to a profile
+    // and coming back re-renders the whole list from the top, which is why every
+    // user used to cost a full re-scroll from the first row. Each selected profile
+    // is opened in its own tab instead, and the untouched Followers tab is made
+    // active again between users, so the list always resumes at the row the run
+    // was working from.
+    const followersTab = session.page;
+    const switchActiveTab = async (page: Page) => {
+      const index = session.pages.indexOf(page);
+      if (index >= 0) session.activePage = index;
+      session.page = page;
+      session.lastUrl = "";
+      sendTabsUpdate(profileId);
+      // The screencast is tied to one page target, so it is restarted on the tab
+      // that is now being worked, exactly as a user-requested tab switch does.
+      await stopScreencast(profileId).catch(() => {});
+      startScreencast(profileId).catch(() => {});
+    };
+    const openDmWorkTab = async (): Promise<Page | null> => {
+      if (dmWorkTab && !dmWorkTab.isClosed()) return dmWorkTab;
+      try {
+        const workTab = await session.browser.newPage();
+        const tabMeta = buildUAMetadata(session.userAgent);
+        await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
+        await workTab.setViewport({ width: 1280, height: 760 });
+        await applyStealthScripts(workTab, session.userAgent, session.resolvedTZ, session.userAgentApi);
+        (workTab as any).on("filechooser", (chooser: any) => {
+          pendingFileChoosers.set(profileId, chooser);
+          const current = sessions.get(profileId);
+          if (current) wsWrite(current.ws, { type: "fileChooserNeeded" });
+        });
+        session.pages.push(workTab);
+        dmWorkTab = workTab;
+        await switchActiveTab(workTab);
+        log(
+          `[googleChromeDm:${profileId}] Opened a separate tab for the selected profile; the Followers tab keeps its scroll position`,
+          "browser",
+        );
+        return workTab;
+      } catch (error: any) {
+        dmWorkTab = null;
+        log(
+          `[googleChromeDm:${profileId}] A separate profile tab could not be opened ` +
+          `(${String(error?.message ?? error).slice(0, 160)}); working in the Followers tab instead`,
+          "browser",
+        );
+        return null;
+      }
+    };
+    // Closes the profile tab and makes the Followers tab active again. Returns true
+    // when the session is back on the Followers tab, false when that tab is no
+    // longer available (the caller then falls back to reloading the configured URL).
+    const closeDmWorkTab = async (stage: string) => {
+      const workTab = dmWorkTab;
+      dmWorkTab = null;
+      if (workTab) {
+        // The chat belonged to the closed tab's page, so nothing is left docked
+        // over the Followers list.
+        chatMayBeOpen = false;
+        // Point the session at the Followers tab before closing the profile tab, so
+        // no timer or control can touch a closed page.
+        const followersIndex = session.pages.indexOf(followersTab);
+        if (followersIndex >= 0) {
+          session.activePage = followersIndex;
+          session.page = followersTab;
+        }
+        session.lastUrl = "";
+        try { await workTab.close(); } catch {}
+        const workIndex = session.pages.indexOf(workTab);
+        if (workIndex >= 0) session.pages.splice(workIndex, 1);
+        if (session.activePage >= session.pages.length) session.activePage = session.pages.length - 1;
+        if (session.page !== followersTab) session.page = session.pages[session.activePage] ?? followersTab;
+        log(
+          `[googleChromeDm:${profileId}] Closed the profile tab ${stage}; the Followers list was never navigated away ` +
+          `and keeps its position`,
+          "browser",
+        );
+      }
+      if (session.page === followersTab) {
+        if (workTab) await switchActiveTab(followersTab);
+        return true;
+      }
+      if (!session.pages.includes(followersTab)) {
+        log(`[googleChromeDm:${profileId}] The Followers tab is no longer open; the configured Followers URL will be reloaded`, "browser");
+        return false;
+      }
+      await switchActiveTab(followersTab);
+      return true;
     };
     const initialImage = await captureRenderedViewport();
     emit(`Followers viewport rendered and captured (${candidates.length} visible profiles, ${initialImage.byteLength} screenshot bytes).`);
@@ -5924,6 +6024,16 @@ export async function runGoogleChromeDm(
           "browser",
         );
       }
+      // Work this user in its own tab so the Followers tab — and the exact row the
+      // run is working through — is never navigated away from.
+      const profileTab = await openDmWorkTab();
+      if (!profileTab) {
+        log(
+          `[googleChromeDm:${profileId}] ${expectedProfileKey}: a separate profile tab was not available; ` +
+          `continuing in the Followers tab`,
+          "browser",
+        );
+      }
       let navigationFailure = "";
       try {
         await session.page.goto(candidate.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -5933,6 +6043,7 @@ export async function runGoogleChromeDm(
           result.failed++;
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: profile navigation failed after ${Date.now() - navigationStartedAt}ms: ${navigationFailure}`, "browser");
           emit("Could not open the selected profile; no message was entered.");
+          await closeDmWorkTab("after a failed profile navigation");
           continue;
         }
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: navigation timed out after ${Date.now() - navigationStartedAt}ms, but the profile URL is active; waiting for its controls`, "browser");
@@ -5944,6 +6055,7 @@ export async function runGoogleChromeDm(
       if (profileKey(session.page.url()) !== expectedProfileKey) {
         result.failed++;
         emit("The opened profile did not match the selected user; no message was entered.");
+        await closeDmWorkTab("after an unexpected profile");
         continue;
       }
 
@@ -5969,6 +6081,11 @@ export async function runGoogleChromeDm(
       // than Message. Facebook shows that instead of Message for users this
       // account cannot message; the run must skip just that user.
       let blueControlWasSignup = false;
+      // Set when the blue primary control is a WhatsApp control instead of Message.
+      // Facebook renders WhatsApp as the filled blue button on profiles that link
+      // WhatsApp; clicking it opens a WhatsApp surface rather than a Messenger
+      // composer, so that user is skipped and the run moves to the next one.
+      let blueControlWasWhatsapp = false;
       const messageButtonWaitStartedAt = Date.now();
       const messageButtonDeadline = messageButtonWaitStartedAt + 30_000;
       let messageClickedAt = 0;
@@ -6001,6 +6118,16 @@ export async function runGoogleChromeDm(
           if (await messageButton.evaluate(isGoogleChromeDmSignupControl).catch(() => false)) {
             blueControlWasSignup = true;
             messageButtonFailure = "The profile's blue primary control is a Sign up / Log in control, not Message.";
+            break;
+          }
+          if (await messageButton.evaluate(isGoogleChromeDmWhatsappControl).catch(() => false)) {
+            blueControlWasWhatsapp = true;
+            messageButtonFailure = "The profile's blue primary control is a WhatsApp control, not Message.";
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is WhatsApp, not Message; ` +
+              `skipping this user instead of opening a WhatsApp surface`,
+              "browser",
+            );
             break;
           }
           stopChatNetworkTrace ??= startChatNetworkTrace();
@@ -6046,18 +6173,23 @@ export async function runGoogleChromeDm(
           blueControlWasSignup = true;
           messageButtonFailure = "The profile page shows a blue Sign up / Log in control instead of a Message control.";
         }
-        if (blueControlWasSignup) {
-          // Facebook offers a blue Sign up control instead of Message for users
-          // this account cannot message. Abort only this user: return to the
-          // Followers list and continue with the next one.
+        // A blue WhatsApp control is treated the same way as Sign up: the profile's
+        // filled blue button is WhatsApp rather than Message, so the run must not
+        // click it. This user is skipped and the next one is processed.
+        if (targetDiagnostics?.whatsappControlVisible) blueControlWasWhatsapp = true;
+        if (blueControlWasSignup || blueControlWasWhatsapp) {
+          // Facebook offers a blue Sign up / Log in or WhatsApp control instead of
+          // Message for users this account cannot message from here. Abort only this
+          // user: return to the Followers list and continue with the next one.
           markProcessed(candidate.url);
           result.skipped++;
+          const controlName = blueControlWasWhatsapp ? "WhatsApp" : "Sign up / Log in";
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a Sign up / Log in control, not Message; skipping only this user` +
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a ${controlName} control, not Message; skipping only this user` +
             (targetDiagnostics ? `; primaryControl=${JSON.stringify(targetDiagnostics)}` : ""),
             "browser",
           );
-          emit(`${candidate.name} shows a Sign up button instead of Message; skipping this user and continuing.`, "step");
+          emit(`${candidate.name} shows a ${controlName} button instead of Message; skipping this user and continuing.`, "step");
           try {
             await returnToFollowersViewport(candidate.name);
           } catch (error: any) {
@@ -6166,6 +6298,7 @@ export async function runGoogleChromeDm(
           "browser",
         );
         emit("The selected user's message field could not be confirmed; no text was entered.");
+        await closeDmWorkTab("after an unusable chat panel");
         continue;
       }
       const composer = composerHandle.asElement();
@@ -6174,6 +6307,7 @@ export async function runGoogleChromeDm(
         await composerHandle.dispose();
         result.failed++;
         emit("The selected user's message field could not be confirmed; no text was entered.");
+        await closeDmWorkTab("after an unusable chat panel");
         continue;
       }
       log(
@@ -6495,6 +6629,10 @@ export async function runGoogleChromeDm(
         }
       }
     }
+    // Every exit from the loop above lands here — including the break that ends the
+    // run — so the profile tab is always closed and the Followers tab is active
+    // again before the next user is scanned.
+    await closeDmWorkTab("when the selected user was finished");
     }
 
     if (isStopped()) {
@@ -6533,6 +6671,22 @@ export async function runGoogleChromeDm(
     emit(`Run aborted: ${reason}`, "fail");
     throw error;
   } finally {
+    if (dmWorkTab) {
+      // Never leave this run's profile tab open behind the Followers list, even
+      // when the run threw before it could be closed.
+      const workTab = dmWorkTab;
+      dmWorkTab = null;
+      const survivors = session.pages.filter(page => page !== workTab);
+      try { await workTab.close(); } catch {}
+      if (survivors.length) {
+        session.pages = survivors;
+        if (session.activePage >= survivors.length) session.activePage = survivors.length - 1;
+        if (session.page === workTab) session.page = survivors[session.activePage] ?? survivors[0];
+        sendTabsUpdate(profileId);
+        await stopScreencast(profileId).catch(() => {});
+        startScreencast(profileId).catch(() => {});
+      }
+    }
     for (const cleanup of [...activeChatTraceCleanups]) cleanup();
     activeGoogleChromeDmRuns.delete(profileId);
   }

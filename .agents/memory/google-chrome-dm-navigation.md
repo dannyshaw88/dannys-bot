@@ -1,7 +1,18 @@
 ---
 name: Google Chrome DM navigation and control selection
-description: Durable rules for the Send DMs tool in standalone Google Chrome — blue-control gating, Followers-list return, and occluded-window behaviour.
+description: Durable rules for the Send DMs tool in standalone Google Chrome — blue-control gating (Message vs Sign up vs WhatsApp), per-user profile tabs, Followers-list return, occluded-window behaviour, and its fixture harness.
 ---
+
+- Each selected profile must be worked in its own tab (`session.browser.newPage()`), with the Followers tab left untouched and made active again between users. Navigating the single Followers tab to a profile and coming back re-renders the list from the top, so every user cost a full re-scroll from row 1.
+- **Why:** the user reported the run returning to the configured Followers URL after every user and restarting from the first row instead of resuming where it was working.
+- **How to apply:** open the profile tab before `goto`, switch the session page/screencast with it, and return by closing that tab; keep the old `goBack`/`goto` path only as a fallback when no tab can be created. Close the profile tab on every loop exit (including each early `continue`) and in the run's `finally`.
+
+- The same label-gate rule covers WhatsApp: when the resolved blue control reads as WhatsApp, skip that user exactly like Sign up (do not click it — it opens a WhatsApp surface, not a Messenger composer). Detect it both on the resolved handle and from the live-page diagnostics (`whatsappControlVisible`).
+- **Why:** the user screenshotted a profile whose filled blue button was WhatsApp and asked for that user to be skipped.
+
+- The Send-DMs fixture harness (`scripts/testGoogleChromeDmControls.mjs`) dispatches `page.evaluate` calls by substring of the evaluated function's source (`fn.toString()`), not by identity. Changing a prelude stub's text — even just adding an argument — silently reroutes that call to another branch (a scroll stub matched `"__chromeDmFixture.scroll()"` and fell through to the recipient collector).
+- **Why:** a real behaviour change silently produced a bogus "no readable user rows" failure in the harness.
+- **How to apply:** when editing a stub, grep the dispatcher for its literal match string in the same change, and keep the fixture's per-tab URLs separate (each tab object needs its own `url()`).
 
 - The blue primary control is selected by colour alone (deliberate, user-mandated). Colour alone cannot tell Message from Sign up, so a separate label check (aria-label/title/innerText/textContent) must run on the selected element; when it reads as Sign up / Log in / Register / Join / Create account, the run must skip only that user, not terminate. Facebook shows that control instead of Message for users the account cannot message.
 - **Why:** a blue Sign up button clicked as if it were Message opened a registration dialog and killed the whole execution; other users still had to be processed.
