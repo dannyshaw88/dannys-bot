@@ -1904,7 +1904,9 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
     "URL aliases still open the chat and confirm existing text from the screenshot");
   const unknown = await runWith(601, false);
   assert.equal(unknown.sent, 0);
-  assert.equal(unknown.failed, 1);
+  assert.equal(unknown.failed, 0,
+    "a chat that cannot be classified must not be counted as a failed step or end the run");
+  assert.equal(unknown.skipped, 1);
   assert(!events.includes("composer") && !events.includes("send"), "unknown history never types or sends");
   const newThread = await runWith(602, "empty");
   assert.equal(newThread.sent, 1);
@@ -1941,6 +1943,19 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const skipThenSend = await runGoogleChromeDm(10_000_000, { ...options, amount: 1 });
   assert.equal(skipThenSend.sent, 1, "a skipped existing conversation does not consume the requested amount");
   assert.deepEqual(skipThenSend.sentUrls, ["https://facebook.com/profile.php?id=606"]);
+  historyVerdict = "empty";
+  // A chat that cannot be classified must skip that user and keep the run alive:
+  // one unreadable conversation previously ended the whole run with nothing sent.
+  fixtureCandidates = [608, 609].map(id => ({
+    url: `https://facebook.com/profile.php?id=${id}`, name: "Haven rose", photoUrl,
+  }));
+  historyVerdict = url => url.includes("id=608") ? false : "empty";
+  events.length = 0; waits = 0;
+  const unclassifiedThenSend = await runGoogleChromeDm(10_000_000, { ...options, amount: 1 });
+  assert.equal(unclassifiedThenSend.failed, 0, "an unclassified chat is not a failed step and does not end the run");
+  assert.equal(unclassifiedThenSend.skipped, 1);
+  assert.equal(unclassifiedThenSend.sent, 1, "the run continues to the next profile after skipping an unclassifiable chat");
+  assert.deepEqual(unclassifiedThenSend.sentUrls, ["https://facebook.com/profile.php?id=609"]);
   historyVerdict = "empty";
   console.log("PASS: production skip flow handles existing replies, repeated runs, URL aliases, unknown history, imported history, account isolation and interrupted sends.");
 }

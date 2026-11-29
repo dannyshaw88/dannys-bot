@@ -1,3 +1,4 @@
+- [DM chat-classification gate](dm-chat-history-gate.md) — the DM run loop ends on any single failure; an unclassifiable chat must skip the user, and OCR never existed on Windows
 - [Mobile metrics account selector](mobile-metrics-account-selector.md) — include slot usernames and non-template profiles independently so device gaps never hide account metrics
 - [Browser flag emoji fallback](browser-flag-emoji-fallback.md) — regional flag emoji may render as country-letter abbreviations; use deterministic inline flag artwork
 - [Human Session Tool scroll owner](hst-scroll-owner.md) — preserve scroll on the nested AutomationSettingsPanel, not its outer slot wrapper

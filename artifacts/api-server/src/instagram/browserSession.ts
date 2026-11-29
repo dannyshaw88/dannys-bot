@@ -5815,11 +5815,15 @@ export async function runGoogleChromeDm(
 
     // Work one unprocessed visible profile at a time. Return to the same settled
     // follower viewport after each chat; scroll only when every visible row was handled.
+    // Profiles whose conversation could not be classified are skipped for the rest of
+    // this run (never sent to, never retried in a loop) without ending it.
+    const unconfirmedThisRun = new Set<string>();
     while (!isStopped() && result.failed === 0 && result.sent < targetSends && result.attempted < userLimit) {
       let candidate: { url: string; name: string; photoUrl?: string } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
         if (!key) continue;
+        if (unconfirmedThisRun.has(key)) continue;
         const previous = discovered.get(key);
         discovered.set(key, {
           ...visibleCandidate,
@@ -6188,8 +6192,12 @@ export async function runGoogleChromeDm(
         stopChatNetworkTrace = null;
         let history: "existing" | "empty" | false = false;
         const historyStartedAt = Date.now();
+        // Facebook renders the new-thread notice a few seconds after the panel
+        // opens, and the panel state then has to stay settled. A 3-second window
+        // timed out on slower renders, which reported a genuinely empty thread as
+        // unknown; give it a real window instead of failing the chat.
         const historyHandle = await session.page.waitForFunction(
-          inspectGoogleChromeDmHistory, { timeout: 3_000, polling: 200 }, composer, candidate.name,
+          inspectGoogleChromeDmHistory, { timeout: 15_000, polling: 200 }, composer, candidate.name,
         ).catch(() => null);
         const historyWaitMs = Date.now() - historyStartedAt;
         history = await historyHandle?.jsonValue().catch(() => false) ?? false;
@@ -6234,32 +6242,47 @@ export async function runGoogleChromeDm(
           break;
         }
         if (screenshotHistory === "existing") {
-          result.failed++;
+          // The panel holds conversation text, so nothing is typed here. Skip this
+          // user and keep working the list: one unreadable chat must never end the
+          // run, and nothing was sent so continuing is safe.
+          result.skipped++;
+          unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot fallback showed conversation text ` +
-            `while DOM history was ${history || "unknown"}; refusing to type`,
+            `while DOM history was ${history || "unknown"}; refusing to type and skipping this user`,
             "browser",
           );
           emit(
-            "The chat screenshot showed conversation text but Facebook's chat panel could not confirm its history. Leaving it open without typing.",
-            "fail",
+            `${candidate.name} was skipped: the chat screenshot showed conversation text but Facebook's ` +
+            `chat panel could not confirm its history. No message was sent.`,
+            "step",
           );
+          await closeOpenChats(`${expectedProfileKey}: unconfirmed conversation, before returning to the Followers list`);
+          await returnToFollowersViewport(candidate.name);
           break;
         }
         if (history !== "empty" && screenshotHistory !== "empty") {
-          result.failed++;
+          // Nothing was typed, so this user is skipped and the run continues. A chat
+          // that cannot be classified must never abort the whole run: the recipient
+          // is simply left for a later run instead of being sent to unverified.
+          result.skipped++;
+          unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: neither Facebook's chat panel nor screenshot fallback ` +
             `confirmed an empty conversation (DOM=${history || "unknown"}, OCR=${screenshotHistory}, ` +
-            `OCR error=${screenshotOcrError ?? "none"})`,
+            `OCR error=${screenshotOcrError ?? "none"}); skipping this user`,
             "browser",
           );
           emit(
             pendingAttempt
-              ? "A prior send is unconfirmed and the chat could not be confirmed empty. Leaving it open; no retry was made."
-              : "Facebook's chat panel could not confirm an empty conversation. Leaving it open without sending.",
-            "fail",
+              ? `${candidate.name} was skipped: a prior send is unconfirmed and the chat could not be confirmed empty. ` +
+                "No retry was made."
+              : `${candidate.name} was skipped: Facebook's chat panel could not confirm an empty conversation. ` +
+                "No message was sent.",
+            "step",
           );
+          await closeOpenChats(`${expectedProfileKey}: unconfirmed conversation, before returning to the Followers list`);
+          await returnToFollowersViewport(candidate.name);
           break;
         }
         if (history === "empty") {
