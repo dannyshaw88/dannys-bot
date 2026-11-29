@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, nativeImage, dialog, ipcMain, screen, shell, powerSaveBlocker } from "electron";
+import { app, BrowserWindow, Menu, Tray, nativeImage, dialog, ipcMain, screen, shell, powerSaveBlocker, powerMonitor } from "electron";
 import { autoUpdater } from "electron-updater";
 import { spawn, ChildProcess, exec } from "child_process";
 import { promisify } from "util";
@@ -9,6 +9,7 @@ import path from "path";
 import os from "os";
 import { startEbIpcServer, openEbWindow, focusEbWindow, ebMap, cookieFilePath, setEbLogPath } from "./ebManager";
 import { session as electronSession } from "electron";
+import { createUsbPowerDiagnostics } from "./usbPowerDiagnostics";
 
 // ── Main-process crash capture ────────────────────────────────────────────────
 // The Electron main process discards console.log in production (no DevTools).
@@ -1195,6 +1196,28 @@ async function createWindow() {
   _serverDebugLogPath = path.join(getUserDataPath(), "aura-farming-debug.log");
   setEbLogPath(logPath);
   appendToMainLog(`app ready — v${app.getVersion()} pid=${process.pid}`);
+  if (process.platform === "win32") {
+    const usbDiagnostics = createUsbPowerDiagnostics({
+      log: appendToMainLog,
+      getIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+    });
+    appendToMainLog("[USB-POWER-DIAG] enabled: read-only five-minute Windows USB/PnP and power-plan snapshots; device power capabilities are not live suspension state");
+    usbDiagnostics.sample("startup");
+    const usbDiagnosticsTimer = setInterval(() => usbDiagnostics.sample("periodic"), 5 * 60_000);
+    usbDiagnosticsTimer.unref();
+    const onSuspend = () => { appendToMainLog("[USB-POWER-DIAG] Windows suspend event"); };
+    const onResume = () => { appendToMainLog("[USB-POWER-DIAG] Windows resume event"); usbDiagnostics.sample("resume"); };
+    const onUnlock = () => { appendToMainLog("[USB-POWER-DIAG] Windows session unlocked"); usbDiagnostics.sample("session-unlock"); };
+    powerMonitor.on("suspend", onSuspend);
+    powerMonitor.on("resume", onResume);
+    powerMonitor.on("unlock-screen", onUnlock);
+    win.once("closed", () => {
+      clearInterval(usbDiagnosticsTimer);
+      powerMonitor.removeListener("suspend", onSuspend);
+      powerMonitor.removeListener("resume", onResume);
+      powerMonitor.removeListener("unlock-screen", onUnlock);
+    });
+  }
   // One outstanding renderer probe at most: a stuck UI must not accumulate
   // queued JavaScript requests. Only slow/missed probes are written to disk.
   const diagnosticWindow = win;
