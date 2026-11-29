@@ -14,7 +14,7 @@ import { instagramApiCalls } from "../shared/schema";
 import { storage } from "../storage";
 import { generateEbFingerprint } from "./browserFingerprint";
 import { LEAKS_PAGE_HTML } from "./leaksPage";
-import { closeGoogleChromeDmChats, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
+import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import { scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
@@ -5751,21 +5751,34 @@ export async function runGoogleChromeDm(
     // out a handle-based close lookup, which previously left the first chat open
     // and aborted the whole run. Scan the live page and close every open chat
     // panel, retrying while any composer is still rendered.
+    //
+    // A Messenger panel also survives browser Back, so a chat opened for one
+    // profile stays docked over the next one unless it is closed here.
+    let chatMayBeOpen = false;
     const closeOpenChats = async (stage: string) => {
       let clicked = 0;
       let remaining = 0;
+      const closeLabels: string[] = [];
       for (let pass = 0; pass < 4; pass++) {
         const outcome = await session.page.evaluate(closeGoogleChromeDmChats).catch(() => null);
-        if (!outcome) break;
-        clicked += outcome.clicked;
-        remaining = outcome.remaining;
+        if (!outcome) {
+          // The scan itself failed: keep treating a chat as possibly open so a
+          // later stage tries again instead of leaving it docked over the next profile.
+          chatMayBeOpen = true;
+          break;
+        }
+        clicked += outcome.clicked ?? 0;
+        remaining = outcome.remaining ?? 0;
+        closeLabels.push(...(outcome.closeLabels ?? []));
         if (!remaining) break;
         if (!outcome.clicked && pass > 0) break;
         await new Promise(resolve => setTimeout(resolve, 400));
       }
+      chatMayBeOpen = remaining > 0;
       log(
         `[googleChromeDm:${profileId}] ${stage}: closed ${clicked} chat control(s); ` +
-        `${remaining} chat composer(s) still open.`,
+        `${remaining} chat composer(s) still open.` +
+        (closeLabels.length ? ` Controls offered inside the open chat(s): ${JSON.stringify(closeLabels)}` : ""),
         "browser",
       );
       return { clicked, remaining };
@@ -5862,6 +5875,11 @@ export async function runGoogleChromeDm(
 
       const navigationStartedAt = Date.now();
       await captureWorkflowProbe("before-profile-navigation");
+      if (chatMayBeOpen && !isStopped()) {
+        // A chat left open by an earlier profile must not follow us into the next
+        // one, so it is closed here instead of assumed to be gone.
+        await closeOpenChats(`${expectedProfileKey}: before opening the next profile`);
+      }
       let navigationFailure = "";
       try {
         await session.page.goto(candidate.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -5945,6 +5963,7 @@ export async function runGoogleChromeDm(
           await captureWorkflowProbe("before-message-click");
           await messageButton.click();
           messageButtonClicked = true;
+          chatMayBeOpen = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
           await waitAtRandomCheckpoint(5, 10, "after clicking Message");
@@ -5973,6 +5992,16 @@ export async function runGoogleChromeDm(
       }
       if (!messageButtonClicked) {
         stopChatNetworkTrace?.();
+        // A profile whose page offers a blue Sign up / Log in control cannot be
+        // messaged by this account. Read that from the live page as well, so a
+        // control this pass could not resolve is still a skipped user instead of
+        // the end of the whole run.
+        const targetDiagnostics = await session.page.evaluate(diagnoseGoogleChromeDmMessageTarget)
+          .catch(() => null);
+        if (targetDiagnostics?.signupControlVisible) {
+          blueControlWasSignup = true;
+          messageButtonFailure = "The profile page shows a blue Sign up / Log in control instead of a Message control.";
+        }
         if (blueControlWasSignup) {
           // Facebook offers a blue Sign up control instead of Message for users
           // this account cannot message. Abort only this user: return to the
@@ -6020,7 +6049,7 @@ export async function runGoogleChromeDm(
           };
         }, candidate.name).catch(() => null);
         const lookupElapsed = Date.now() - messageButtonWaitStartedAt;
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control unavailable after ${lookupElapsed}ms and ${messageButtonAttempts} lookups; diagnostics=${JSON.stringify(buttonDiagnostics)}`, "browser");
+        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control unavailable after ${lookupElapsed}ms and ${messageButtonAttempts} lookups; diagnostics=${JSON.stringify(buttonDiagnostics)}; primaryControl=${JSON.stringify(targetDiagnostics)}`, "browser");
         result.failed++;
         emit(`The selected profile's Message button did not become safely clickable within 30 seconds; no message was entered. ${messageButtonFailure}`, "fail");
         break;
@@ -6156,9 +6185,10 @@ export async function runGoogleChromeDm(
           result.skipped++;
           filterCounts.alreadyMessaged++;
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; no message entered`, "browser");
-          // Returning to the list discards this profile's Messenger panel.
-          // A separate Close-control evaluation can time out on Facebook's
-          // busy renderer and incorrectly abort the entire list scan.
+          // Close the panel this Message click opened: a Messenger panel survives
+          // browser Back, so it would otherwise stay docked over the next profile.
+          // The close is best-effort and never fails this skipped user's step.
+          await closeOpenChats(`${expectedProfileKey}: existing conversation, before returning to the Followers list`);
           await returnToFollowersViewport(candidate.name);
           break;
         }

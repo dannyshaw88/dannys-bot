@@ -7,7 +7,7 @@ import path from "node:path";
 
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
-const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, closeGoogleChromeDmChats: closeChats } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
 const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
@@ -590,6 +590,31 @@ globalThis.getComputedStyle = node => node.style;
   };
   main.querySelectorAll = () => [button, secondBlueButton];
   assert.equal(findMessageButton(), button, "use the first blue control without label or uniqueness gates");
+
+  // Facebook does not always render that control inside main, and it is sometimes
+  // an anchor. The blue Sign up control the run must skip lives there; an
+  // unrelated blue control outside main must never be clicked.
+  const blueAnchor = (innerText) => ({
+    innerText,
+    style: { visibility: "visible", display: "block", backgroundColor: "rgb(8, 102, 255)" },
+    getBoundingClientRect: () => ({ width: 90, height: 36 }),
+    getAttribute: () => null,
+    querySelectorAll: () => [],
+    parentElement: null,
+  });
+  const signupAnchor = blueAnchor("Sign up");
+  const unrelatedAnchor = blueAnchor("Continue");
+  const messageAnchor = blueAnchor("Message");
+  main.querySelectorAll = () => [];
+  globalThis.document = { querySelector: () => main, querySelectorAll: () => [unrelatedAnchor, signupAnchor] };
+  assert.equal(findMessageButton(), signupAnchor,
+    "report a blue Sign up control outside main so the caller skips that user");
+  globalThis.document = { querySelector: () => main, querySelectorAll: () => [signupAnchor, messageAnchor] };
+  assert.equal(findMessageButton(), messageAnchor,
+    "a blue Message control outside main stays clickable");
+  globalThis.document = { querySelector: () => main, querySelectorAll: () => [unrelatedAnchor] };
+  assert.equal(findMessageButton(), false,
+    "an unrelated blue control outside main is never treated as the Message button");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
   console.log("PASS: resolve the first blue control using color alone.");
@@ -625,7 +650,7 @@ globalThis.getComputedStyle = node => node.style;
   second.close.click = () => { clicked.push("second"); second.composer.style.display = "none"; };
   first.minimize.click = () => clicked.push("minimize");
   second.minimize.click = () => clicked.push("minimize");
-  assert.deepEqual(closeChats(), { clicked: 2, remaining: 0 },
+  assert.deepEqual(closeChats(), { clicked: 2, remaining: 0, closeLabels: [] },
     "close every open chat window, not just one");
   assert.deepEqual(clicked, ["first", "second"], "click each chat's own Close control and never Minimize");
 
@@ -637,6 +662,27 @@ globalThis.getComputedStyle = node => node.style;
   const ambiguous = closeChats();
   assert.equal(ambiguous.clicked, 0, "never close through a container that holds another chat");
   assert.equal(ambiguous.remaining, 2, "leave both chats open when the panel cannot be isolated");
+
+  // A Page chat panel labels its ✕ "Hide chat"; that still closes the window.
+  const hideControl = new Node("button", "Hide chat");
+  const hideComposer = new Node("editor");
+  const hidePanel = new Node("container", "", [new Node("button", "Minimize"), hideControl, hideComposer]);
+  hideControl.click = () => { hideComposer.style.display = "none"; };
+  globalThis.document = { querySelectorAll: selector => hidePanel.querySelectorAll(selector) };
+  const hiddenChat = closeChats();
+  assert.equal(hiddenChat.clicked, 1, "a Page panel's Hide chat control closes the chat window");
+  assert.equal(hiddenChat.remaining, 0);
+
+  // A panel whose control cannot be identified must stay open and say what it
+  // offered, so the log can explain a chat that remains docked.
+  const oddComposer = new Node("editor");
+  const oddPanel = new Node("container", "", [new Node("button", "Dismiss panel"), oddComposer]);
+  globalThis.document = { querySelectorAll: selector => oddPanel.querySelectorAll(selector) };
+  const oddChat = closeChats();
+  assert.equal(oddChat.clicked, 0, "an unrecognised control never closes a chat window");
+  assert.equal(oddChat.remaining, 1, "the panel is left open when no Close control is identifiable");
+  assert.deepEqual(oddChat.closeLabels, ["Dismiss panel"],
+    "report what the open panel offered instead of a recognisable Close control");
   globalThis.document = oldDocument;
   console.log("PASS: every open chat window is closed after a message, and ambiguous panels are left alone.");
 }
@@ -797,6 +843,11 @@ let messageButtonAvailableAfterTimeouts = 0;
 // Profile IDs whose blue primary control is a Sign up / Log in control instead
 // of Facebook's Message button.
 const signupOnlyProfileIds = [];
+// Profiles whose Message control never resolves, and profiles whose live page
+// diagnostics report a blue Sign up / Log in control.
+const messageButtonMissingProfileIds = [];
+const signupControlVisibleProfileIds = [];
+const signupControlVisibleFor = () => signupControlVisibleProfileIds.some(id => location.includes(`id=${id}`));
 const messageButtonLabel = () => signupOnlyProfileIds.some(id => location.includes(`id=${id}`))
   ? "Sign up"
   : "Message";
@@ -886,6 +937,13 @@ const page = {
       if (events[events.length - 1] !== "render") events.push("render");
       return messageRendered && editor.innerText === "";
     }
+    if (fn === globalThis.__chromeDmFixture.diagnoseMessageTarget) {
+      return {
+        readyState: "complete", hasMain: true, visibleControls: 3, blueControls: 1,
+        blueLabels: signupControlVisibleFor() ? ["Sign up"] : ["Message"], blueInMain: false,
+        messageControlVisible: !signupControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
+      };
+    }
     if (fn === globalThis.__chromeDmFixture.sentModule.clickGoogleChromeDmSend) return clickSendFixture();
     if (fn === globalThis.__chromeDmFixture.sentModule.diagnoseGoogleChromeDmSendState) return sendDiagnosticsFixture(args[0]);
     if (text.includes("closePattern") && text.includes("editorSelector")) {
@@ -913,6 +971,9 @@ const page = {
   evaluateHandle: async () => wrap(message),
   waitForFunction: async (fn, options, ...args) => {
     if (fn === findMessageButton) {
+      if (messageButtonMissingProfileIds.some(id => location.includes(`id=${id}`))) {
+        throw new Error("Execution context was destroyed, most likely because of a navigation");
+      }
       if (delayedMessageButtonWaits < messageButtonAvailableAfterTimeouts) {
         delayedMessageButtonWaits++;
         const error = new Error("Waiting failed: timeout exceeded");
@@ -1021,6 +1082,7 @@ globalThis.__chromeDmFixture = {
   personalizationModule,
   page, find: (_handle, action) => find(editor, action),
   findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl,
+  diagnoseMessageTarget,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
   composerUnavailable: false, browserLogs: [],
   scroll: scrollFixture,
@@ -1041,6 +1103,7 @@ const setTimeout = callback => globalThis.setTimeout(callback, 0);
 const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
 const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
+const diagnoseGoogleChromeDmMessageTarget = globalThis.__chromeDmFixture.diagnoseMessageTarget;
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
@@ -1317,6 +1380,11 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert(!globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes("id:620") && line.includes("Message attempt failed")),
   "never attempt the timed-out Close-control evaluation for an existing chat");
+  assert(events.includes("close"),
+    "close the chat window opened for the existing conversation instead of leaving it docked");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("existing conversation, before returning to the Followers list")),
+  "record the close that happens before leaving the skipped chat");
   failComposerEvaluateHandle = false;
   historyVerdict = "empty";
   fixtureCandidates = [
@@ -1365,6 +1433,40 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: a blue Sign up control aborts only that user and the scan continues.");
 }
 {
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=660", name: "Unresolved Signup User" },
+    { url: "https://www.facebook.com/profile.php?id=661", name: "Next Recipient" },
+  ];
+  // Facebook's Message lookup never resolves for id=660 and the live page shows
+  // the blue Sign up control instead; the run must skip just that user.
+  messageButtonMissingProfileIds.push("660");
+  signupControlVisibleProfileIds.push("660");
+  historyVerdict = "empty";
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const afterUnresolvedSignup = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(afterUnresolvedSignup.sent, 1,
+    "a profile whose Message lookup never resolves is skipped, not fatal");
+  assert.equal(afterUnresolvedSignup.failed, 0,
+    "the run keeps going once the live page proves a blue Sign up control");
+  assert.equal(afterUnresolvedSignup.skipped, 1);
+  assert.deepEqual(sentRecipientIds, ["661"], "continue with the next eligible user");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("id:660") && line.includes("primaryControl=") && line.includes('"signupControlVisible":true')),
+  "log the live-page diagnostics that decided the skip");
+  messageButtonMissingProfileIds.length = 0;
+  signupControlVisibleProfileIds.length = 0;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: an unresolved Message control is skipped when the live page proves the blue Sign up control.");
+}
+{
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=650", name: "Stuck Chat User" }];
   historyVerdict = "empty";
   globalThis.__chromeDmFixture.chatRefusesToClose = true;
@@ -1385,6 +1487,33 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
   console.log("PASS: a chat that cannot be closed no longer aborts the run after the first message.");
+}
+{
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=670", name: "Stuck Chat Sender" },
+    { url: "https://www.facebook.com/profile.php?id=671", name: "Second Sender" },
+  ];
+  historyVerdict = "empty";
+  globalThis.__chromeDmFixture.chatRefusesToClose = true;
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const carriedChat = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 2, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(carriedChat.sent, 2, "a chat that will not close never stops the run across profiles");
+  assert.equal(carriedChat.failed, 0);
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("before opening the next profile: closed 0 chat control(s); 1 chat composer(s) still open")),
+  "retry the close before the next profile instead of letting a docked chat follow the run");
+  globalThis.__chromeDmFixture.chatRefusesToClose = false;
+  sentRecipientIds.length = 0;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: an uncloseable chat is retried before the next profile and never ends the run.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];
@@ -1649,8 +1778,8 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history"],
-    "existing conversation is skipped without a separate Close-control call");
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"],
+    "close the chat window opened for the skipped existing conversation");</｜DSML｜ parameter name=
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
