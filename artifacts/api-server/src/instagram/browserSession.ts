@@ -5654,17 +5654,43 @@ export async function runGoogleChromeDm(
       );
       await waitAtRandomCheckpoint(30, 45, "before refreshing the Followers page");
       if (isStopped()) return;
+      const savedPosition = isFollowersPage()
+        ? await session.page.evaluate(captureGoogleChromeDmFollowersScroll).catch(() => followersListPosition)
+        : followersListPosition;
+      if (savedPosition && Number.isFinite(savedPosition.top)) {
+        followersListPosition = savedPosition;
+        log(
+          `[googleChromeDm:${profileId}] Saving Followers position before refresh ` +
+          `(surface=${savedPosition.target}, top=${savedPosition.top} of ${savedPosition.maxTop}, ` +
+          `anchor=${savedPosition.anchor ? "yes" : "no"})`,
+          "browser",
+        );
+      }
       try {
         session.navProtectedUntil = Date.now() + 35_000;
         await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
-        scrollPasses = 0;
-        result.scrollPasses = 0;
-        const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
-        candidates = rows;
+        const initialRows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        if (isStopped()) return;
+        if (savedPosition) {
+          const restoredPosition = await session.page.evaluate(restoreGoogleChromeDmFollowersScroll, savedPosition)
+            .catch(() => null);
+          log(
+            `[googleChromeDm:${profileId}] Followers position after refresh: ` +
+            (restoredPosition
+              ? `restored=${restoredPosition.restored}, surface=${restoredPosition.target}, top=${restoredPosition.top}, ` +
+                `anchorFound=${restoredPosition.anchorFound}, moved=${restoredPosition.delta}`
+              : "unavailable"),
+            "browser",
+          );
+          candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        } else {
+          candidates = initialRows;
+        }
+        result.scrollPasses = scrollPasses;
         await captureWorkflowProbe("followers-refresh-settled");
         emit(
           `Followers page refreshed with ${candidates.length} visible profiles; ` +
-          `${result.sent}/${targetSends} confirmed messages so far.`,
+          `${result.sent}/${targetSends} confirmed messages so far, at the saved list position.`,
           "step",
         );
       } catch (error: any) {

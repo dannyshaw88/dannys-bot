@@ -69,6 +69,8 @@ export function GoogleChromeController() {
   const runRef = useRef<() => Promise<void>>(async () => {});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debugScrollRef = useRef<HTMLDivElement>(null);
+  const scheduledRunTime = Number(nextRunAt);
+  const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
 
   const writeDebugLog = useCallback(async (message: string, kind: DebugKind = "step", reset = false) => {
     const controller = new AbortController();
@@ -103,11 +105,6 @@ export function GoogleChromeController() {
       clearInterval(interval);
     };
   }, [debugOpen]);
-
-  useEffect(() => {
-    const element = debugScrollRef.current;
-    if (debugOpen && element) element.scrollTop = element.scrollHeight;
-  }, [debugEntries, debugOpen]);
 
   const scheduleNextRun = useCallback((min: number, max: number) => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -285,6 +282,19 @@ export function GoogleChromeController() {
   ]);
   runRef.current = run;
 
+  const downloadDebugLog = useCallback(() => {
+    const contents = debugEntries.map(entry =>
+      `${new Date(entry.at).toLocaleString()} [${entry.kind.toUpperCase()}] ${entry.message}`,
+    ).join("\n");
+    const blob = new Blob([contents], { type: "text/plain;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `google-chrome-debug-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+    anchor.click();
+    URL.revokeObjectURL(objectUrl);
+  }, [debugEntries]);
+
   const stop = useCallback(async () => {
     stopRequested.current = true;
     if (timerRef.current) {
@@ -369,10 +379,14 @@ export function GoogleChromeController() {
           size="icon"
           className={`h-14 w-14 text-green-600 ${running ? "opacity-40" : ""}`}
           onClick={() => void run()}
-          disabled={running || !isDesktopApp}
-          title={isDesktopApp ? "Play" : "Open the Aura Farming desktop app to launch Google Chrome"}
+          disabled={running || hasScheduledRun || !isDesktopApp}
+          title={!isDesktopApp
+            ? "Open the Aura Farming desktop app to launch Google Chrome"
+            : hasScheduledRun
+              ? `Next run scheduled for ${new Date(scheduledRunTime).toLocaleTimeString()}`
+              : "Play"}
           aria-label="Play"
-          aria-pressed={running}
+          aria-pressed={running || hasScheduledRun}
         >
           <Play className="h-6 w-6" fill="currentColor" />
         </Button>
@@ -388,6 +402,15 @@ export function GoogleChromeController() {
           <Square className="h-5 w-5" fill="currentColor" />
         </Button>
       </div>
+      {hasScheduledRun && !running && (
+        <p
+          data-testid="status-google-chrome-next-run"
+          className="absolute left-1/2 top-24 -translate-x-1/2 text-xs text-muted-foreground"
+          role="status"
+        >
+          Next run scheduled for {new Date(scheduledRunTime).toLocaleTimeString()}. Press Stop to cancel.
+        </p>
+      )}
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-h-[88vh] max-w-3xl overflow-hidden flex flex-col">
@@ -482,7 +505,19 @@ export function GoogleChromeController() {
       <Dialog open={debugOpen} onOpenChange={setDebugOpen}>
         <DialogContent className="flex max-h-[85vh] max-w-4xl flex-col overflow-hidden">
           <DialogHeader className="shrink-0">
-            <DialogTitle>Google Chrome debug log</DialogTitle>
+            <div className="flex items-center justify-between gap-3">
+              <DialogTitle>Google Chrome debug log</DialogTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={downloadDebugLog}
+                disabled={debugEntries.length === 0}
+                data-testid="button-export-google-chrome-debug-log"
+              >
+                Download log
+              </Button>
+            </div>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
             {running ? "Run is active. New entries appear while this panel is open." : "Latest run details and failure reasons."}
@@ -490,6 +525,7 @@ export function GoogleChromeController() {
           <div
             ref={debugScrollRef}
             className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs"
+            data-testid="list-google-chrome-debug-log"
             role="log"
             aria-live="polite"
             aria-label="Google Chrome run debug entries"

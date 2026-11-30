@@ -874,6 +874,14 @@ assert.match(browserSource, /--disable-backgrounding-occluded-windows/);
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion/);
 assert.doesNotMatch(browserSource.slice(start, end), /\.screenshot\s*\(/,
   "the Send DMs flow must not require a foreground compositor screenshot");
+assert.match(googleChromeControllerSource, /disabled=\{running \|\| hasScheduledRun \|\| !isDesktopApp\}/,
+  "Play stays disabled while a repeated run is scheduled");
+assert.match(googleChromeControllerSource, /Next run scheduled for .*Press Stop to cancel/s,
+  "the user can see that the next scheduled batch is pending");
+assert.match(googleChromeControllerSource, /button-export-google-chrome-debug-log/,
+  "the debug dialog exposes a downloadable log");
+assert.doesNotMatch(googleChromeControllerSource, /scrollTop\s*=\s*element\.scrollHeight/,
+  "new log entries must not override the user's scroll position");
 const events = [];
 const editor = new Node("editor");
 editor.isConnected = true;
@@ -2226,6 +2234,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const newlyAvailable = [708, 709, 710].map(id => ({
     url: `https://www.facebook.com/profile.php?id=${id}`, name: "Luna", photoUrl,
   }));
+  scrollPages.push(initialProcessed);
   collectFixture = () => followersTabNavigations.length - navigationBaseline <= 1
     ? initialProcessed
     : newlyAvailable;
@@ -2235,11 +2244,12 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
     amount: 3,
     maxUsers: 1,
     stopAfterMinutes: 0.001,
+    startScrollPasses: 1,
     processedUrls: initialProcessed.map(candidate => candidate.url),
   });
   assert.equal(targetAfterRefresh.sent, 3, "the run refreshes an exhausted list and stays active until its send target is met");
   assert.deepEqual(targetAfterRefresh.sentUrls, newlyAvailable.map(candidate => candidate.url));
-  assert(targetAfterRefresh.scrollPasses === 0, "refresh resets the saved scroll position to the top");
+  assert.equal(targetAfterRefresh.scrollPasses, 1, "refresh keeps the saved Followers scroll progress instead of resetting to the top");
   assert(
     globalThis.__chromeDmFixture.browserLogs.some(line =>
       line.includes("Time and user limits will not end this run before its successful-message target")),
@@ -2247,6 +2257,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   );
   globalThis.__chromeDmFixture.autoStopAtEnd = true;
   collectFixture = null;
+  scrollPages.length = 0;
 
   fixtureCandidates = [711, 712].map(id => ({
     url: `https://www.facebook.com/profile.php?id=${id}`, name: "Luna", photoUrl,
