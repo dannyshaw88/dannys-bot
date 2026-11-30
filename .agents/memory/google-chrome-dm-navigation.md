@@ -30,3 +30,7 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Saved continuation progress intentionally suppresses previously processed recipients. Always report that count and reason when it leaves a run with no attempts; do not silently clear progress because that can revisit prior recipients.
 - **Why:** a resumed run reached its end with zero eligible profiles, while its summary omitted that every discovered profile was already in saved progress.
 - **How to apply:** distinguish continuation skips from Girls Only/name/history filters in the log and target warning; preserve the saved processed set unless the user explicitly starts a fresh scan.
+
+- A Send-DMs run is complete only after its configured number of outgoing messages is visibly confirmed in the matching chats. Exhausted lists must be refreshed and searched again; a failed recipient is marked handled for this run and skipped, not retried in a loop. Only the user's Stop or a safety-critical session failure may end the run below target.
+- **Why:** the user found a run finish after zero sends despite a three-user minimum target; the 45–70% chance is per cycle, not a substitute for a confirmed-send count.
+- **How to apply:** validate and require a positive target, count only exact outgoing-message confirmations, ignore time/user caps as early exits, and test refresh plus failures at every point before sending.

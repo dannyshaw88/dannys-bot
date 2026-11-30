@@ -5,6 +5,12 @@ description: Cross-platform account-slot storage and execution rules for the Pho
 
 Keep Instagram and Snapchat accounts in one ordered device slot list, using a per-slot platform marker to choose the app launched for a cycle. Snapchat Step 2 is Add Friends, Accept Friends, Reply to Unread Chats, and View Snaps; Copy Settings must target only slots of the source platform.
 
+In Statistics, Snapchat's Trust Score column must display the account slot's persisted `snapchatTrustScoreLabel` as a read-only badge. Do not use or edit Instagram's independent per-slot Trust Score assignment for Snapchat rows.
+
+**Why:** The user expects the Statistics badge to inherit the Snapchat label assigned in the account slot, rather than show a separate empty Score control.
+
+**How to apply:** Read the label from the device account response and render the shared Snapchat label badge; keep the existing editable Statistics badge only for Instagram.
+
 Reply to Unread Chats must tap and validate only Snapchat's “Unread” chat-list filter; never use “Unreplied.”
 
 After launching Snapchat, wait five seconds before starting its first tool so the app can finish loading its Chat screen.

@@ -57,7 +57,6 @@ export function GoogleChromeController() {
   const [scheduleEnabled, setScheduleEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.scheduleEnabled", false);
   const [intervalMin, setIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "");
   const [intervalMax, setIntervalMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMax", "");
-  const [amountEnabled, setAmountEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.amountEnabled", false);
   const [amountMin, setAmountMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMin", "");
   const [amountMax, setAmountMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMax", "");
   const [delayMin, setDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
@@ -164,7 +163,7 @@ export function GoogleChromeController() {
 
     const minAmount = parsePositive(amountMin);
     const maxAmount = parsePositive(amountMax);
-    if (amountEnabled && (minAmount === null || maxAmount === null || maxAmount < minAmount)) {
+    if (minAmount === null || maxAmount === null || maxAmount < minAmount) {
       await writeDebugLog("Run blocked: the minimum/maximum message amount is invalid.", "fail");
       toast({ title: "Enter a valid message amount range in Settings", variant: "destructive" });
       setSettingsOpen(true);
@@ -211,9 +210,7 @@ export function GoogleChromeController() {
     const startIndex = continuing
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
-    const amount = amountEnabled && minAmount !== null && maxAmount !== null
-      ? Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1))
-      : undefined;
+    const amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
     const stopAfterMinutes = stopLimitsEnabled ? parsePositive(stopMinutes) ?? undefined : undefined;
     const userLimit = stopLimitsEnabled ? parsePositive(maxUsers) ?? undefined : undefined;
 
@@ -281,7 +278,7 @@ export function GoogleChromeController() {
       }
     }
   }, [
-    amountEnabled, amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
+    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     scheduleNextRun, setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
     stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
@@ -439,13 +436,12 @@ export function GoogleChromeController() {
                   <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} />
                 </div>
               </div>
-              <CheckRow id="chrome-dm-amount-enabled" checked={amountEnabled} onCheckedChange={setAmountEnabled}>
-                Limit messages per run
-              </CheckRow>
+              <p className="text-sm font-medium">Successful messages per run (required)</p>
               <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} disabled={!amountEnabled} placeholder="Minimum" aria-label="Minimum messages per run" />
-                <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} disabled={!amountEnabled} placeholder="Maximum" aria-label="Maximum messages per run" />
+                <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful messages per run" />
+                <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful messages per run" />
               </div>
+              <p className="text-xs text-muted-foreground">The run stays active until this many messages are confirmed. Use Stop to end early.</p>
               <CheckRow id="chrome-dm-skip-existing" checked={skipAlreadyMessaged} onCheckedChange={setSkipAlreadyMessaged}>
                 Skip already messaged users
               </CheckRow>
@@ -456,8 +452,9 @@ export function GoogleChromeController() {
                 Girls Only
               </CheckRow>
               <CheckRow id="chrome-dm-stop-limits" checked={stopLimitsEnabled} onCheckedChange={setStopLimitsEnabled}>
-                Stop after a time or user limit
+                Additional time/user limits
               </CheckRow>
+              <p className="text-xs text-muted-foreground">These do not end a run before its successful-message target.</p>
               <div className="grid grid-cols-2 gap-3">
                 <Input type="number" min="1" value={stopMinutes} onChange={event => setStopMinutes(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Minutes" aria-label="Stop after minutes" />
                 <Input type="number" min="1" value={maxUsers} onChange={event => setMaxUsers(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Maximum users" aria-label="Maximum users" />

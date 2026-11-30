@@ -6,6 +6,7 @@ import { Link, useLocation } from "wouter";
 import { TrustScoreBadge } from "@/components/TrustScoreBadge";
 import { MetricsSlotTrustScoreBadge } from "@/components/MetricsSlotTrustScoreBadge";
 import { StatsFarmTrustScoreBadge } from "@/components/StatsFarmTrustScoreBadge";
+import { SnapchatTrustScoreLabelBadge, type SnapchatTrustScoreLabel } from "@/components/SnapchatTrustScoreLabelBadge";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -327,13 +328,19 @@ function PhoneFarmPhoneSection({
   farmSortDir: "desc" | "asc";
   profiles: Profile[];
 }) {
-   const { data: account, isLoading } = useQuery<{ slots: { username: string; slotId?: string; platform?: "instagram" | "snapchat" }[] }>({
+   const { data: account, isLoading } = useQuery<{ slots: { username: string; slotId?: string; platform?: "instagram" | "snapchat"; snapchatTrustScoreLabel?: SnapchatTrustScoreLabel }[] }>({
     queryKey: [`/api/mobile/devices/${encodeURIComponent(phone.serial)}/account`],
     refetchInterval: 30000,
   });
 
   const slots = (account?.slots ?? [])
-     .map((s, i) => ({ username: s.username?.trim() ?? "", slotId: s.slotId, platform: s.platform ?? "instagram", idx: i }))
+      .map((s, i) => ({
+        username: s.username?.trim() ?? "",
+        slotId: s.slotId,
+        platform: s.platform ?? "instagram",
+        snapchatTrustScoreLabel: s.snapchatTrustScoreLabel,
+        idx: i,
+      }))
     .filter(s => s.username !== "" && s.platform === platform);
 
   const slotStatsResults = useQueries({
@@ -430,7 +437,18 @@ function PhoneFarmPhoneSection({
               if (s.key === "trustscore") {
                 return (
                   <td key="trustscore" className="py-2.5 px-3 text-center">
-                    <StatsFarmTrustScoreBadge serial={phone.serial} slotIdx={slot.idx} />
+                    {platform === "snapchat" ? (
+                      <div className="flex justify-center">
+                        <SnapchatTrustScoreLabelBadge
+                          label={slot.snapchatTrustScoreLabel ?? "WARMUP"}
+                          width={112}
+                          height={28}
+                          testId={`snapchat-trustscore-stat-${phone.serial}-${slot.slotId ?? slot.idx}`}
+                        />
+                      </div>
+                    ) : (
+                      <StatsFarmTrustScoreBadge serial={phone.serial} slotIdx={slot.idx} />
+                    )}
                   </td>
                 );
               }

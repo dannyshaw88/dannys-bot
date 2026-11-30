@@ -5216,6 +5216,12 @@ export async function runGoogleChromeDm(
   if (!Number.isFinite(delayMin) || !Number.isFinite(delayMax) || delayMin < 0 || delayMax < delayMin) {
     throw new Error("Enter a valid minimum and maximum message delay in seconds");
   }
+  const amount = Number.isFinite(options.amount) && (options.amount ?? 0) > 0
+    ? Math.floor(options.amount as number)
+    : 0;
+  if (amount < 1) {
+    throw new Error("Set a positive successful-message target before starting Send DMs");
+  }
 
   const run = reservation ?? { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);
@@ -5263,32 +5269,15 @@ export async function runGoogleChromeDm(
     if (shouldExcludeName(candidate.name)) return "excludedName";
     return null;
   };
-  const startedAt = Date.now();
-  const stopAt = Number.isFinite(options.stopAfterMinutes) && (options.stopAfterMinutes ?? 0) > 0
-    ? startedAt + (options.stopAfterMinutes as number) * 60_000
-    : Number.POSITIVE_INFINITY;
-  const userLimit = Number.isFinite(options.maxUsers) && (options.maxUsers ?? 0) > 0
-    ? Math.floor(options.maxUsers as number)
-    : Number.POSITIVE_INFINITY;
-  const amount = Number.isFinite(options.amount) && (options.amount ?? 0) > 0
-    ? Math.floor(options.amount as number)
-    : Number.POSITIVE_INFINITY;
-
   let stopReasonLogged = false;
   const isStopped = () => {
     const userStopped = run.stopped;
-    const timeLimitReached = Date.now() >= stopAt;
-    if ((userStopped || timeLimitReached) && !stopReasonLogged) {
+    if (userStopped && !stopReasonLogged) {
       stopReasonLogged = true;
       result.stopped = true;
-      emit(
-        userStopped
-          ? "Run stopped because the user pressed Stop."
-          : "Run stopped because the configured time limit was reached.",
-        "stop",
-      );
+      emit("Run stopped because the user pressed Stop.", "stop");
     }
-    return userStopped || timeLimitReached;
+    return userStopped;
   };
   const waitAtRandomCheckpoint = async (minSeconds: number, maxSeconds: number, stage: string) => {
     const seconds = minSeconds + Math.random() * (maxSeconds - minSeconds);
@@ -5485,6 +5474,12 @@ export async function runGoogleChromeDm(
     await stopScreencast(profileId).catch(() => {});
     emit("Run started.");
     emit("Paused browser screenshots for background-safe automation.");
+    if ((options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0) {
+      emit(
+        "Time and user limits will not end this run before its successful-message target; press Stop to end it early.",
+        "step",
+      );
+    }
     startChatNetworkTrace("Full workflow");
     await captureWorkflowProbe("before-configured-url");
     emit(`Opening configured page: ${targetUrl.href}`);
@@ -5592,7 +5587,7 @@ export async function runGoogleChromeDm(
       }));
     });
 
-    const targetSends = Math.min(amount, userLimit);
+    const targetSends = amount;
     const discovered = new Map<string, { url: string; name: string; photoUrl?: string }>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
     const previouslyProcessed = new Map<string, string>();
@@ -5650,6 +5645,38 @@ export async function runGoogleChromeDm(
     const loadSettledViewport = async () => {
       const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
       return { rows };
+    };
+    const refreshFollowersPage = async (reason: string): Promise<void> => {
+      emit(
+        `Followers list exhausted or unavailable after ${result.sent}/${targetSends} confirmed messages; ` +
+        `keeping the run active and refreshing to look for new eligible users (${reason}).`,
+        "step",
+      );
+      await waitAtRandomCheckpoint(30, 45, "before refreshing the Followers page");
+      if (isStopped()) return;
+      try {
+        session.navProtectedUntil = Date.now() + 35_000;
+        await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        scrollPasses = 0;
+        result.scrollPasses = 0;
+        const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        candidates = rows;
+        await captureWorkflowProbe("followers-refresh-settled");
+        emit(
+          `Followers page refreshed with ${candidates.length} visible profiles; ` +
+          `${result.sent}/${targetSends} confirmed messages so far.`,
+          "step",
+        );
+      } catch (error: any) {
+        candidates = [];
+        if (isStopped()) return;
+        log(
+          `[googleChromeDm:${profileId}] Followers refresh did not produce readable rows; ` +
+          `the run remains active (${String(error?.message ?? error).slice(0, 180)})`,
+          "browser",
+        );
+        emit("Followers are not readable yet; the run remains active and will check again.", "step");
+      }
     };
     // Where the Followers list stood when the run left for a profile, so the list
     // can be put back there on the way home. Without it, closing the chat panel or
@@ -5869,7 +5896,7 @@ export async function runGoogleChromeDm(
     // Profiles whose conversation could not be classified are skipped for the rest of
     // this run (never sent to, never retried in a loop) without ending it.
     const unconfirmedThisRun = new Set<string>();
-    while (!isStopped() && result.failed === 0 && result.sent < targetSends && result.attempted < userLimit) {
+    while (!isStopped() && result.sent < targetSends) {
       let candidate: { url: string; name: string; photoUrl?: string } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
@@ -5898,19 +5925,20 @@ export async function runGoogleChromeDm(
 
       if (!candidate) {
         if (!isFollowersPage()) {
-          result.failed++;
-          emit("Refusing to scroll because the configured Followers URL is not active.", "fail");
-          break;
+          emit("The Followers page is not active; restoring it while keeping the message target pending.", "step");
+          await refreshFollowersPage("restoring the configured page");
+          continue;
         }
         const scrollState = await session.page.evaluate(scrollGoogleChromeDmFollowers);
         await captureWorkflowProbe("followers-scroll");
         if (!scrollState.scrolled) {
           log(
             `[googleChromeDm:${profileId}] Followers list reached its rendered end after ${scrollPasses} scrolls; ` +
-            `${discovered.size} profiles seen, ${result.totalEligible} eligible`,
+            `${discovered.size} profiles seen, ${result.totalEligible} eligible, ${result.sent}/${targetSends} confirmed messages`,
             "browser",
           );
-          break;
+          await refreshFollowersPage("reaching the end of the current list");
+          continue;
         }
         scrollPasses++;
         result.scrollPasses = scrollPasses;
@@ -5928,7 +5956,6 @@ export async function runGoogleChromeDm(
       }
 
       const failuresBeforeCandidate = result.failed;
-      let uncertainSend = false;
       const selected = [candidate];
       const startIndex = result.nextIndex;
       for (const candidate of selected) {
@@ -5941,12 +5968,6 @@ export async function runGoogleChromeDm(
         result.stopped = true;
         break;
       }
-      if (result.attempted >= userLimit) break;
-      if (Date.now() >= stopAt) {
-        result.stopped = true;
-        break;
-      }
-
       result.attempted++;
       result.attemptedUrls.push(cleanUrl(candidate.url));
       result.nextIndex = startIndex + 1;
@@ -6219,7 +6240,11 @@ export async function runGoogleChromeDm(
         const detail = diagnostics
           ? ` [composer diagnostics: path=${diagnostics.path || "unknown"}, visibleEditors=${diagnostics.visibleEditors}, supportedEditors=${diagnostics.supportedEditors}, recipientLabelEditors=${diagnostics.recipientLabelEditors}, visibleCloseControls=${diagnostics.visibleCloseControls}, recipientHeaderMatched=${diagnostics.recipientHeaderMatched}]`
           : " [composer diagnostics unavailable]";
-        emit(`The selected user's message field did not finish rendering; no text was entered. Stopping to avoid opening more chats.${detail}`, "fail");
+        emit(
+          `The selected user's message field did not finish rendering; no text was entered. ` +
+          `Skipping this profile and continuing toward the ${targetSends}-message target.${detail}`,
+          "fail",
+        );
         break;
       }
       if (isStopped()) {
@@ -6385,7 +6410,10 @@ export async function runGoogleChromeDm(
         await focusedHandle?.dispose().catch(() => {});
         if (!composerFocused) {
           result.failed++;
-          emit("The message field opened but did not become writable and focused; no text was entered or sent. Stopping this run.");
+          emit(
+            `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
+            `toward the ${targetSends}-message target.`,
+          );
           break;
         }
         await composer.type(message, { delay: 0 });
@@ -6402,7 +6430,10 @@ export async function runGoogleChromeDm(
         await typedTextHandle?.dispose().catch(() => {});
         if (!typedTextMatches) {
           result.failed++;
-          emit("The message text did not finish rendering in the composer; nothing was sent. Stopping this run.");
+          emit(
+            `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
+            `toward the ${targetSends}-message target.`,
+          );
           break;
         }
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
@@ -6507,8 +6538,8 @@ export async function runGoogleChromeDm(
             "browser",
           );
           emit(
-            "Send was clicked, but the exact outgoing message did not render in this conversation within 20 seconds. " +
-            "Leaving the chat open and stopping; the recipient will be rechecked before any retry.",
+            "Send was clicked, but the exact outgoing message did not render within 20 seconds. " +
+            `Skipping this recipient without retry and continuing toward the ${targetSends}-message target.`,
             "fail",
           );
           break;
@@ -6518,7 +6549,7 @@ export async function runGoogleChromeDm(
         if (sendMayHaveBeenTriggered) {
           emit(
             `Send may have been attempted but was not verified (${error?.message ?? "browser interaction failed"}). ` +
-            "Leaving the chat open and stopping; the recipient will be rechecked before any retry.",
+            `Skipping this recipient without retry and continuing toward the ${targetSends}-message target.`,
             "fail",
           );
           break;
@@ -6527,12 +6558,20 @@ export async function runGoogleChromeDm(
       } finally {
         await composerHandle.dispose().catch(() => {});
       }
+      if (result.failed > failuresBeforeCandidate) {
+        markProcessed(candidate.url);
+        unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
+        emit(
+          `${candidate.name} was not confirmed as sent; skipping this profile without retry and continuing ` +
+          `toward the ${targetSends}-message target (${result.sent} confirmed).`,
+          "step",
+        );
+        await closeDmWorkTab("after an unsuccessful profile attempt");
+      }
       if (isStopped()) {
         result.stopped = true;
         break;
       }
-      if (uncertainSend) break;
-      if (result.failed > failuresBeforeCandidate) break;
       if (!isFollowersPage()) {
         try {
           await returnToFollowersViewport(candidate.name);
@@ -6548,22 +6587,46 @@ export async function runGoogleChromeDm(
         }
       }
     }
+    const attemptedProfileKey = profileKey(candidate.url);
+    if (
+      result.failed > failuresBeforeCandidate &&
+      attemptedProfileKey &&
+      !processedUrlByKey.has(attemptedProfileKey)
+    ) {
+      // Failures can occur before the composer/send block (navigation, Message,
+      // or composer readiness). Mark the profile here too, so the target loop
+      // continues with another user instead of reopening the same failed profile.
+      markProcessed(candidate.url);
+      unconfirmedThisRun.add(attemptedProfileKey);
+      emit(
+        `${candidate.name} was not sent; skipping this profile and continuing toward ` +
+        `the ${targetSends}-message target (${result.sent} confirmed).`,
+        "step",
+      );
+      await closeDmWorkTab("after an unsuccessful profile attempt");
+    }
     // Every exit from the loop above lands here — including the break that ends the
     // run — so the profile tab is always closed and the Followers tab is active
     // again before the next user is scanned.
     await closeDmWorkTab("when the selected user was finished");
     }
 
+    const continuationOnly =
+      result.attempted === 0 && result.totalEligible === 0 && previouslyProcessed.size > 0;
     if (isStopped()) {
       result.stopped = true;
-    } else if (Number.isFinite(userLimit) && result.attempted >= userLimit) {
-      emit(`Run stopped because the configured user limit was reached (${result.attempted}/${userLimit}).`, "stop");
-    } else if (Number.isFinite(amount) && result.sent >= amount) {
-      emit(`Run stopped because the configured send target was reached (${result.sent}/${amount}).`, "ok");
-    } else if (result.failed > 0) {
-      emit("Run ended after a failed step; see the preceding error entry.", "fail");
-    } else if (discovered.size > 0 && result.sent < targetSends) {
-      emit("Run stopped because there were no more eligible profiles to process.", result.failed ? "fail" : "step");
+      if (result.sent < targetSends) {
+        result.notice =
+          `Send target not reached because Stop was pressed: ${result.sent} of ${targetSends} messages were confirmed.` +
+          (continuationOnly
+            ? ` ${previouslyProcessed.size} profiles were already handled in saved “Continue where left off” progress.`
+            : "");
+      }
+    } else if (result.sent >= targetSends) {
+      emit(
+        `Run complete: ${result.sent} messages confirmed; successful-send target ${targetSends} reached.`,
+        "ok",
+      );
     }
     log(
       `[googleChromeDm:${profileId}] Run scan summary: ${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
@@ -6572,7 +6635,6 @@ export async function runGoogleChromeDm(
       `${previouslyProcessed.size} already handled in saved continuation progress`,
       "browser",
     );
-    const continuationOnly = result.attempted === 0 && result.totalEligible === 0 && previouslyProcessed.size > 0;
     if (continuationOnly) {
       log(
         `[googleChromeDm:${profileId}] Profiles already handled in saved continuation progress: ` +
@@ -6580,19 +6642,21 @@ export async function runGoogleChromeDm(
         "browser",
       );
     }
-    if (!discovered.size && !isStopped()) {
-      result.notice = "No readable users were available in the Followers list.";
+    if (result.stopped && result.notice) {
+      emit(result.notice, "stop");
     }
-    if (Number.isFinite(targetSends) && result.sent < targetSends && !result.stopped) {
-      result.notice = continuationOnly
-        ? `Send target not reached: ${result.sent} of ${targetSends} successful messages. No messages were attempted because ${previouslyProcessed.size} discovered profiles were already handled in saved “Continue where left off” progress. Turn off “Continue where left off” to start a fresh scan; previous recipients may be revisited.`
-        : `Send target not reached: ${result.sent} of ${targetSends} successful messages. Filtered or skipped profiles do not count toward the target.`;
-      emit(result.notice, "fail");
+    if (result.sent >= targetSends) {
+      emit(
+        `Run finished at target: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
+        "ok",
+      );
+    } else if (result.stopped) {
+      emit(
+        `Run halted before target by user: ${result.sent}/${targetSends} confirmed sends, ` +
+        `${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
+        "stop",
+      );
     }
-    emit(
-      `Run finished: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
-      result.failed ? "fail" : "ok",
-    );
     result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
     result.scrollPasses = scrollPasses;
     return result;

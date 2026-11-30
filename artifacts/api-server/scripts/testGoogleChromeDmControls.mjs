@@ -822,7 +822,7 @@ assert.match(googleChromeControllerSource, /onClick=\{\(\) => void stop\(\)\}/);
 assert.doesNotMatch(googleChromeControllerSource, /disabled=\{!running && !nextRunAt\}/);
 console.log("PASS: Stop stays clickable after UI errors, cancels pending Chrome startup, and blocks duplicate windows.");
 const collectStart = browserSource.indexOf("const collectEligibleProfiles = async () => session.page.evaluate");
-const collectEnd = browserSource.indexOf("\n    const targetSends = Math.min(amount, userLimit);", collectStart);
+const collectEnd = browserSource.indexOf("\n    const targetSends = amount;", collectStart);
 assert(collectStart > 0 && collectEnd > collectStart);
 const visibleNode = {
   style: { visibility: "visible", display: "block" },
@@ -892,9 +892,15 @@ const emitPageEvent = (event, ...args) => {
 const sendScrollPasses = [];
 const send = new Node("button", "Press Enter to send");
 let swallowedFirstSend = false;
+let stopDuringSendConfirmation = false;
 send.click = async () => {
   events.push("send");
   sendScrollPasses.push(scrollPasses);
+  if (stopDuringSendConfirmation) {
+    stopDuringSendConfirmation = false;
+    const activeRun = globalThis.__chromeDmFixture?.activeRuns?.get(10_000_000);
+    if (activeRun) activeRun.stopped = true;
+  }
   if (swallowedFirstSend) {
     swallowedFirstSend = false;
     return;
@@ -983,6 +989,7 @@ let lastSentRecipientId = "";
 let scrollPasses = 0;
 let scrollPages = [];
 const scrollLocations = [];
+let consecutiveEmptyScrolls = 0;
 let historyVerdict = "empty";
 let screenshotHistoryOverride = "";
 let screenshotOcrUnavailable = false;
@@ -1176,7 +1183,15 @@ const dispatcherScreenshotModule = {
 };
 const scrollFixture = (activePageUrl) => {
   scrollLocations.push(activePageUrl ?? location);
-  if (!scrollPages.length) return { scrolled: false, atBottom: true, target: "none", top: 0, maxTop: 0 };
+  if (!scrollPages.length) {
+    consecutiveEmptyScrolls++;
+    if (globalThis.__chromeDmFixture.autoStopAtEnd || consecutiveEmptyScrolls > 3) {
+      const activeRun = globalThis.__chromeDmFixture.activeRuns?.get(10_000_000);
+      if (activeRun) activeRun.stopped = true;
+    }
+    return { scrolled: false, atBottom: true, target: "none", top: 0, maxTop: 0 };
+  }
+  consecutiveEmptyScrolls = 0;
   const nextViewport = scrollPages.shift();
   scrollPasses++;
   collectFixture = () => nextViewport;
@@ -1222,6 +1237,7 @@ globalThis.__chromeDmFixture = {
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
   composerUnavailable: false, browserLogs: [], pausedScreencastProfiles: new Set(),
+  autoStopAtEnd: true,
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
     if (!stopped()) checkpointWaits.push(seconds);
@@ -1260,6 +1276,7 @@ const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
 const GOOGLE_CHROME_BROWSER_PROFILE_ID = 10000000;
 const activeGoogleChromeDmRuns = new Map();
+globalThis.__chromeDmFixture.activeRuns = activeGoogleChromeDmRuns;
 const pausedScreencastProfiles = globalThis.__chromeDmFixture.pausedScreencastProfiles;
 const fixtureSession = {
   page: globalThis.__chromeDmFixture.page,
@@ -1437,16 +1454,22 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=777", name: "Unrendered Recipient" }];
+  collectFixture = null;
+  scrollPages.length = 0;
+  globalThis.__chromeDmFixture.autoStopAtEnd = true;
   renderMessageOnSend = false;
+  stopDuringSendConfirmation = true;
   events.length = 0; waits = 0;
   const unrendered = await runGoogleChromeDm(10_000_000, {
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
     message: "Local fixture only", amount: 2,
   });
   assert.equal(unrendered.sent, 0, "an emptied composer without a rendered message is not counted as sent");
-  assert.equal(unrendered.failed, 1);
-  assert.equal(unrendered.attempted, 1, "stop after the first unconfirmed Send click");
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render"]);
+  assert.equal(unrendered.failed, 0, "a manual Stop during confirmation is not misreported as a send failure");
+  assert.equal(unrendered.attempted, 1, "never retry the same recipient after an unconfirmed Send");
+  assert.equal(unrendered.stopped, true, "the fixture models an explicit Stop while the target remains unmet");
+  assert(events.includes("message") && events.includes("history") && events.includes("composer") && events.includes("send"));
+  assert(!events.includes("render"), "Stop interrupts confirmation without counting an unrendered message");
   assert.equal(readPendingContacts(path.join(historyDirectory, "google-chrome-dm-history.json"), senderId).has("id:777"), true,
     "keep an uncertain attempt pending for conversation reconciliation");
   assert.equal(readContactsFromHistory(path.join(historyDirectory, "google-chrome-dm-history.json"), senderId).has("id:777"), false,
@@ -1923,6 +1946,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 }
 {
   globalThis.__chromeDmFixture.composerUnavailable = true;
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=700", name: "No Composer" }];
   globalThis.__chromeDmFixture.browserLogs.length = 0;
   composerWaitTimeouts.length = 0;
   events.length = 0; waits = 0;
@@ -1930,16 +1954,20 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
     message: "Local fixture only", amount: 2,
   });
-  assert.equal(noComposer.attempted, 1, "stop after the first composer timeout instead of opening the remaining chats");
+  assert.equal(noComposer.attempted, 1, "skip only the profile whose composer never renders");
   assert.equal(noComposer.failed, 1);
   assert.deepEqual(events, ["navigate", "navigate", "message"]);
   assert.equal(composerWaitTimeouts[0], 30_000,
     "bound the additional readiness polling window to 30 seconds");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("Stopping to avoid opening more chats") &&
+    line.includes("Skipping this profile and continuing") &&
     line.includes("visibleEditors=0") && line.includes("visibleCloseControls=1")),
   "record actionable composer diagnostics without exposing message text or recipient names");
   globalThis.__chromeDmFixture.composerUnavailable = false;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
 }
 events.length = 0;
 waits = 0;
@@ -2154,6 +2182,9 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   collectFixture = () => ++reads < 4 ? [] : [{
     url: "https://www.facebook.com/profile.php?id=702", name: "Luna", photoUrl,
   }];
+  globalThis.__chromeDmFixture.autoStopAtEnd = false;
+  consecutiveEmptyScrolls = 0;
+  consecutiveEmptyScrolls = 0;
   events.length = 0; waits = 0;
   const delayed = await runGoogleChromeDm(10_000_000, options);
   assert.equal(delayed.sent, 1, "late-rendered followers proceed to messaging rather than a silent empty scan");
@@ -2167,6 +2198,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.equal(moreRows.sent, 1, "all-known first rows do not prevent scanning the next loaded rows");
   assert.deepEqual(moreRows.sentUrls, ["https://www.facebook.com/profile.php?id=703"]);
   collectFixture = null;
+  globalThis.__chromeDmFixture.autoStopAtEnd = true;
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=704", name: "Sebastián", photoUrl }];
   events.length = 0; waits = 0;
   const excluded = await runGoogleChromeDm(10_000_000, { ...options, girlsOnly: true });
@@ -2186,11 +2218,54 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.equal(alreadyHandled.attempted, 0);
   assert.match(alreadyHandled.notice, /already handled in saved “Continue where left off” progress/);
   assert(!events.includes("message"), "saved processed recipients are not opened or messaged");
-  console.log("PASS: production dispatcher resumes after delayed rows, continues past known recipients and explains saved continuation skips.");
+
+  globalThis.__chromeDmFixture.autoStopAtEnd = false;
+  consecutiveEmptyScrolls = 0;
+  const navigationBaseline = followersTabNavigations.length;
+  const initialProcessed = [{ url: "https://www.facebook.com/profile.php?id=707", name: "Luna", photoUrl }];
+  const newlyAvailable = [708, 709, 710].map(id => ({
+    url: `https://www.facebook.com/profile.php?id=${id}`, name: "Luna", photoUrl,
+  }));
+  collectFixture = () => followersTabNavigations.length - navigationBaseline <= 1
+    ? initialProcessed
+    : newlyAvailable;
+  events.length = 0; waits = 0;
+  const targetAfterRefresh = await runGoogleChromeDm(10_000_000, {
+    ...options,
+    amount: 3,
+    maxUsers: 1,
+    stopAfterMinutes: 0.001,
+    processedUrls: initialProcessed.map(candidate => candidate.url),
+  });
+  assert.equal(targetAfterRefresh.sent, 3, "the run refreshes an exhausted list and stays active until its send target is met");
+  assert.deepEqual(targetAfterRefresh.sentUrls, newlyAvailable.map(candidate => candidate.url));
+  assert(targetAfterRefresh.scrollPasses === 0, "refresh resets the saved scroll position to the top");
+  assert(
+    globalThis.__chromeDmFixture.browserLogs.some(line =>
+      line.includes("Time and user limits will not end this run before its successful-message target")),
+    "configured time/user caps cannot end the run early",
+  );
+  globalThis.__chromeDmFixture.autoStopAtEnd = true;
+  collectFixture = null;
+
+  fixtureCandidates = [711, 712].map(id => ({
+    url: `https://www.facebook.com/profile.php?id=${id}`, name: "Luna", photoUrl,
+  }));
+  messageButtonMissingProfileIds.push("711");
+  events.length = 0; waits = 0;
+  const failedThenSend = await runGoogleChromeDm(10_000_000, { ...options, amount: 1 });
+  messageButtonMissingProfileIds.splice(messageButtonMissingProfileIds.indexOf("711"), 1);
+  assert.equal(failedThenSend.failed, 1);
+  assert.equal(failedThenSend.sent, 1, "a failed profile is skipped without ending the run before the target");
+  assert.deepEqual(failedThenSend.sentUrls, ["https://www.facebook.com/profile.php?id=712"]);
+  console.log("PASS: target remains pending across exhausted lists and per-profile failures; only confirmed sends satisfy it.");
 }
 await assert.rejects(() => runGoogleChromeDm(10_000_000, {
   url: "https://www.facebook.com/", message: "Fixture", delayMinSeconds: 4, delayMaxSeconds: 1,
 }), /valid minimum and maximum/);
+await assert.rejects(() => runGoogleChromeDm(10_000_000, {
+  url: "https://www.facebook.com/", message: "Fixture",
+}), /successful-message target/);
 const stoppedAt = Date.now();
 await waitForGoogleChromeDmDelay(60, () => true);
 assert(Date.now() - stoppedAt < 100, "already stopped wait exits immediately");

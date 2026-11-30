@@ -51,6 +51,7 @@ import {
 } from "@/components/mobile/AppCloseGestureRecorder";
 import { TrustScoreCountdown } from "@/components/TrustScoreCountdown";
 import { getTrustLevels, getTrustScore, type TrustLevelEntry } from "@/components/TrustScoreBadge";
+import { SnapchatTrustScoreLabelBadge, type SnapchatTrustScoreLabel } from "@/components/SnapchatTrustScoreLabelBadge";
 import { MobilePhoneApps, MobilePhoneAppsPanel, DeviceQuickControls, type MobilePhoneAppsPanelHandle } from "@/pages/MobilePhoneApps";
 import { SnapchatSettingsPanel } from "@/components/tools/snapchat/settings/SnapchatSettingsPanel";
 import {
@@ -7003,7 +7004,11 @@ function CopySettingsDialog({
                               {isSelf && <span className="text-muted-foreground ml-1">(source)</span>}
                             </span>
                             {platform === "snapchat"
-                              ? <SnapchatTrustScoreLabelBadge label={snapchatTrustScoreLabel ?? "WARMUP"} width={65} />
+                              ? <SnapchatTrustScoreLabelBadge
+                                  label={snapchatTrustScoreLabel ?? "WARMUP"}
+                                  width={65}
+                                  testId={`snapchat-trustscore-copy-slot-${ds.phone.serial}-${slotId ?? i}`}
+                                />
                               : <SlotTrustScoreBadge serial={ds.phone.serial} slotIdx={i} width={65} hideIcon />}
                           </label>
                         );
@@ -7708,7 +7713,12 @@ export function AutomationSettingsPanel({
           )}
           {slotIdx !== undefined && (
             slotPlatform === "snapchat"
-              ? <SnapchatTrustScoreLabelBadge label={snapchatTrustScoreLabel ?? "WARMUP"} width={114} height={36} />
+              ? <SnapchatTrustScoreLabelBadge
+                  label={snapchatTrustScoreLabel ?? "WARMUP"}
+                  width={114}
+                  height={36}
+                  testId={`snapchat-trustscore-slot-${phone?.serial ?? "device"}-${slotIdx}`}
+                />
               : <SlotTrustScoreBadge serial={phone?.serial ?? ""} slotIdx={slotIdx} width={121} />
           )}
           {slotIdx !== undefined && onOpenGestures && (
@@ -10248,19 +10258,6 @@ export function AutomationSettingsPanel({
 const ROW_H = 30; // px per dropdown row
 const MAX_VISIBLE_ROWS = 5;
 
-function SnapchatTrustScoreLabelBadge({ label, width = 114, height }: { label: SnapchatTrustScoreLabel; width?: number; height?: number }) {
-  return (
-    <div
-      className="inline-flex shrink-0 items-center justify-center rounded-md border border-yellow-500 bg-yellow-300 px-2 text-center text-[11px] font-extrabold tracking-wide text-black"
-      style={{ width, minWidth: width, height: height ?? "100%" }}
-      title="Snapchat display-only label"
-      aria-label={`Snapchat TrustScore label: ${label}`}
-    >
-      {label}
-    </div>
-  );
-}
-
 function SnapchatTrustScoreLabelSelect({ value, onChange }: { value: SnapchatTrustScoreLabel; onChange: (value: SnapchatTrustScoreLabel) => void }) {
   return (
     <select
@@ -10446,7 +10443,6 @@ function SlotTrustScoreBadge({ serial, slotIdx, width: badgeWidth = 142, hideIco
 
 const ACCT_SLOT_COUNT = 5;
 type AccountPlatform = "instagram" | "snapchat";
-type SnapchatTrustScoreLabel = "WARMUP" | "SLOW" | "MODERATE" | "SUPER" | "GOD";
 const SNAPCHAT_TRUST_SCORE_LABELS: SnapchatTrustScoreLabel[] = ["WARMUP", "SLOW", "MODERATE", "SUPER", "GOD"];
 const emptySlot = (platform: AccountPlatform = "instagram") => ({ slotId: crypto.randomUUID(), platform, username: "", password: "", totpSecret: "", emailAddress: "", emailPassword: "", phoneNumber: "", ...(platform === "snapchat" ? { snapchatTrustScoreLabel: "WARMUP" as const } : {}) });
 type SlotPersonality = {
