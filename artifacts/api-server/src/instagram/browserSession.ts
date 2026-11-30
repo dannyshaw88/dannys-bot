@@ -17,7 +17,13 @@ import { LEAKS_PAGE_HTML } from "./leaksPage";
 import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl, isGoogleChromeDmWhatsappControl } from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
-import { captureGoogleChromeDmFollowersScroll, restoreGoogleChromeDmFollowersScroll, scrollGoogleChromeDmFollowers, waitForGoogleChromeDmFollowers } from "./googleChromeDmFollowers";
+import {
+  captureGoogleChromeDmFollowersScroll,
+  restoreGoogleChromeDmFollowersScroll,
+  scrollGoogleChromeDmFollowers,
+  waitForGoogleChromeDmFollowers,
+  waitForGoogleChromeDmFollowersEnd,
+} from "./googleChromeDmFollowers";
 import { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } from "./googleChromeDmComposer";
 import {
   clearGoogleChromeDmContacts,
@@ -5774,8 +5780,8 @@ export async function runGoogleChromeDm(
     };
     const refreshFollowersPage = async (reason: string): Promise<void> => {
       emit(
-        `Followers list exhausted or unavailable after ${result.sent}/${targetSends} confirmed messages; ` +
-        `keeping the run active and refreshing to look for new eligible users (${reason}).`,
+        `No additional Followers rows became available after ${result.sent}/${targetSends} confirmed messages; ` +
+        `keeping the run active and refreshing to check for more users (${reason}).`,
         "step",
       );
       await waitAtRandomCheckpoint(30, 45, "before refreshing the Followers page");
@@ -6107,12 +6113,64 @@ export async function runGoogleChromeDm(
         const scrollState = await session.page.evaluate(scrollGoogleChromeDmFollowers);
         await captureWorkflowProbe("followers-scroll");
         if (!scrollState.scrolled) {
+          const endWaitStartedAt = Date.now();
+          let endWaits = 0;
+          const endState = await waitForGoogleChromeDmFollowersEnd(
+            async () => {
+              const nextScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+              if (nextScroll.scrolled) {
+                return {
+                  scrolled: true,
+                  signature: `${nextScroll.target}:${nextScroll.top}:${nextScroll.maxTop}`,
+                };
+              }
+              const visibleRows = await collectEligibleProfiles();
+              return {
+                scrolled: false,
+                signature: JSON.stringify({
+                  target: nextScroll.target,
+                  top: nextScroll.top,
+                  maxTop: nextScroll.maxTop,
+                  profiles: visibleRows.map(row => profileKey(row.url) ?? row.name),
+                }),
+              };
+            },
+            isStopped,
+            4,
+            async () => {
+              endWaits++;
+              await waitAtRandomCheckpoint(
+                12,
+                15,
+                `waiting for Facebook to load more Followers (check ${endWaits})`,
+              );
+            },
+          );
+          if (isStopped()) break;
+          if (endState.scrolled) {
+            scrollPasses++;
+            result.scrollPasses = scrollPasses;
+            await waitAtRandomCheckpoint(5, 10, "after delayed Followers rows became scrollable");
+            if (isStopped()) break;
+            const settled = await loadSettledViewport();
+            candidates = settled.rows;
+            await captureWorkflowProbe("followers-delayed-load-settled");
+            log(
+              `[googleChromeDm:${profileId}] Facebook exposed more Followers after ` +
+              `${Date.now() - endWaitStartedAt}ms; continuing without refreshing the list.`,
+              "browser",
+            );
+            continue;
+          }
+          if (!endState.exhausted) break;
           log(
-            `[googleChromeDm:${profileId}] Followers list reached its rendered end after ${scrollPasses} scrolls; ` +
-            `${discovered.size} profiles seen, ${result.totalEligible} eligible, ${result.sent}/${targetSends} confirmed messages`,
+            `[googleChromeDm:${profileId}] No additional Followers rows became scrollable or appeared across ` +
+            `${endState.probes} checks over ${Date.now() - endWaitStartedAt}ms, after ${scrollPasses} scrolls; ` +
+            `${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
+            `${result.sent}/${targetSends} confirmed messages.`,
             "browser",
           );
-          await refreshFollowersPage("reaching the end of the current list");
+          await refreshFollowersPage("the current list stayed unchanged while Facebook had time to load more");
           continue;
         }
         scrollPasses++;

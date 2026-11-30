@@ -40,6 +40,31 @@ export async function waitForGoogleChromeDmFollowers<T>(
   return latestRows;
 }
 
+/** Distinguish a temporarily stalled lazy-loaded list from a stable list end. */
+export async function waitForGoogleChromeDmFollowersEnd(
+  probe: () => Promise<{ scrolled: boolean; signature: string }>,
+  stopped: () => boolean,
+  stableSamplesRequired = 4,
+  pause: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 12_000)),
+): Promise<{ exhausted: boolean; scrolled: boolean; probes: number }> {
+  let previousSignature = "";
+  let stableSamples = 0;
+  let probes = 0;
+  while (!stopped()) {
+    const state = await probe();
+    probes++;
+    if (state.scrolled) return { exhausted: false, scrolled: true, probes };
+    if (state.signature === previousSignature) stableSamples++;
+    else stableSamples = 1;
+    previousSignature = state.signature;
+    if (stableSamples >= stableSamplesRequired) {
+      return { exhausted: true, scrolled: false, probes };
+    }
+    await pause();
+  }
+  return { exhausted: false, scrolled: false, probes };
+}
+
 /**
  * Runs in the browser via Puppeteer. Records where the Followers list is scrolled
  * to — the surface holding the offset, the offset itself, and the profile link at

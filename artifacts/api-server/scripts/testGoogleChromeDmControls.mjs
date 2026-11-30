@@ -98,6 +98,7 @@ const followersCode = await transform(await fs.readFile(
 ), { loader: "ts", format: "esm" });
 const {
   waitForGoogleChromeDmFollowers: waitFollowers,
+  waitForGoogleChromeDmFollowersEnd: waitForFollowersEnd,
   scrollGoogleChromeDmFollowers: scrollFollowers,
   captureGoogleChromeDmFollowersScroll: captureFollowersScroll,
   restoreGoogleChromeDmFollowersScroll: restoreFollowersScroll,
@@ -122,7 +123,29 @@ const {
   );
   await assert.rejects(() => waitFollowers(async () => [], () => false, 0), /no readable user rows/);
   assert.deepEqual(await waitFollowers(async () => { throw new Error("must not read after Stop"); }, () => true), []);
-  console.log("PASS: actual follower-row readiness retries, bounded empty-page failure and responsive Stop.");
+  let delayedScrollProbe = 0;
+  const delayedRows = await waitForFollowersEnd(async () => {
+    delayedScrollProbe++;
+    return delayedScrollProbe < 3
+      ? { scrolled: false, signature: "same-bottom" }
+      : { scrolled: true, signature: "new-rows-loaded" };
+  }, () => false, 4, async () => {});
+  assert.equal(delayedRows.scrolled, true, "resume scrolling when Facebook reveals more rows after a delay");
+  assert.equal(delayedRows.exhausted, false, "a temporary no-scroll result must not be called an exhausted list");
+  assert.equal(delayedRows.probes, 3);
+  const confirmedEnd = await waitForFollowersEnd(
+    async () => ({ scrolled: false, signature: "same-bottom-and-same-profiles" }),
+    () => false, 4, async () => {},
+  );
+  assert.equal(confirmedEnd.exhausted, true, "refresh only after four unchanged no-scroll checks");
+  assert.equal(confirmedEnd.probes, 4);
+  let loadedIdentityProbe = 0;
+  const loadingAtBottom = await waitForFollowersEnd(async () => ({
+    scrolled: false,
+    signature: loadedIdentityProbe++ === 0 ? "old-profiles" : "new-profiles",
+  }), () => false, 3, async () => {});
+  assert.equal(loadingAtBottom.probes, 4, "newly loaded profile identities reset the end-of-list stability check");
+  console.log("PASS: follower rows wait for delayed loading and require a stable end before refresh.");
 }
 {
   const pane = {
@@ -1235,7 +1258,7 @@ const scrollFixture = (activePageUrl) => {
   scrollLocations.push(activePageUrl ?? location);
   if (!scrollPages.length) {
     consecutiveEmptyScrolls++;
-    if (globalThis.__chromeDmFixture.autoStopAtEnd || consecutiveEmptyScrolls > 3) {
+    if (globalThis.__chromeDmFixture.autoStopAtEnd) {
       const activeRun = globalThis.__chromeDmFixture.activeRuns?.get(10_000_000);
       if (activeRun) activeRun.stopped = true;
     }
@@ -1275,6 +1298,7 @@ const sendDiagnosticsFixture = () => ({
 });
 globalThis.__chromeDmFixture = {
   waitFollowers,
+  waitFollowersEnd: waitForFollowersEnd,
   historyModule, historyDirectory, path,
   composerModule,
   sentModule: { inspectGoogleChromeDmSentMessage: inspectSent, clickGoogleChromeDmSend: clickSend, diagnoseGoogleChromeDmSendState: diagnoseSend },
@@ -1302,6 +1326,8 @@ globalThis.__chromeDmFixture = {
 };
 const prelude = `
 const waitForGoogleChromeDmFollowers = (read, stopped) => globalThis.__chromeDmFixture.waitFollowers(read, stopped, 1000, async () => {});
+const waitForGoogleChromeDmFollowersEnd = (probe, stopped, stableSamplesRequired) =>
+  globalThis.__chromeDmFixture.waitFollowersEnd(probe, stopped, stableSamplesRequired, async () => {});
 const setTimeout = callback => globalThis.setTimeout(callback, 0);
 const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;

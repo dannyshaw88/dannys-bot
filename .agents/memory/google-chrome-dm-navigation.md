@@ -51,3 +51,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Do not discard readable follower names because an avatar is still loading; wait a bounded time for the photo, then preserve the names and report the per-user photo-check result.
 - **Why:** one incomplete Facebook avatar could make the entire list appear empty and abort before any users were logged.
 - **How to apply:** keep pending-photo state separate from profile identity, and include visible-link/name diagnostics when the collector still finds no users.
+- A single no-scroll result is not proof that Facebook finished lazy-loading the Followers list; wait through repeated unchanged bottom checks before refreshing.
+- **Why:** the list can pause at the rendered bottom while Facebook is still taking longer to append more rows, and refreshing resets the visible list position.
+- **How to apply:** compare scroll extents and visible profile identities across spaced checks; resume scrolling if new rows become available, and only refresh after a stable no-growth window.
