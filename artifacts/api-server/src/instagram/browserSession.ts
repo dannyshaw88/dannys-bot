@@ -5262,12 +5262,16 @@ export async function runGoogleChromeDm(
   // Keep those clients on the strict server rules as well.
   const strictGirlsOnly = options.girlsOnly === true ||
     (options.girlsOnly === undefined && excludedNameTokens.size > 0);
-  const candidateFilterReason = (candidate: { url: string; name: string }):
+  const candidateFilterReason = (candidate: { url: string; name: string; photoPending?: boolean }):
     { filter: "girlsOnly" | "excludedName"; reason: string } | null => {
     if (strictGirlsOnly) {
       const girlsOnlyRejection = googleChromeGirlsOnlyRejection(candidate);
       if (girlsOnlyRejection) {
-        return { filter: "girlsOnly", reason: `Rejected by Girls Only: ${girlsOnlyRejection}` };
+        const detail = candidate.photoPending &&
+          girlsOnlyRejection === "A loaded, non-placeholder profile picture is required."
+          ? "A visible profile picture was still loading after the scan wait; Girls Only requires a loaded, non-placeholder profile picture."
+          : girlsOnlyRejection;
+        return { filter: "girlsOnly", reason: `Rejected by Girls Only: ${detail}` };
       }
     }
     if (shouldExcludeName(candidate.name)) {
@@ -5556,13 +5560,13 @@ export async function runGoogleChromeDm(
       const genericLabels = /^(sign up|log in|login|follow|message|view profile|profile|facebook)$/i;
       const candidates = new Map<string, { url: string; name: string; photoUrl?: string }>();
       const photos = new Map<string, string>();
-      let visibleImageLoading = false;
+      const pendingPhotoKeys = new Set<string>();
       for (const anchor of Array.from(section.querySelectorAll("a[href]")) as any[]) {
         if (!visibleCheck(anchor)) continue;
         const person = identity(anchor.href);
         if (!person) continue;
         for (const image of Array.from(anchor.querySelectorAll("img")) as any[]) {
-          if (visibleCheck(image) && !image.complete) visibleImageLoading = true;
+          if (visibleCheck(image) && !image.complete) pendingPhotoKeys.add(person.key);
         }
         // Facebook often places the avatar and name in separate links. Match
         // pictures by exact profile identity, never from a broad card ancestor.
@@ -5587,14 +5591,96 @@ export async function runGoogleChromeDm(
           candidates.set(person.key, { url: person.url, name });
         }
       }
-      if (visibleImageLoading) return [];
       return [...candidates.entries()].map(([key, candidate]) => ({
-        ...candidate, photoUrl: photos.get(key),
+        ...candidate, photoUrl: photos.get(key), photoPending: pendingPhotoKeys.has(key),
       }));
     });
+    const diagnoseFollowersPage = async () => session.page.evaluate(() => {
+      const doc = (globalThis as any).document;
+      const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
+      if (!doc) return { documentAvailable: false };
+      const visible = (element: any) => {
+        const rect = element.getBoundingClientRect?.();
+        if (!rect || !rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0) return false;
+        const style = getStyle(element);
+        return style.display !== "none" && style.visibility !== "hidden";
+      };
+      const main = doc.querySelector("main,[role='main']") ?? doc.body;
+      const headings = main
+        ? Array.from(main.querySelectorAll("h1,h2,h3,h4,[role='heading'],span")) as any[]
+        : [];
+      const followerHeadingFound = headings.some(element =>
+        visible(element) && /^followers$/i.test((element.innerText || element.textContent || "").trim()),
+      );
+      const facebookLinks = main
+        ? (Array.from(main.querySelectorAll("a[href]")) as any[]).filter(anchor => {
+          if (!visible(anchor)) return false;
+          try { return /(^|\.)facebook\.com$/i.test(new URL(anchor.href, doc.location.href).hostname); }
+          catch { return false; }
+        })
+        : [];
+      const generic = /^(sign up|log in|login|follow|message|view profile|profile|facebook)$/i;
+      const candidates = facebookLinks.map(anchor => {
+        let parsed: URL | null = null;
+        try { parsed = new URL(anchor.href, doc.location.href); } catch {}
+        const path = parsed?.pathname ?? "";
+        const idRoute = !!parsed && (
+          (path.replace(/\/+$/, "").toLowerCase() === "/profile.php" && !!parsed.searchParams.get("id")) ||
+          /^\/people\/[^/]+\/\d+\/?$/i.test(path)
+        );
+        const possibleVanityRoute = !!parsed && /^\/[^/]+\/?$/.test(path) &&
+          !/^(?:\/(?:login|marketplace|groups|watch|reel|stories|help|settings|events|gaming|pages|about|policies|privacy|terms))\/?$/i.test(path);
+        const label = String(anchor.innerText || anchor.textContent || anchor.getAttribute("aria-label") || "")
+          .replace(/\s+/g, " ").trim().slice(0, 100);
+        const usableLabel = !!label && label.length <= 100 && !generic.test(label);
+        const photoCount = Array.from(anchor.querySelectorAll("img") as any[])
+          .filter((image: any) => visible(image) && !image.complete).length;
+        return {
+          path,
+          label,
+          recognizedProfileUrl: idRoute,
+          possibleVanityUrl: possibleVanityRoute,
+          loadingImages: photoCount,
+          reason: !idRoute
+            ? possibleVanityRoute ? "possible vanity profile URL is not supported by the scanner" : "URL is not a recognized profile link"
+            : !usableLabel ? "profile link has no usable visible name" : "readable profile candidate",
+        };
+      });
+      const likelyProfiles = candidates.filter(candidate => candidate.recognizedProfileUrl || candidate.possibleVanityUrl);
+      const samples = (likelyProfiles.length ? likelyProfiles : candidates).slice(0, 12);
+      return {
+        url: String(doc.location?.href ?? ""),
+        title: String(doc.title ?? ""),
+        followerHeadingFound,
+        visibleFacebookLinks: facebookLinks.length,
+        recognizedProfileLinks: candidates.filter(candidate => candidate.recognizedProfileUrl).length,
+        readableRecognizedProfileLinks: candidates.filter(candidate =>
+          candidate.recognizedProfileUrl && candidate.reason === "readable profile candidate",
+        ).length,
+        visibleProfileImagesStillLoading: candidates.reduce((sum, candidate) => sum + candidate.loadingImages, 0),
+        samples,
+      };
+    }).catch((error: any) => ({ diagnosticsError: String(error?.message ?? error).slice(0, 200) }));
+    const waitForFollowerRows = async (stage: string) => {
+      try {
+        return await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+      } catch (error: any) {
+        if (!isStopped()) {
+          const diagnostics = await diagnoseFollowersPage();
+          log(
+            `[googleChromeDm:${profileId}] Followers scan failed at ${stage}: ` +
+            `${String(error?.message ?? error).slice(0, 300)}; page diagnostics=${JSON.stringify(diagnostics)}`,
+            "googleChromeDmStatus:fail",
+          );
+        }
+        throw error;
+      }
+    };
 
     const targetSends = amount;
-    const discovered = new Map<string, { url: string; name: string; photoUrl?: string }>();
+    const discovered = new Map<string, {
+      url: string; name: string; photoUrl?: string; photoPending?: boolean;
+    }>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
     const previouslyProcessed = new Map<string, string>();
     const scanDecisionLogged = new Set<string>();
@@ -5648,7 +5734,7 @@ export async function runGoogleChromeDm(
         }
         scrollPasses++;
         result.scrollPasses = scrollPasses;
-        candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        candidates = await waitForFollowerRows("restoring the saved Followers position");
       }
       log(
         `[googleChromeDm:${profileId}] Restored Followers position after ${scrollPasses} scrolls; ` +
@@ -5667,7 +5753,7 @@ export async function runGoogleChromeDm(
       }
     }
     if (isStopped()) return result;
-    candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+    candidates = await waitForFollowerRows("loading the initial Followers list");
     await captureWorkflowProbe("initial-followers-collected");
     let needsMessageDelay = false;
     const followersUrl = new URL(targetUrl.href);
@@ -5683,7 +5769,7 @@ export async function runGoogleChromeDm(
       } catch { return false; }
     };
     const loadSettledViewport = async () => {
-      const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+      const rows = await waitForFollowerRows("loading a settled Followers viewport");
       return { rows };
     };
     const refreshFollowersPage = async (reason: string): Promise<void> => {
@@ -5709,7 +5795,7 @@ export async function runGoogleChromeDm(
       try {
         session.navProtectedUntil = Date.now() + 35_000;
         await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
-        const initialRows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        const initialRows = await waitForFollowerRows("refreshing the Followers page");
         if (isStopped()) return;
         if (savedPosition) {
           const restoredPosition = await session.page.evaluate(restoreGoogleChromeDmFollowersScroll, savedPosition)
@@ -5722,7 +5808,7 @@ export async function runGoogleChromeDm(
               : "unavailable"),
             "browser",
           );
-          candidates = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+          candidates = await waitForFollowerRows("restoring the Followers list after refresh");
         } else {
           candidates = initialRows;
         }
@@ -5963,7 +6049,9 @@ export async function runGoogleChromeDm(
     // this run (never sent to, never retried in a loop) without ending it.
     const unconfirmedThisRun = new Set<string>();
     while (!isStopped() && result.sent < targetSends) {
-      let candidate: { url: string; name: string; photoUrl?: string } | null = null;
+      let candidate: {
+        url: string; name: string; photoUrl?: string; photoPending?: boolean;
+      } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
         if (!key) {

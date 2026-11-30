@@ -48,3 +48,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Log an individual scan decision for every unique Facebook profile, with the specific filter, saved-progress, existing-conversation, safety-check, send, or failure reason.
 - **Why:** aggregate skipped counts do not tell the user why each follower was not visited or messaged.
 - **How to apply:** include the profile name and stable identity in each decision, keep expected skips neutral, and log a final outcome after profile checks.
+- Do not discard readable follower names because an avatar is still loading; wait a bounded time for the photo, then preserve the names and report the per-user photo-check result.
+- **Why:** one incomplete Facebook avatar could make the entire list appear empty and abort before any users were logged.
+- **How to apply:** keep pending-photo state separate from profile identity, and include visible-link/name diagnostics when the collector still finds no users.

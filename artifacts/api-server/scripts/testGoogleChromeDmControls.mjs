@@ -108,6 +108,18 @@ const {
     () => false, 1000, async () => {});
   assert.equal(reads, 6, "wait for three identical follower snapshots after delayed rows arrive");
   assert.equal(rows.length, 1);
+  let photoReads = 0;
+  const photoSettled = await waitFollowers(async () => [{
+    name: "Loaded user", photoPending: photoReads++ < 3,
+  }], () => false, 1000, async () => {});
+  assert.equal(photoReads, 6, "wait for pending profile photos to settle before returning stable rows");
+  assert.equal(photoSettled[0].photoPending, false);
+  const stillLoading = [{ name: "Readable user", photoPending: true }];
+  assert.deepEqual(
+    await waitFollowers(async () => stillLoading, () => false, 0, async () => {}),
+    stillLoading,
+    "keep readable profile names when a photo never finishes loading so the run can log a per-user filter reason",
+  );
   await assert.rejects(() => waitFollowers(async () => [], () => false, 0), /no readable user rows/);
   assert.deepEqual(await waitFollowers(async () => { throw new Error("must not read after Stop"); }, () => true), []);
   console.log("PASS: actual follower-row readiness retries, bounded empty-page failure and responsive Stop.");
@@ -885,7 +897,13 @@ assert.equal(collected.find(candidate => candidate.name === "Haven rose").photoU
 assert.equal(collected.find(candidate => candidate.name === "Sebastián").photoUrl, "https://images.example.test/sebastian.jpg");
 assert.equal(collected.find(candidate => candidate.name === "Alice Smith").photoUrl, undefined);
 picture.complete = false;
-assert.equal((await collectEligibleProfiles()).length, 0, "do not process or scroll past visible users while their photos are loading");
+const collectingWithLoadingPhoto = await collectEligibleProfiles();
+assert.equal(collectingWithLoadingPhoto.length, 3, "keep readable follower names while an avatar is still loading");
+assert.equal(
+  collectingWithLoadingPhoto.find(candidate => candidate.name === "Haven rose").photoPending,
+  true,
+  "identify which user's photo is still loading so the name filter can report the exact reason",
+);
 picture.complete = true;
 globalThis.document.querySelector = () => ({ querySelectorAll: selector => selector === "span" ? [heading] : [] });
 assert.equal((await collectEligibleProfiles()).length, 3, "a span-based Followers label remains scoped to the same follower list");
