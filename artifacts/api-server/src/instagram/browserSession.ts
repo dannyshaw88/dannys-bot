@@ -2494,6 +2494,7 @@ export async function getOrCreateSession(
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
+    // Prevent Windows' native occlusion tracking from throttling a minimized window.
     "--disable-features=CalculateNativeWinOcclusion",
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ...userDataArg,
@@ -4197,6 +4198,7 @@ async function _doStartScreencast(profileId: number, _retry = 0): Promise<void> 
 
   // Stop any previously running screencast session first
   await stopScreencast(profileId);
+  if (pausedScreencastProfiles.has(profileId)) return;
 
   // Re-check WS after the async stopScreencast — it may have closed during the await.
   if (!session.ws || session.ws.readyState !== WebSocket.OPEN) {
@@ -4419,6 +4421,7 @@ async function _doStartScreencast(profileId: number, _retry = 0): Promise<void> 
   // for subsequent frames. Also push the current URL so the address bar is correct.
   Promise.resolve().then(async () => {
     try {
+      if (pausedScreencastProfiles.has(profileId)) return;
       const sShot = sessions.get(profileId);
       if (!sShot?.ws || sShot.ws.readyState !== WebSocket.OPEN) return;
       const pageUrl = (() => { try { return sShot.page.url(); } catch { return ""; } })();

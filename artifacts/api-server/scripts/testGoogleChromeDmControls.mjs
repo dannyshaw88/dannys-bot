@@ -870,6 +870,10 @@ console.log("PASS: production follower collector pairs HTML/SVG photos by exact 
 const start = browserSource.indexOf("export async function runGoogleChromeDm(");
 const end = browserSource.indexOf("// ── Send a DM through the live browser session", start);
 assert(start >= 0 && end > start);
+assert.match(browserSource, /--disable-backgrounding-occluded-windows/);
+assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion/);
+assert.doesNotMatch(browserSource.slice(start, end), /\.screenshot\s*\(/,
+  "the Send DMs flow must not require a foreground compositor screenshot");
 const events = [];
 const editor = new Node("editor");
 editor.isConnected = true;
@@ -1217,7 +1221,7 @@ globalThis.__chromeDmFixture = {
   diagnoseMessageTarget,
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
-  composerUnavailable: false, browserLogs: [],
+  composerUnavailable: false, browserLogs: [], pausedScreencastProfiles: new Set(),
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
     if (!stopped()) checkpointWaits.push(seconds);
@@ -1256,7 +1260,7 @@ const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
 const GOOGLE_CHROME_BROWSER_PROFILE_ID = 10000000;
 const activeGoogleChromeDmRuns = new Map();
-const pausedScreencastProfiles = new Set();
+const pausedScreencastProfiles = globalThis.__chromeDmFixture.pausedScreencastProfiles;
 const fixtureSession = {
   page: globalThis.__chromeDmFixture.page,
   pages: [globalThis.__chromeDmFixture.page],
@@ -1277,8 +1281,6 @@ const log = message => globalThis.__chromeDmFixture.browserLogs.push(message);
 `;
 const flow = await transform(prelude + browserSource.slice(start, end), { loader: "ts", format: "esm" });
 const { runGoogleChromeDm } = await import(`data:text/javascript;base64,${Buffer.from(flow.code).toString("base64")}`);
-const viewportScreenshotsBefore = viewportScreenshotCount;
-const chatScreenshotsBefore = chatScreenshotCount;
 const followersReturnsBefore = followersReturnCount;
 checkpointWaits.length = 0;
 composerWaitTimeouts.length = 0;
@@ -1302,8 +1304,8 @@ for (const stage of [
   `record renderer workload at ${stage}`);
 }
 assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
-assert(viewportScreenshotCount - viewportScreenshotsBefore >= 2, "capture the list and restored-list screenshots");
-assert.equal(chatScreenshotCount - chatScreenshotsBefore, 0, "DOM-confirmed empty chats and sends do not require screenshot OCR");
+assert.equal(viewportScreenshotCount + chatScreenshotCount, 0, "the background-safe workflow does not request compositor screenshots");
+assert.equal(globalThis.__chromeDmFixture.pausedScreencastProfiles.size, 0, "resume browser streaming after the run exits");
 assert.equal(followersReturnCount - followersReturnsBefore, 0,
   "the Followers tab is never navigated away from, so no browser Back is needed");
 assert(followersTabNavigations.every(url => url.includes("sk=followers")),
@@ -1386,21 +1388,23 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   ];
 }
 {
-  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=914", name: "Screenshot Empty" }];
-  screenshotHistoryOverride = "empty-once";
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=914", name: "Unclassified History" }];
   historyVerdict = false;
   events.length = 0; waits = 0;
-  const screenshotEmpty = await runGoogleChromeDm(10_000_000, {
+  const unclassified = await runGoogleChromeDm(10_000_000, {
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
     message: "Local fixture only", amount: 1,
   });
-  assert.equal(screenshotEmpty.sent, 1,
-    `a clear screenshot of Facebook's new-conversation notice is enough when DOM history is unavailable: ${JSON.stringify({ screenshotEmpty, events, logs: globalThis.__chromeDmFixture.browserLogs.slice(-12) })}`);
-  assert(events.includes("composer") && events.includes("send"),
-    "type only after clicking the selected chat's verified composer");
+  assert.equal(unclassified.sent, 0);
+  assert.equal(unclassified.failed, 0);
+  assert.equal(unclassified.skipped, 1,
+    "skip an unclassifiable chat without relying on a screenshot from minimized Chrome");
+  assert(!events.includes("composer") && !events.includes("send") && !events.includes("chat-ocr"),
+    "do not type, send, or OCR an unclassifiable conversation");
+  assert.equal(viewportScreenshotCount + chatScreenshotCount, 0,
+    "no viewport or chat screenshot is requested when the browser may be minimized");
 
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=915", name: "Existing Thread" }];
-  screenshotHistoryOverride = "empty";
   historyVerdict = "existing";
   events.length = 0; waits = 0;
   const existingThread = await runGoogleChromeDm(10_000_000, {
@@ -1413,7 +1417,6 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "never type into or send from a conversation with existing message rows");
 
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=916", name: "Template Match" }];
-  screenshotHistoryOverride = "configured-message";
   historyVerdict = "existing";
   events.length = 0; waits = 0;
   const configuredMessage = await runGoogleChromeDm(10_000_000, {
@@ -1426,7 +1429,6 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert(!events.includes("composer") && !events.includes("send"),
     "a previous configured message is not sent twice");
 
-  screenshotHistoryOverride = "";
   historyVerdict = "empty";
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
@@ -2094,7 +2096,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const newThread = await runWith(602, "empty");
   assert.equal(newThread.sent, 1);
   const nextRun = await runWith(602, "existing");
-  assert.equal(nextRun.sent, 0, "a later screenshot of the existing message prevents another send");
+  assert.equal(nextRun.sent, 0, "later live chat history prevents another send");
   senderId = "43";
   const otherSender = await runWith(607, "empty");
   assert.equal(otherSender.sent, 1, "different sender is not incorrectly blocked by another account's record");
