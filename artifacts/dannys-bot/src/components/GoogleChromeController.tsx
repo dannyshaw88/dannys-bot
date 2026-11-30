@@ -46,6 +46,8 @@ export function GoogleChromeController() {
 
   const [urlEnabled, setUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.urlEnabled", false);
   const [url, setUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.url", "");
+  const [likesUrlEnabled, setLikesUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.likesUrlEnabled", false);
+  const [likesUrl, setLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [message, setMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -124,12 +126,24 @@ export function GoogleChromeController() {
       });
       return;
     }
-    if (!urlEnabled || !url.trim()) {
-      await writeDebugLog("Run blocked: a page URL is not enabled or is empty.", "fail");
-      toast({ title: "Set the page URL in Settings", variant: "destructive" });
+    const enabledSources = [
+      ...(urlEnabled ? [{ name: "Followers", value: url }] : []),
+      ...(likesUrlEnabled ? [{ name: "Likes", value: likesUrl }] : []),
+    ];
+    if (!enabledSources.length) {
+      await writeDebugLog("Run blocked: no source is enabled.", "fail");
+      toast({ title: "Enable a source in Settings", variant: "destructive" });
       setSettingsOpen(true);
       return;
     }
+    if (enabledSources.some(source => !source.value.trim())) {
+      await writeDebugLog("Run blocked: an enabled source has an empty URL.", "fail");
+      toast({ title: "Enter a URL for each enabled source", variant: "destructive" });
+      setSettingsOpen(true);
+      return;
+    }
+    const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
+    const selectedUrl = selectedSource.value.trim();
     if (!messageEnabled || !message.trim()) {
       await writeDebugLog("Run blocked: Message is disabled or the message field is empty.", "fail");
       toast({ title: "Enable and enter a message in Settings", variant: "destructive" });
@@ -139,7 +153,7 @@ export function GoogleChromeController() {
 
     let target: URL;
     try {
-      target = new URL(/^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`);
+      target = new URL(/^https?:\/\//i.test(selectedUrl) ? selectedUrl : `https://${selectedUrl}`);
       if (!["http:", "https:"].includes(target.protocol)) throw new Error("Unsupported URL");
     } catch {
       await writeDebugLog("Run blocked: the configured page URL is invalid.", "fail");
@@ -215,6 +229,7 @@ export function GoogleChromeController() {
     stopRequested.current = false;
     setRunning(true);
     setNextRunAt("");
+    await writeDebugLog(`Selected ${selectedSource.name} source for this run.`, "step");
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -275,7 +290,7 @@ export function GoogleChromeController() {
       }
     }
   }, [
-    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
+    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     scheduleNextRun, setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
     stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
@@ -430,17 +445,34 @@ export function GoogleChromeController() {
           <div className="min-h-0 overflow-y-auto space-y-5 pr-1">
             <section className="space-y-4">
               <h3 className="text-sm font-semibold">Send DMs</h3>
-              <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
-                Use this page URL
-              </CheckRow>
-              <Input
-                type="url"
-                value={url}
-                onChange={event => setUrl(event.target.value)}
-                placeholder="https://www.facebook.com/…"
-                disabled={!urlEnabled}
-                aria-label="Page URL"
-              />
+              <h4 className="text-sm font-medium">Source</h4>
+              <div className="space-y-2">
+                <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
+                  Followers
+                </CheckRow>
+                <Input
+                  type="url"
+                  value={url}
+                  onChange={event => setUrl(event.target.value)}
+                  placeholder="https://www.facebook.com/…"
+                  disabled={!urlEnabled}
+                  aria-label="Followers URL"
+                />
+              </div>
+              <div className="space-y-2">
+                <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
+                  Likes
+                </CheckRow>
+                <Input
+                  type="url"
+                  value={likesUrl}
+                  onChange={event => setLikesUrl(event.target.value)}
+                  placeholder="https://www.facebook.com/…"
+                  disabled={!likesUrlEnabled}
+                  aria-label="Likes URL"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">If both sources are enabled, one is selected at random for each run.</p>
               <CheckRow id="chrome-dm-message-enabled" checked={messageEnabled} onCheckedChange={setMessageEnabled}>
                 Message to DM
               </CheckRow>

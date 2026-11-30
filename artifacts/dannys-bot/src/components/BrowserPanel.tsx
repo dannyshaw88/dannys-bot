@@ -176,6 +176,8 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [sendDmToolActive, setSendDmToolActive] = useState(false);
   const [sendDmUrlEnabled, setSendDmUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.urlEnabled", false);
   const [sendDmUrl, setSendDmUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.url", "");
+  const [sendDmLikesUrlEnabled, setSendDmLikesUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.likesUrlEnabled", false);
+  const [sendDmLikesUrl, setSendDmLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [sendDmMessageEnabled, setSendDmMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [sendDmMessage, setSendDmMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -881,11 +883,20 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       appendLog("Send DMs: open the browser connection before starting.", "fail");
       return;
     }
-    const configuredUrl = sendDmUrlEnabled ? sendDmUrl.trim() : addressBar.trim();
-    if (!configuredUrl) {
-      appendLog(sendDmUrlEnabled ? "Send DMs: add a page URL in Browser settings." : "Send DMs: enter a page URL first.", "fail");
+    const enabledSources = [
+      ...(sendDmUrlEnabled ? [{ name: "Followers", value: sendDmUrl }] : []),
+      ...(sendDmLikesUrlEnabled ? [{ name: "Likes", value: sendDmLikesUrl }] : []),
+    ];
+    if (!enabledSources.length) {
+      appendLog("Send DMs: enable at least one source in Browser settings.", "fail");
       return;
     }
+    if (enabledSources.some(source => !source.value.trim())) {
+      appendLog("Send DMs: enter a URL for each enabled source in Browser settings.", "fail");
+      return;
+    }
+    const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
+    const configuredUrl = selectedSource.value.trim();
     const url = /^https?:\/\//i.test(configuredUrl) ? configuredUrl : `https://${configuredUrl}`;
     let parsedUrl: URL;
     try {
@@ -971,6 +982,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     setSendDmToolActive(true);
     setAddressBar(parsedUrl.href);
     setIsLoading(true);
+    appendLog(`Send DMs: selected ${selectedSource.name} source for this run.`, "step");
     try {
       const response = await fetch(`/api/browser/${profileId}/send-dms/run`, {
         method: "POST",
@@ -1622,23 +1634,43 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 className="w-20" aria-label="Maximum delay between messages in seconds" />
                               <span className="text-sm text-muted-foreground whitespace-nowrap">max seconds</span>
                             </div>
-                            <div className="flex items-center gap-3">
-                              <Checkbox
-                                id="browser-dm-url-enabled"
-                                checked={sendDmUrlEnabled}
-                                onCheckedChange={(checked) => setSendDmUrlEnabled(checked === true)}
-                              />
-                              <label htmlFor="browser-dm-url-enabled" className="text-sm whitespace-nowrap">
-                                Page to scroll and DM with a URL
-                              </label>
-                              <Input
-                                type="url"
-                                value={sendDmUrl}
-                                onChange={(event) => setSendDmUrl(event.target.value)}
-                                placeholder="https://example.com"
-                                disabled={!sendDmUrlEnabled}
-                                className="min-w-0 flex-1"
-                              />
+                            <div className="space-y-2">
+                              <h4 className="text-sm font-medium">Source</h4>
+                              <div className="flex items-center gap-3">
+                                <Checkbox
+                                  id="browser-dm-url-enabled"
+                                  checked={sendDmUrlEnabled}
+                                  onCheckedChange={(checked) => setSendDmUrlEnabled(checked === true)}
+                                />
+                                <label htmlFor="browser-dm-url-enabled" className="text-sm whitespace-nowrap">Followers</label>
+                                <Input
+                                  type="url"
+                                  value={sendDmUrl}
+                                  onChange={(event) => setSendDmUrl(event.target.value)}
+                                  placeholder="https://www.facebook.com/…"
+                                  disabled={!sendDmUrlEnabled}
+                                  aria-label="Followers URL"
+                                  className="min-w-0 flex-1"
+                                />
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <Checkbox
+                                  id="browser-dm-likes-url-enabled"
+                                  checked={sendDmLikesUrlEnabled}
+                                  onCheckedChange={(checked) => setSendDmLikesUrlEnabled(checked === true)}
+                                />
+                                <label htmlFor="browser-dm-likes-url-enabled" className="text-sm whitespace-nowrap">Likes</label>
+                                <Input
+                                  type="url"
+                                  value={sendDmLikesUrl}
+                                  onChange={(event) => setSendDmLikesUrl(event.target.value)}
+                                  placeholder="https://www.facebook.com/…"
+                                  disabled={!sendDmLikesUrlEnabled}
+                                  aria-label="Likes URL"
+                                  className="min-w-0 flex-1"
+                                />
+                              </div>
+                              <p className="text-xs text-muted-foreground">If both are enabled, one is selected at random for each run.</p>
                             </div>
                             <div className="flex items-center gap-3">
                               <Checkbox
