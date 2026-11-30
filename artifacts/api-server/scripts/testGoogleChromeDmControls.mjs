@@ -1256,6 +1256,7 @@ const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
 const GOOGLE_CHROME_BROWSER_PROFILE_ID = 10000000;
 const activeGoogleChromeDmRuns = new Map();
+const pausedScreencastProfiles = new Set();
 const fixtureSession = {
   page: globalThis.__chromeDmFixture.page,
   pages: [globalThis.__chromeDmFixture.page],

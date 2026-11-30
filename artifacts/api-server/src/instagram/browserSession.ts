@@ -30,11 +30,6 @@ import {
   inspectGoogleChromeDmHistory,
 } from "./googleChromeDmHistory";
 import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
-import {
-  classifyGoogleChromeDmHistoryScreenshot,
-  getGoogleChromeDmChatScreenshotBounds,
-  recognizeGoogleChromeDmScreenshot,
-} from "./googleChromeDmScreenshot";
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
 import {
   appendGoogleChromeDmDebugLog,
@@ -2499,6 +2494,7 @@ export async function getOrCreateSession(
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
+    "--disable-features=CalculateNativeWinOcclusion",
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ...userDataArg,
   ];
@@ -4177,8 +4173,10 @@ async function followChallengeRedirects(
 // between them) prevents this starvation without any user-visible delay
 // (each startScreencast takes ~10–50 ms in practice).
 let _screencastStartQueue: Promise<void> = Promise.resolve();
+const pausedScreencastProfiles = new Set<number>();
 
 function startScreencast(profileId: number, _retry = 0): Promise<void> {
+  if (pausedScreencastProfiles.has(profileId)) return Promise.resolve();
   // Chain onto the global queue so concurrent calls from multiple EBs opening at
   // the same time run ONE AT A TIME.  Without this, simultaneous createCDPSession()
   // calls from N EBs flood the Puppeteer WebSocket protocol queue and Chrome stalls.
@@ -4190,6 +4188,7 @@ function startScreencast(profileId: number, _retry = 0): Promise<void> {
 }
 
 async function _doStartScreencast(profileId: number, _retry = 0): Promise<void> {
+  if (pausedScreencastProfiles.has(profileId)) return;
   const session = sessions.get(profileId);
   if (!session || !session.ws || session.ws.readyState !== WebSocket.OPEN) return;
 
@@ -4229,6 +4228,10 @@ async function _doStartScreencast(profileId: number, _retry = 0): Promise<void> 
         setTimeout(() => startScreencast(profileId, _retry + 1).catch(() => {}), retryDelay);
       }
     }
+    return;
+  }
+  if (pausedScreencastProfiles.has(profileId)) {
+    await cdp.detach().catch(() => {});
     return;
   }
   session.screencastCdp = cdp;
@@ -5474,8 +5477,11 @@ export async function runGoogleChromeDm(
   // Profile tab opened for the user currently being processed. Declared out here so
   // the run's finally block can always close it, even on an unexpected throw.
   let dmWorkTab: Page | null = null;
+  pausedScreencastProfiles.add(profileId);
   try {
+    await stopScreencast(profileId).catch(() => {});
     emit("Run started.");
+    emit("Paused browser screenshots for background-safe automation.");
     startChatNetworkTrace("Full workflow");
     await captureWorkflowProbe("before-configured-url");
     emit(`Opening configured page: ${targetUrl.href}`);
@@ -5637,69 +5643,9 @@ export async function runGoogleChromeDm(
         return true;
       } catch { return false; }
     };
-    // Chrome throttles requestAnimationFrame and the compositor when its window
-    // is minimised or completely covered by other windows. Bound every paint wait
-    // so the cycle can still progress while the browser is not in the foreground.
-    const settlePaint = async () => {
-      await session.page.evaluate(async () => {
-        const doc = (globalThis as any).document;
-        const bounded = (promise: any, ms: number) => Promise.race([
-          promise,
-          new Promise(resolve => setTimeout(resolve, ms)),
-        ]);
-        await bounded(doc?.fonts?.ready ?? Promise.resolve(), 1_500);
-        await bounded(
-          new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-          2_000,
-        );
-      });
-    };
-    const captureRenderedViewport = async () => {
-      await settlePaint();
-      const image = await session.page.screenshot({ type: "png" });
-      if (!image?.byteLength) throw new Error("A rendered-page screenshot could not be captured.");
-      return image;
-    };
-    const captureChatScreenshot = async (composer: any) => {
-      const captureStartedAt = Date.now();
-      let stageStartedAt = captureStartedAt;
-      await settlePaint();
-      const settleMs = Date.now() - stageStartedAt;
-      stageStartedAt = Date.now();
-      const bounds = await session.page.evaluate(getGoogleChromeDmChatScreenshotBounds, composer);
-      if (!bounds || !bounds.width || !bounds.height) {
-        throw new Error("The full conversation panel was not visible for screenshot confirmation.");
-      }
-      const boundsMs = Date.now() - stageStartedAt;
-      stageStartedAt = Date.now();
-      const image = await session.page.screenshot({ type: "png", clip: bounds, captureBeyondViewport: false });
-      if (!image?.byteLength) throw new Error("The conversation screenshot could not be captured.");
-      const screenshotMs = Date.now() - stageStartedAt;
-      stageStartedAt = Date.now();
-      let text = "";
-      let ocrError: string | undefined;
-      stageStartedAt = Date.now();
-      try {
-        text = await recognizeGoogleChromeDmScreenshot(image, 8_000, 2);
-      } catch (error: any) {
-        ocrError = String(error?.message ?? error).slice(0, 240);
-        log(
-          `[googleChromeDm:${profileId}] Chat screenshot OCR unavailable; using Facebook's chat-panel state: ${ocrError}`,
-          "browser",
-        );
-      }
-      log(
-        `[googleChromeDm:${profileId}] Chat screenshot timing: settle=${settleMs}ms, bounds=${boundsMs}ms, ` +
-        `panel=${bounds.width}x${bounds.height}, capture=${screenshotMs}ms, ` +
-        `OCR=${Date.now() - stageStartedAt}ms, total=${Date.now() - captureStartedAt}ms.`,
-        "browser",
-      );
-      return { image, text, ocrError };
-    };
     const loadSettledViewport = async () => {
       const rows = await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
-      const image = await captureRenderedViewport();
-      return { rows, screenshotBytes: image.byteLength };
+      return { rows };
     };
     // Where the Followers list stood when the run left for a profile, so the list
     // can be put back there on the way home. Without it, closing the chat panel or
@@ -5783,7 +5729,7 @@ export async function runGoogleChromeDm(
       const restored = await loadSettledViewport();
       candidates = restored.rows;
       await captureWorkflowProbe("followers-return-settled");
-      emit("Followers viewport restored, settled, and screenshot-captured before continuing.");
+      emit("Followers viewport restored and ready before continuing.");
     };
     // Closing must never depend on an element handle: Facebook's renderer can time
     // out a handle-based close lookup, which previously left the first chat open
@@ -5834,10 +5780,12 @@ export async function runGoogleChromeDm(
       session.page = page;
       session.lastUrl = "";
       sendTabsUpdate(profileId);
-      // The screencast is tied to one page target, so it is restarted on the tab
-      // that is now being worked, exactly as a user-requested tab switch does.
-      await stopScreencast(profileId).catch(() => {});
-      startScreencast(profileId).catch(() => {});
+      // The run pauses screenshots/screencast so minimized Chrome never blocks
+      // its own automation on a compositor capture.
+      if (!pausedScreencastProfiles.has(profileId)) {
+        await stopScreencast(profileId).catch(() => {});
+        startScreencast(profileId).catch(() => {});
+      }
     };
     const openDmWorkTab = async (): Promise<Page | null> => {
       if (dmWorkTab && !dmWorkTab.isClosed()) return dmWorkTab;
@@ -5910,8 +5858,7 @@ export async function runGoogleChromeDm(
       await switchActiveTab(followersTab);
       return true;
     };
-    const initialImage = await captureRenderedViewport();
-    emit(`Followers viewport rendered and captured (${candidates.length} visible profiles, ${initialImage.byteLength} screenshot bytes).`);
+    emit(`Followers viewport ready (${candidates.length} visible profiles).`);
 
     // Work one unprocessed visible profile at a time. Return to the same settled
     // follower viewport after each chat; scroll only when every visible row was handled.
@@ -5966,7 +5913,7 @@ export async function runGoogleChromeDm(
         candidates = settled.rows;
         await captureWorkflowProbe("followers-scroll-settled");
         log(
-          `[googleChromeDm:${profileId}] Scroll ${scrollPasses} settled and screenshot-confirmed; ` +
+          `[googleChromeDm:${profileId}] Scroll ${scrollPasses} settled and refreshed; ` +
           `${candidates.length} profiles visible, ${result.totalEligible} eligible so far`,
           "browser",
         );
@@ -6337,24 +6284,16 @@ export async function runGoogleChromeDm(
         history = await historyHandle?.jsonValue().catch(() => false) ?? false;
         await historyHandle?.dispose();
         await captureWorkflowProbe("chat-history-checked", candidate.name);
-        let screenshotHistory: "existing" | "empty" | "unknown" = "unknown";
-        let screenshotOcrError: string | undefined;
         if (history === false) {
-          const screenshotStartedAt = Date.now();
-          const screenshot = await captureChatScreenshot(composer);
-          screenshotHistory = classifyGoogleChromeDmHistoryScreenshot(screenshot.text, candidate.name);
-          screenshotOcrError = screenshot.ocrError;
-          await captureWorkflowProbe("chat-screenshot-fallback-completed", candidate.name);
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: DOM chat history unavailable; ` +
-            `screenshot fallback=${screenshotHistory}, OCR error=${screenshotOcrError ?? "none"}, ` +
-            `elapsed=${Date.now() - screenshotStartedAt}ms.`,
+            "skipping the optional screenshot fallback so minimized Chrome cannot block the run",
             "browser",
           );
         }
         log(
           `[googleChromeDm:${profileId}] ${expectedProfileKey}: conversation state ` +
-          `DOM history=${history || "unknown"}, screenshot fallback=${screenshotHistory}; ` +
+          `DOM history=${history || "unknown"}, screenshot fallback=disabled for background-safe operation; ` +
           `history wait=${historyWaitMs}ms, pending=${pendingAttempt}, saved=${alreadyMessaged.has(recipientKey ?? "")}`,
           "browser",
         );
@@ -6375,36 +6314,15 @@ export async function runGoogleChromeDm(
           await returnToFollowersViewport(candidate.name);
           break;
         }
-        if (screenshotHistory === "existing") {
-          // The panel holds conversation text, so nothing is typed here. Skip this
-          // user and keep working the list: one unreadable chat must never end the
-          // run, and nothing was sent so continuing is safe.
+        if (history !== "empty") {
+          // Nothing was typed, so an unclassified chat is skipped and the run
+          // continues. Screenshot/OCR is intentionally not required because
+          // Page.captureScreenshot can block Chrome while its window is minimized.
           result.skipped++;
           unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: screenshot fallback showed conversation text ` +
-            `while DOM history was ${history || "unknown"}; refusing to type and skipping this user`,
-            "browser",
-          );
-          emit(
-            `${candidate.name} was skipped: the chat screenshot showed conversation text but Facebook's ` +
-            `chat panel could not confirm its history. No message was sent.`,
-            "step",
-          );
-          await closeOpenChats(`${expectedProfileKey}: unconfirmed conversation, before returning to the Followers list`);
-          await returnToFollowersViewport(candidate.name);
-          break;
-        }
-        if (history !== "empty" && screenshotHistory !== "empty") {
-          // Nothing was typed, so this user is skipped and the run continues. A chat
-          // that cannot be classified must never abort the whole run: the recipient
-          // is simply left for a later run instead of being sent to unverified.
-          result.skipped++;
-          unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: neither Facebook's chat panel nor screenshot fallback ` +
-            `confirmed an empty conversation (DOM=${history || "unknown"}, OCR=${screenshotHistory}, ` +
-            `OCR error=${screenshotOcrError ?? "none"}); skipping this user`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's chat panel did not confirm an empty conversation ` +
+            `(DOM=${history || "unknown"}); skipping this user`,
             "browser",
           );
           emit(
@@ -6422,12 +6340,6 @@ export async function runGoogleChromeDm(
         if (history === "empty") {
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's chat panel confirms a new empty conversation; no screenshot OCR needed`,
-            "browser",
-          );
-        } else if (screenshotHistory === "empty") {
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: the screenshot clearly shows Facebook's ` +
-            `new-conversation notice; continuing despite the chat-panel DOM history being unavailable`,
             "browser",
           );
         }
@@ -6649,7 +6561,7 @@ export async function runGoogleChromeDm(
     log(
       `[googleChromeDm:${profileId}] Run scan summary: ${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
       `${filterCounts.girlsOnly} rejected by Girls Only, ${filterCounts.excludedName} excluded by name, ` +
-      `${filterCounts.alreadyMessaged} skipped from screenshot-confirmed conversation text`,
+      `${filterCounts.alreadyMessaged} skipped from confirmed conversation text`,
       "browser",
     );
     if (!discovered.size && !isStopped()) {
@@ -6683,12 +6595,12 @@ export async function runGoogleChromeDm(
         if (session.activePage >= survivors.length) session.activePage = survivors.length - 1;
         if (session.page === workTab) session.page = survivors[session.activePage] ?? survivors[0];
         sendTabsUpdate(profileId);
-        await stopScreencast(profileId).catch(() => {});
-        startScreencast(profileId).catch(() => {});
       }
     }
     for (const cleanup of [...activeChatTraceCleanups]) cleanup();
     activeGoogleChromeDmRuns.delete(profileId);
+    pausedScreencastProfiles.delete(profileId);
+    startScreencast(profileId).catch(() => {});
   }
 }
 
