@@ -10,9 +10,33 @@ const { code } = await transform(source, { loader: "ts", format: "esm" });
 const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, isGoogleChromeDmWhatsappControl: isWhatsappControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
-const { appendGoogleChromeDmDebugLog, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
+const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
   await import(`data:text/javascript;base64,${Buffer.from(debugLogCode.code).toString("base64")}`);
 {
+  assert.equal(
+    inferGoogleChromeDmDebugKind("Message chat network trace: 55 responses received, 55 bodies fully downloaded, 0 failed, 0 still downloading; pending=[]; slow/errors=[]"),
+    "step",
+    "clean network traces are not classified as failures just because they contain the words 'failed' or 'errors'",
+  );
+  assert.equal(
+    inferGoogleChromeDmDebugKind("Full workflow network trace: 609 responses received, 0 failed, 1 still downloading; pending=[]; slow/errors=[]"),
+    "step",
+    "a pending response alone is not reported as a failure",
+  );
+  assert.equal(
+    inferGoogleChromeDmDebugKind("Message chat network trace: 55 responses received, 2 failed, 0 still downloading"),
+    "fail",
+    "network traces with failed requests are classified as failures",
+  );
+  assert.equal(
+    inferGoogleChromeDmDebugKind('Message chat network trace: 1 responses received, 0 failed; slow/errors=[{"status":403}]'),
+    "fail",
+    "network traces with HTTP errors are classified as failures",
+  );
+  assert.equal(inferGoogleChromeDmDebugKind("Run request failed: connection closed"), "fail");
+  assert.equal(inferGoogleChromeDmDebugKind("Stop requested by user"), "stop");
+  console.log("PASS: Google Chrome log colors only mark actual failures in network traces.");
+
   const profileId = 10_000_000;
   resetGoogleChromeDmDebugLog(profileId);
   appendGoogleChromeDmDebugLog(profileId, "Run started.", "step");

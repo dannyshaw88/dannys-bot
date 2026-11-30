@@ -33,6 +33,7 @@ import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogle
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
 import {
   appendGoogleChromeDmDebugLog,
+  inferGoogleChromeDmDebugKind,
   resetGoogleChromeDmDebugLog,
   type GoogleChromeDmDebugKind,
 } from "./googleChromeDmDebugLog";
@@ -84,9 +85,7 @@ function log(msg: string, category?: string) {
     const explicitKind = category?.startsWith("googleChromeDmStatus:")
       ? category.slice("googleChromeDmStatus:".length) as GoogleChromeDmDebugKind
       : null;
-    const inferredKind: GoogleChromeDmDebugKind = /\b(error|failed|failure|aborted|unavailable|stopping|stop requested)\b/i.test(match[2])
-      ? "fail"
-      : "step";
+    const inferredKind: GoogleChromeDmDebugKind = inferGoogleChromeDmDebugKind(match[2]);
     appendGoogleChromeDmDebugLog(Number(match[1]), match[2], explicitKind ?? inferredKind);
   }
 }

@@ -6,6 +6,18 @@ export type GoogleChromeDmDebugEntry = {
   message: string;
 };
 
+export function inferGoogleChromeDmDebugKind(message: string): GoogleChromeDmDebugKind {
+  if (/\bnetwork trace:/i.test(message)) {
+    const failedCount = message.match(/\b(\d+)\s+failed\b/i);
+    const hasFailedRequests = Number(failedCount?.[1] ?? 0) > 0;
+    const hasHttpErrors = /"status"\s*:\s*(?:4\d{2}|5\d{2})\b/.test(message);
+    return hasFailedRequests || hasHttpErrors ? "fail" : "step";
+  }
+
+  if (/\b(stop requested|stopping)\b/i.test(message)) return "stop";
+  return /\b(error|failed|failure|aborted|unavailable)\b/i.test(message) ? "fail" : "step";
+}
+
 const MAX_ENTRIES = 1000;
 const entriesByProfile = new Map<number, GoogleChromeDmDebugEntry[]>();
 

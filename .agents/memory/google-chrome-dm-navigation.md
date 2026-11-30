@@ -42,3 +42,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - A Send-DMs run is complete only after its configured number of outgoing messages is visibly confirmed in the matching chats. Exhausted lists must be refreshed and searched again; a failed recipient is marked handled for this run and skipped, not retried in a loop. Only the user's Stop or a safety-critical session failure may end the run below target.
 - **Why:** the user found a run finish after zero sends despite a three-user minimum target; the 45–70% chance is per cycle, not a substitute for a confirmed-send count.
 - **How to apply:** validate and require a positive target, count only exact outgoing-message confirmations, ignore time/user caps as early exits, and test refresh plus failures at every point before sending.
+- Red in the Google Chrome log means a real failure: a network trace with zero failed requests is neutral, even if its text says “0 failed” or includes an empty “errors” field.
+- **Why:** the user reads red as a failure and was misled by clean network traces colored red.
+- **How to apply:** infer network-trace severity from nonzero failed-request counts or actual HTTP error statuses, not from words appearing in the diagnostic summary.
