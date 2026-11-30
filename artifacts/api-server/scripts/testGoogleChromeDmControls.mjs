@@ -2027,6 +2027,7 @@ fixtureCandidates = [
 ];
 for (const mode of [{ girlsOnly: true }, { excludedNameTokens: ["sebastian"] }]) {
   events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
   const strict = await runGoogleChromeDm(10_000_000, {
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
     message: "Local fixture only", amount: 10, ...mode,
@@ -2036,8 +2037,38 @@ for (const mode of [{ girlsOnly: true }, { excludedNameTokens: ["sebastian"] }])
   assert.equal(strict.skipped, 6);
   assert.deepEqual(strict.sentUrls, ["https://www.facebook.com/profile.php?id=123"]);
   assert.equal(events.filter(event => event === "send").length, 1);
+  const scanLines = globalThis.__chromeDmFixture.browserLogs.filter(line => line.includes("Scanned user "));
+  assert.equal(scanLines.length, 7, "log one screening decision for each unique profile in the visible list");
+  assert(scanLines.some(line =>
+    line.includes('Scanned user "Sebastián"') && line.includes("Rejected by Girls Only: Known male or ambiguous name")),
+  "include the exact Girls Only rejection reason beside the user's name");
+  assert(scanLines.some(line =>
+    line.includes('"Alice Smith"') && line.includes("A loaded, non-placeholder profile picture is required")),
+  "include the failed photo requirement beside the user's name");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the exact outgoing message")),
+  "record the final confirmed-send outcome for the eligible user");
 }
 console.log("PASS: real dispatcher with Girls Only (new and legacy clients) sends solely to Haven rose; excludes all other screenshot examples and a female-name profile without a photo.");
+{
+  const filteredCandidates = fixtureCandidates;
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=124", name: "Bambi", photoUrl },
+    { url: "https://www.facebook.com/profile.php?id=125", name: "Alice", photoUrl },
+  ];
+  events.length = 0; waits = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const excludedName = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, girlsOnly: false, excludedNameTokens: ["bambi"],
+    delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(excludedName.sent, 1);
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes('Scanned user "Bambi"') && line.includes("Matches a configured excluded-name filter")),
+  "explain when a user is skipped by the configured excluded-name filter");
+  fixtureCandidates = filteredCandidates;
+}
 fixtureCandidates = fixtureCandidates.slice(1);
 events.length = 0; waits = 0;
 const none = await runGoogleChromeDm(10_000_000, {
@@ -2133,11 +2164,15 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
     events.length = 0; waits = 0;
     return runGoogleChromeDm(10_000_000, options);
   };
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
   assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"],
     "close the chat window opened for the skipped existing conversation");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes('User outcome "Haven rose"') && line.includes("SKIPPED — Facebook showed existing conversation messages")),
+  "explain that a prior conversation prevented a new message");
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
@@ -2250,6 +2285,18 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.equal(alreadyHandled.attempted, 0);
   assert.match(alreadyHandled.notice, /already handled in saved “Continue where left off” progress/);
   assert(!events.includes("message"), "saved processed recipients are not opened or messaged");
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const loggedAlreadyHandled = await runGoogleChromeDm(10_000_000, {
+    ...options,
+    processedUrls: fixtureCandidates.map(candidate => candidate.url),
+  });
+  assert.equal(loggedAlreadyHandled.sent, 0);
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes('Scanned user "Luna"') && line.includes("Already handled in saved “Continue where left off” progress")),
+  "explain why saved continuation progress kept each user from being reopened");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes('Scanned user "Anya"') && line.includes("Already handled in saved “Continue where left off” progress")),
+  "include an individual reason for every saved-progress user");
 
   globalThis.__chromeDmFixture.autoStopAtEnd = false;
   consecutiveEmptyScrolls = 0;

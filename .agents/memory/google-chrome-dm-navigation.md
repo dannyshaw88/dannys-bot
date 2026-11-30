@@ -45,3 +45,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Red in the Google Chrome log means a real failure: a network trace with zero failed requests is neutral, even if its text says “0 failed” or includes an empty “errors” field.
 - **Why:** the user reads red as a failure and was misled by clean network traces colored red.
 - **How to apply:** infer network-trace severity from nonzero failed-request counts or actual HTTP error statuses, not from words appearing in the diagnostic summary.
+- Log an individual scan decision for every unique Facebook profile, with the specific filter, saved-progress, existing-conversation, safety-check, send, or failure reason.
+- **Why:** aggregate skipped counts do not tell the user why each follower was not visited or messaged.
+- **How to apply:** include the profile name and stable identity in each decision, keep expected skips neutral, and log a final outcome after profile checks.

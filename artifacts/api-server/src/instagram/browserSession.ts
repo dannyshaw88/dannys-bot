@@ -5263,9 +5263,16 @@ export async function runGoogleChromeDm(
   const strictGirlsOnly = options.girlsOnly === true ||
     (options.girlsOnly === undefined && excludedNameTokens.size > 0);
   const candidateFilterReason = (candidate: { url: string; name: string }):
-    "girlsOnly" | "excludedName" | null => {
-    if (strictGirlsOnly && googleChromeGirlsOnlyRejection(candidate) !== null) return "girlsOnly";
-    if (shouldExcludeName(candidate.name)) return "excludedName";
+    { filter: "girlsOnly" | "excludedName"; reason: string } | null => {
+    if (strictGirlsOnly) {
+      const girlsOnlyRejection = googleChromeGirlsOnlyRejection(candidate);
+      if (girlsOnlyRejection) {
+        return { filter: "girlsOnly", reason: `Rejected by Girls Only: ${girlsOnlyRejection}` };
+      }
+    }
+    if (shouldExcludeName(candidate.name)) {
+      return { filter: "excludedName", reason: "Matches a configured excluded-name filter." };
+    }
     return null;
   };
   let stopReasonLogged = false;
@@ -5590,6 +5597,40 @@ export async function runGoogleChromeDm(
     const discovered = new Map<string, { url: string; name: string; photoUrl?: string }>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
     const previouslyProcessed = new Map<string, string>();
+    const scanDecisionLogged = new Set<string>();
+    const finalOutcomeLogged = new Set<string>();
+    const userIdentity = (candidate: { url: string; name: string }) =>
+      profileKey(candidate.url) ?? cleanUrl(candidate.url) ?? candidate.name;
+    const safeLogName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 100);
+    const logUserScan = (
+      candidate: { url: string; name: string },
+      status: string,
+      reason: string,
+    ) => {
+      const key = userIdentity(candidate);
+      if (scanDecisionLogged.has(key)) return;
+      scanDecisionLogged.add(key);
+      log(
+        `[googleChromeDm:${profileId}] Scanned user "${safeLogName(candidate.name)}" (${key}): ` +
+        `${status} — ${reason}`,
+        "googleChromeDmStatus:step",
+      );
+    };
+    const logUserOutcome = (
+      candidate: { url: string; name: string },
+      status: string,
+      reason: string,
+      kind: "step" | "ok" | "fail" | "stop" = "step",
+    ) => {
+      const key = userIdentity(candidate);
+      if (finalOutcomeLogged.has(key)) return;
+      finalOutcomeLogged.add(key);
+      log(
+        `[googleChromeDm:${profileId}] User outcome "${safeLogName(candidate.name)}" (${key}): ` +
+        `${status} — ${reason}`,
+        `googleChromeDmStatus:${kind}`,
+      );
+    };
     let scrollPasses = 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
     let candidates = await collectEligibleProfiles();
@@ -5925,8 +5966,18 @@ export async function runGoogleChromeDm(
       let candidate: { url: string; name: string; photoUrl?: string } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
-        if (!key) continue;
-        if (unconfirmedThisRun.has(key)) continue;
+        if (!key) {
+          logUserScan(visibleCandidate, "SKIPPED", "The link could not be verified as a Facebook profile.");
+          continue;
+        }
+        if (unconfirmedThisRun.has(key)) {
+          logUserScan(
+            visibleCandidate,
+            "SKIPPED",
+            "The conversation could not be classified earlier in this run; no message was sent.",
+          );
+          continue;
+        }
         const previous = discovered.get(key);
         discovered.set(key, {
           ...visibleCandidate,
@@ -5934,17 +5985,28 @@ export async function runGoogleChromeDm(
         });
         if (processedUrlByKey.has(key)) {
           previouslyProcessed.set(key, visibleCandidate.name);
+          logUserScan(
+            visibleCandidate,
+            "SKIPPED",
+            "Already handled in saved “Continue where left off” progress; not reopened.",
+          );
           continue;
         }
         const reason = candidateFilterReason(visibleCandidate);
         if (reason) {
           markProcessed(visibleCandidate.url);
           result.skipped++;
-          filterCounts[reason]++;
+          filterCounts[reason.filter]++;
+          logUserScan(visibleCandidate, "SKIPPED", reason.reason);
           continue;
         }
         candidate = visibleCandidate;
         result.totalEligible++;
+        logUserScan(
+          visibleCandidate,
+          "ELIGIBLE",
+          "Passed the configured name filters; opening the profile to check Message and conversation history.",
+        );
         break;
       }
 
@@ -5991,6 +6053,7 @@ export async function runGoogleChromeDm(
       }
       if (isStopped()) {
         result.stopped = true;
+        logUserOutcome(candidate, "STOPPED", "Stop was pressed before this profile was opened; no message was attempted.", "stop");
         break;
       }
       result.attempted++;
@@ -6000,6 +6063,7 @@ export async function runGoogleChromeDm(
       const expectedProfileKey = profileKey(candidate.url);
       if (!expectedProfileKey) {
         result.failed++;
+        logUserOutcome(candidate, "FAILED", "The selected link could not be verified as a Facebook user profile.", "fail");
         emit("Skipped a candidate without a verified Facebook user profile.");
         continue;
       }
@@ -6041,6 +6105,12 @@ export async function runGoogleChromeDm(
         navigationFailure = String(error?.message ?? error ?? "navigation failed").slice(0, 160);
         if (profileKey(session.page.url()) !== expectedProfileKey) {
           result.failed++;
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            `Profile navigation failed before the selected profile opened: ${navigationFailure}`,
+            "fail",
+          );
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: profile navigation failed after ${Date.now() - navigationStartedAt}ms: ${navigationFailure}`, "browser");
           emit("Could not open the selected profile; no message was entered.");
           await closeDmWorkTab("after a failed profile navigation");
@@ -6050,10 +6120,12 @@ export async function runGoogleChromeDm(
       }
       if (isStopped()) {
         result.stopped = true;
+        logUserOutcome(candidate, "STOPPED", "Stop was pressed while the profile was loading; no message was attempted.", "stop");
         break;
       }
       if (profileKey(session.page.url()) !== expectedProfileKey) {
         result.failed++;
+        logUserOutcome(candidate, "FAILED", "The browser opened a different profile URL; no message was entered.", "fail");
         emit("The opened profile did not match the selected user; no message was entered.");
         await closeDmWorkTab("after an unexpected profile");
         continue;
@@ -6072,7 +6144,10 @@ export async function runGoogleChromeDm(
       log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: profile navigation returned after ${navigationElapsed}ms; timing=${JSON.stringify(navigationTiming)}${navigationFailure ? "; navigation timed out but URL matched" : ""}`, "browser");
       await captureWorkflowProbe("profile-domcontentloaded");
       await waitAtRandomCheckpoint(3, 5, "after the selected profile loads");
-      if (isStopped()) break;
+      if (isStopped()) {
+        logUserOutcome(candidate, "STOPPED", "Stop was pressed while waiting for the profile to load; no message was attempted.", "stop");
+        break;
+      }
 
       let messageButtonClicked = false;
       let messageButtonFailure = "";
@@ -6159,6 +6234,7 @@ export async function runGoogleChromeDm(
       }
       if (result.stopped) {
         stopChatNetworkTrace?.();
+        logUserOutcome(candidate, "STOPPED", "Stop was pressed while checking for the Message control.", "stop");
         break;
       }
       if (!messageButtonClicked) {
@@ -6184,6 +6260,11 @@ export async function runGoogleChromeDm(
           markProcessed(candidate.url);
           result.skipped++;
           const controlName = blueControlWasWhatsapp ? "WhatsApp" : "Sign up / Log in";
+          logUserOutcome(
+            candidate,
+            "SKIPPED",
+            `Facebook offered ${controlName} instead of Message; this account cannot open a Messenger conversation from that control.`,
+          );
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: the blue primary control is a ${controlName} control, not Message; skipping only this user` +
             (targetDiagnostics ? `; primaryControl=${JSON.stringify(targetDiagnostics)}` : ""),
@@ -6228,6 +6309,12 @@ export async function runGoogleChromeDm(
         const lookupElapsed = Date.now() - messageButtonWaitStartedAt;
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control unavailable after ${lookupElapsed}ms and ${messageButtonAttempts} lookups; diagnostics=${JSON.stringify(buttonDiagnostics)}; primaryControl=${JSON.stringify(targetDiagnostics)}`, "browser");
         result.failed++;
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          `No safely clickable Message control appeared after ${lookupElapsed}ms; ${messageButtonFailure || "live diagnostics did not identify an allowed Message control."} Diagnostics: ${JSON.stringify(buttonDiagnostics)}`,
+          "fail",
+        );
         emit(`The selected profile's Message button did not become safely clickable within 30 seconds; no message was entered. ${messageButtonFailure}`, "fail");
         break;
       }
@@ -6265,6 +6352,12 @@ export async function runGoogleChromeDm(
         const detail = diagnostics
           ? ` [composer diagnostics: path=${diagnostics.path || "unknown"}, visibleEditors=${diagnostics.visibleEditors}, supportedEditors=${diagnostics.supportedEditors}, recipientLabelEditors=${diagnostics.recipientLabelEditors}, visibleCloseControls=${diagnostics.visibleCloseControls}, recipientHeaderMatched=${diagnostics.recipientHeaderMatched}]`
           : " [composer diagnostics unavailable]";
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          `Facebook did not render a recipient-matched message field within the readiness window; no text was entered.${detail}`,
+          "fail",
+        );
         emit(
           `The selected user's message field did not finish rendering; no text was entered. ` +
           `Skipping this profile and continuing toward the ${targetSends}-message target.${detail}`,
@@ -6274,6 +6367,7 @@ export async function runGoogleChromeDm(
       }
       if (isStopped()) {
         result.stopped = true;
+        logUserOutcome(candidate, "STOPPED", "Stop was pressed after the chat opened; no message was entered.", "stop");
         await composerHandle.dispose();
         break;
       }
@@ -6301,6 +6395,12 @@ export async function runGoogleChromeDm(
           `(${Date.now() - messageClickedAt}ms after Message click; readiness deadline reached).`,
           "browser",
         );
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          "The recipient-matched message field disappeared or could not be confirmed on recheck; no text was entered.",
+          "fail",
+        );
         emit("The selected user's message field could not be confirmed; no text was entered.");
         await closeDmWorkTab("after an unusable chat panel");
         continue;
@@ -6310,6 +6410,12 @@ export async function runGoogleChromeDm(
         stopChatNetworkTrace?.();
         await composerHandle.dispose();
         result.failed++;
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          "The message field handle was not usable after it was found; no text was entered.",
+          "fail",
+        );
         emit("The selected user's message field could not be confirmed; no text was entered.");
         await closeDmWorkTab("after an unusable chat panel");
         continue;
@@ -6363,6 +6469,11 @@ export async function runGoogleChromeDm(
           }
           result.skipped++;
           filterCounts.alreadyMessaged++;
+          logUserOutcome(
+            candidate,
+            "SKIPPED",
+            "Facebook showed existing conversation messages; this recipient was already messaged, so no new message was entered.",
+          );
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; no message entered`, "browser");
           // Close the panel this Message click opened: a Messenger panel survives
           // browser Back, so it would otherwise stay docked over the next profile.
@@ -6377,6 +6488,13 @@ export async function runGoogleChromeDm(
           // Page.captureScreenshot can block Chrome while its window is minimized.
           result.skipped++;
           unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
+          logUserOutcome(
+            candidate,
+            "SKIPPED",
+            pendingAttempt
+              ? "A previous send is still unconfirmed and Facebook did not prove the conversation empty; no duplicate message was sent."
+              : `Facebook could not confirm that the conversation was empty (history=${history || "unknown"}); safety check skipped the send.`,
+          );
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's chat panel did not confirm an empty conversation ` +
             `(DOM=${history || "unknown"}); skipping this user`,
@@ -6435,6 +6553,12 @@ export async function runGoogleChromeDm(
         await focusedHandle?.dispose().catch(() => {});
         if (!composerFocused) {
           result.failed++;
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            "The message field did not accept focus, so no text was sent.",
+            "fail",
+          );
           emit(
             `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
             `toward the ${targetSends}-message target.`,
@@ -6455,6 +6579,12 @@ export async function runGoogleChromeDm(
         await typedTextHandle?.dispose().catch(() => {});
         if (!typedTextMatches) {
           result.failed++;
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            "The message text could not be verified in the selected user's composer; nothing was sent.",
+            "fail",
+          );
           emit(
             `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
             `toward the ${targetSends}-message target.`,
@@ -6470,11 +6600,18 @@ export async function runGoogleChromeDm(
         if (!sendElement) {
           await sendButtonHandle?.dispose();
           result.failed++;
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            "No unambiguous Send button was found in the selected user's conversation.",
+            "fail",
+          );
           emit("No unambiguous Send button was found in the selected user's conversation.");
           break;
         }
         if (isStopped()) {
           result.stopped = true;
+          logUserOutcome(candidate, "STOPPED", "Stop was pressed before the Send button was clicked; no message was sent.", "stop");
           await sendButtonHandle!.dispose();
           break;
         }
@@ -6523,6 +6660,12 @@ export async function runGoogleChromeDm(
         }
         if (isStopped()) {
           result.stopped = true;
+          logUserOutcome(
+            candidate,
+            "STOPPED",
+            "Stop was pressed while waiting for Facebook to confirm the outgoing message; delivery is not confirmed.",
+            "stop",
+          );
           emit("Stopped while waiting for the outgoing message to render. The chat remains open and the recipient will be rechecked before any retry.");
           break;
         }
@@ -6541,6 +6684,12 @@ export async function runGoogleChromeDm(
           result.sent++;
           needsMessageDelay = true;
           result.sentUrls.push(cleanUrl(candidate.url));
+          logUserOutcome(
+            candidate,
+            "SENT",
+            "Facebook displayed the exact outgoing message in this conversation.",
+            "ok",
+          );
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: exact outgoing message is visible in the matching conversation`, "browser");
           emit(`Message sent to ${candidate.name}.`, "ok");
           // Close every chat window that is open, not just this one. A close
@@ -6557,6 +6706,12 @@ export async function runGoogleChromeDm(
           result.failed++;
           const sendDiagnostics = await session.page.evaluate(diagnoseGoogleChromeDmSendState, message)
             .catch(() => null);
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            `Send was clicked, but Facebook did not display the exact outgoing message within 20 seconds. Diagnostics: ${JSON.stringify(sendDiagnostics)}`,
+            "fail",
+          );
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: send outcome diagnostics ` +
             `${JSON.stringify(sendDiagnostics)}`,
@@ -6572,6 +6727,12 @@ export async function runGoogleChromeDm(
       } catch (error: any) {
         result.failed++;
         if (sendMayHaveBeenTriggered) {
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            `Send may have been triggered but delivery could not be verified: ${String(error?.message ?? "browser interaction failed").slice(0, 240)}.`,
+            "fail",
+          );
           emit(
             `Send may have been attempted but was not verified (${error?.message ?? "browser interaction failed"}). ` +
             `Skipping this recipient without retry and continuing toward the ${targetSends}-message target.`,
@@ -6579,6 +6740,12 @@ export async function runGoogleChromeDm(
           );
           break;
         }
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          `The profile's message attempt failed before delivery could be confirmed: ${String(error?.message ?? "browser interaction failed").slice(0, 240)}.`,
+          "fail",
+        );
         emit(`Message attempt failed: ${error?.message ?? "browser interaction failed"}`);
       } finally {
         await composerHandle.dispose().catch(() => {});
@@ -6586,6 +6753,12 @@ export async function runGoogleChromeDm(
       if (result.failed > failuresBeforeCandidate) {
         markProcessed(candidate.url);
         unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          "The attempt did not produce a confirmed send; this profile was marked handled for this run and will not be retried.",
+          "fail",
+        );
         emit(
           `${candidate.name} was not confirmed as sent; skipping this profile without retry and continuing ` +
           `toward the ${targetSends}-message target (${result.sent} confirmed).`,
@@ -6603,6 +6776,12 @@ export async function runGoogleChromeDm(
           if (isStopped()) break;
         } catch (error: any) {
           result.failed++;
+          logUserOutcome(
+            candidate,
+            "FAILED",
+            `Facebook could not restore the Followers list after this profile: ${String(error?.message ?? error).slice(0, 240)}.`,
+            "fail",
+          );
           emit(
             `Could not restore and fully render the Followers list after ${candidate.name}. ` +
             `Stopping without scrolling to another profile (${String(error?.message ?? error).slice(0, 160)}).`,
