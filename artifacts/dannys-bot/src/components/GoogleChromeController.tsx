@@ -292,7 +292,7 @@ export function GoogleChromeController() {
     anchor.href = objectUrl;
     anchor.download = `google-chrome-debug-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
     anchor.click();
-    URL.revokeObjectURL(objectUrl);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }, [debugEntries]);
 
   const stop = useCallback(async () => {
@@ -352,7 +352,7 @@ export function GoogleChromeController() {
   );
 
   return (
-    <div className="h-full min-h-[300px] w-full flex items-start justify-center pt-8">
+    <div className="relative h-full min-h-[300px] w-full flex items-start justify-center pt-8">
       <div className="flex items-center gap-3" role="group" aria-label="Google Chrome controls">
         <Button
           variant="ghost"
@@ -387,6 +387,7 @@ export function GoogleChromeController() {
               : "Play"}
           aria-label="Play"
           aria-pressed={running || hasScheduledRun}
+          data-testid="button-google-chrome-play"
         >
           <Play className="h-6 w-6" fill="currentColor" />
         </Button>
@@ -398,6 +399,7 @@ export function GoogleChromeController() {
           title="Stop Google Chrome run or cancel its startup"
           aria-label="Stop"
           aria-pressed={running || !!nextRunAt}
+          data-testid="button-google-chrome-stop"
         >
           <Square className="h-5 w-5" fill="currentColor" />
         </Button>
@@ -489,6 +491,12 @@ export function GoogleChromeController() {
                 <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} disabled={!scheduleEnabled} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" />
                 <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} disabled={!scheduleEnabled} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" />
               </div>
+              {scheduleEnabled && (
+                <p className="text-xs text-muted-foreground">
+                  After each batch reaches its message target, another batch starts after the selected interval.
+                  Press Stop to cancel the next batch or end the active one.
+                </p>
+              )}
             </section>
             {!isDesktopApp && (
               <p className="text-xs text-muted-foreground">

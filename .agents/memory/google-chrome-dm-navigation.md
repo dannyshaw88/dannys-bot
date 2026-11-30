@@ -31,6 +31,14 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** a resumed run reached its end with zero eligible profiles, while its summary omitted that every discovered profile was already in saved progress.
 - **How to apply:** distinguish continuation skips from Girls Only/name/history filters in the log and target warning; preserve the saved processed set unless the user explicitly starts a fresh scan.
 
+- When the Followers list must be reloaded after exhaustion, capture and restore its visible anchor/scroll offset, and keep the saved scroll-pass count. Do not make a refresh silently restart the scan at the first row.
+- **Why:** the user reported the run returning to the configured starting URL and beginning the list again.
+- **How to apply:** restore the captured position after the refreshed rows render; persist the same progress for Continue where I left off.
+
+- A scheduled repeat remains active between batches: show its next-run time, keep Play disabled, and leave Stop available to cancel it. The debug log must be manually scrollable and downloadable without jumping back to its end on every poll.
+- **Why:** the user interpreted an enabled Play button and a moving log as the run stopping unexpectedly.
+- **How to apply:** represent the pending schedule in the Google Chrome controls and only follow the log tail when the user chooses to scroll there.
+
 - A Send-DMs run is complete only after its configured number of outgoing messages is visibly confirmed in the matching chats. Exhausted lists must be refreshed and searched again; a failed recipient is marked handled for this run and skipped, not retried in a loop. Only the user's Stop or a safety-critical session failure may end the run below target.
 - **Why:** the user found a run finish after zero sends despite a three-user minimum target; the 45–70% chance is per cycle, not a substitute for a confirmed-send count.
 - **How to apply:** validate and require a positive target, count only exact outgoing-message confirmations, ignore time/user caps as early exits, and test refresh plus failures at every point before sending.

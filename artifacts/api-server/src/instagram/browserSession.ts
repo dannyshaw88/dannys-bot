@@ -6650,7 +6650,7 @@ export async function runGoogleChromeDm(
       }
     } else if (result.sent >= targetSends) {
       emit(
-        `Run complete: ${result.sent} messages confirmed; successful-send target ${targetSends} reached.`,
+        `Batch target reached: ${result.sent} messages confirmed; target was ${targetSends}.`,
         "ok",
       );
     }
@@ -6673,7 +6673,7 @@ export async function runGoogleChromeDm(
     }
     if (result.sent >= targetSends) {
       emit(
-        `Run finished at target: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
+        `Batch finished at target: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped out of ${result.attempted} attempts.`,
         "ok",
       );
     } else if (result.stopped) {

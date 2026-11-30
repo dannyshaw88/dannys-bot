@@ -2234,7 +2234,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const newlyAvailable = [708, 709, 710].map(id => ({
     url: `https://www.facebook.com/profile.php?id=${id}`, name: "Luna", photoUrl,
   }));
-  scrollPages.push(initialProcessed);
+  scrollPages.length = 0;
   collectFixture = () => followersTabNavigations.length - navigationBaseline <= 1
     ? initialProcessed
     : newlyAvailable;
@@ -2244,12 +2244,24 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
     amount: 3,
     maxUsers: 1,
     stopAfterMinutes: 0.001,
-    startScrollPasses: 1,
     processedUrls: initialProcessed.map(candidate => candidate.url),
   });
-  assert.equal(targetAfterRefresh.sent, 3, "the run refreshes an exhausted list and stays active until its send target is met");
+  assert.equal(
+    targetAfterRefresh.sent,
+    3,
+    `the run refreshes an exhausted list and stays active until its send target is met: ${JSON.stringify({
+      result: targetAfterRefresh,
+      logs: globalThis.__chromeDmFixture.browserLogs.slice(-20),
+      events: events.slice(-30),
+    })}`,
+  );
   assert.deepEqual(targetAfterRefresh.sentUrls, newlyAvailable.map(candidate => candidate.url));
-  assert.equal(targetAfterRefresh.scrollPasses, 1, "refresh keeps the saved Followers scroll progress instead of resetting to the top");
+  assert.equal(targetAfterRefresh.scrollPasses, 0, "the refresh itself does not reset saved scroll progress");
+  assert(
+    globalThis.__chromeDmFixture.browserLogs.some(line =>
+      line.includes("Followers position after refresh: restored=true") && line.includes("top=450")),
+    "the Followers refresh restores the captured list position before collecting the next viewport",
+  );
   assert(
     globalThis.__chromeDmFixture.browserLogs.some(line =>
       line.includes("Time and user limits will not end this run before its successful-message target")),
