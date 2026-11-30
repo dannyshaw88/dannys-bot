@@ -170,6 +170,7 @@ const FARM_STAT_LABELS: { key: string; label: string; icon: React.ReactNode; col
 ];
 
 const SNAPCHAT_FARM_STAT_LABELS: typeof FARM_STAT_LABELS = [
+  { key: "trustscore", label: "Trust Score", icon: <Shield className="w-3 h-3" />, color: "text-indigo-500" },
   { key: "session_tool", label: "Session", icon: <Fingerprint className="w-3 h-3" />, color: "text-cyan-500" },
   { key: "cycles", label: "Cycles", icon: <Activity className="w-3 h-3" />, color: "text-cyan-500" },
   { key: "snapchat_add_friends", label: "Add Friends", icon: <UserPlus className="w-3 h-3" />, color: "text-blue-500" },
@@ -202,6 +203,7 @@ const FARM_DEFAULT_COL_WIDTHS: Record<string, number> = {
 
 const SNAPCHAT_FARM_DEFAULT_COL_WIDTHS: Record<string, number> = {
   account: 224,
+  trustscore: 130,
   session_tool: 110,
   cycles: 80,
   snapchat_add_friends: 110,
@@ -1332,6 +1334,10 @@ function PhoneFarmTab({ platform }: { platform: "instagram" | "snapchat" }) {
     SNAPCHAT_FARM_STAT_LABELS.map(s => s.key),
     (stored, defaults) => {
       const filtered = [...new Set(stored.filter(k => defaults.includes(k)))];
+      if (!filtered.includes("trustscore")) {
+        const sessionIndex = filtered.indexOf("session_tool");
+        filtered.splice(sessionIndex >= 0 ? sessionIndex : 0, 0, "trustscore");
+      }
       if (!filtered.includes("snapchat_links_sent")) {
         const repliesIndex = filtered.indexOf("snapchat_replies");
         filtered.splice(repliesIndex >= 0 ? repliesIndex + 1 : filtered.length, 0, "snapchat_links_sent");

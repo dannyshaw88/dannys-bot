@@ -7812,6 +7812,135 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       return parts.join(", ") || "No metrics recorded";
     };
     const cycleStart = Date.now();
+    const snapchatToolLogNames = [
+      ["uploadSnap", "Upload a Snap"],
+      ["uploadVideo", "Upload a Video"],
+      ["addFriends", "Add Friends"],
+      ["acceptFriends", "Accept Friends"],
+      ["replyUnreadChats", "Reply to Unread Chats"],
+      ["viewStories", "View Spotlights"],
+      ["viewSnaps", "View Snaps"],
+    ] as const;
+    const snapchatToolLogState = new Map<string, {
+      name: string;
+      activation?: "activated" | "skipped";
+      chancePct?: number;
+      started: boolean;
+      skippedReason?: string;
+      issue?: string;
+      lastOutcome?: string;
+    }>();
+    let snapchatLoggedUsername = configuredSlot?.username?.trim() || null;
+    const snapchatLogFields = () => ({
+      serial,
+      slotId: configuredSlot?.slotId ?? slotId ?? null,
+      slotIdx: incomingSlotIdx,
+      cycleId: incomingCycleId,
+      username: snapchatLoggedUsername,
+    });
+    const snapchatToolState = (key: string, name: string) => {
+      let state = snapchatToolLogState.get(key);
+      if (!state) {
+        state = { name, started: false };
+        snapchatToolLogState.set(key, state);
+      }
+      return state;
+    };
+    const logSnapchatToolMessage = (msg: string) => {
+      if (configuredSlot?.platform !== "snapchat") return;
+
+      const activationMatch = msg.match(/^\[Snapchat activation\] (.+): (activated|skipped) \((\d+)%\)$/);
+      if (activationMatch) {
+        const [, name, decision, chance] = activationMatch;
+        const tool = snapchatToolLogNames.find(([, label]) => label === name);
+        if (tool) {
+          const [key] = tool;
+          const state = snapchatToolState(key, name);
+          state.activation = decision as "activated" | "skipped";
+          state.chancePct = Number(chance);
+          logger.info({
+            ...snapchatLogFields(),
+            event: "activation-decision",
+            toolKey: key,
+            tool: name,
+            decision,
+            chancePct: Number(chance),
+          }, "[snapchat-tool-event]");
+        }
+        return;
+      }
+
+      if (msg.startsWith("Snapchat: Add Friends and Accept Friends are paused by the ")) {
+        const reason = msg.replace(/^Snapchat: /, "");
+        for (const [key, name] of snapchatToolLogNames) {
+          if (key !== "addFriends" && key !== "acceptFriends") continue;
+          snapchatToolState(key, name).skippedReason = reason;
+          logger.info({
+            ...snapchatLogFields(), event: "tool-skipped", toolKey: key, tool: name, reason,
+          }, "[snapchat-tool-event]");
+        }
+        return;
+      }
+
+      const dispatcherSkip = msg.match(/^Snapchat: (.+?) skipped(?: because|;)\s*(.+)\.$/);
+      if (dispatcherSkip) {
+        const [, name, reason] = dispatcherSkip;
+        const tool = snapchatToolLogNames.find(([, label]) => label === name);
+        if (tool) {
+          const [key] = tool;
+          snapchatToolState(key, name).skippedReason = reason;
+          logger.info({
+            ...snapchatLogFields(), event: "tool-skipped", toolKey: key, tool: name, reason,
+          }, "[snapchat-tool-event]");
+        }
+      }
+
+      const tool = snapchatToolLogNames.find(([, name]) =>
+        msg.startsWith(`${name}:`) ||
+        msg.startsWith(`${name} stopped:`) ||
+        msg.startsWith(`${name} skipped:`),
+      );
+      if (!tool) {
+        const failure = msg.match(/^Snapchat: (.+?) failed \((.+)\)\.$/);
+        if (failure) {
+          const [, name, error] = failure;
+          const failedTool = snapchatToolLogNames.find(([, label]) => label === name);
+          if (failedTool) {
+            const [key] = failedTool;
+            const state = snapchatToolState(key, name);
+            state.started = true;
+            state.issue = error;
+            logger.warn({
+              ...snapchatLogFields(), event: "tool-error", toolKey: key, tool: name, error,
+            }, "[snapchat-tool-event]");
+          }
+        }
+        return;
+      }
+
+      const [key, name] = tool;
+      const state = snapchatToolState(key, name);
+      if (!state.started) {
+        state.started = true;
+        logger.info({
+          ...snapchatLogFields(), event: "tool-started", toolKey: key, tool: name,
+        }, "[snapchat-tool-event]");
+      }
+
+      if (/(?:processed|added|accepted|confirmed|sent|uploaded|viewed|replied|completed|stopped|skipped|failed|error|could not|unable|no .* (?:controls|remain|available|found)|max follows|reached the requested)/i.test(msg)) {
+        state.lastOutcome = msg;
+        if (/(?:failed|error|could not|unable|stopped)/i.test(msg)) {
+          state.issue = msg;
+          logger.warn({
+            ...snapchatLogFields(), event: "tool-diagnostic", toolKey: key, tool: name, detail: msg,
+          }, "[snapchat-tool-event]");
+        } else {
+          logger.info({
+            ...snapchatLogFields(), event: "tool-outcome", toolKey: key, tool: name, detail: msg,
+          }, "[snapchat-tool-event]");
+        }
+      }
+    };
     // tLog prefixes every log line with elapsed seconds so the user can see
     // exactly where each chunk of time is going in the Log tab.
     const tLog = (msg: string) => {
@@ -7820,9 +7949,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const secs = (totalSec % 60).toFixed(1);
       const elapsed = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
       const fullLine = `[${elapsed}] ${msg}`;
-      // The plain-text Windows export keeps the message but can omit Pino's
-      // structured fields. Mirror only account-navigation evidence already
-      // produced by the flow; never add phone reads or per-poll log traffic.
+      logSnapchatToolMessage(msg);
+      // Mirror account and tool decisions into the persistent server log.
+      // These are existing flow messages; do not add phone reads or per-poll
+      // diagnostics here.
       if (
         configuredSlot?.platform === "snapchat" &&
         /^Snapchat (?:account |tools not started:|tool dispatcher skipped)/.test(msg)
@@ -8011,6 +8141,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const assignedSlotUsername =
         loadInstanceConfigs()[serial]?.account?.slots?.[slotIdx]?.username?.trim() ?? "";
       const resolvedSlotUsername = assignedSlotUsername || slotUsername?.trim() || "";
+      snapchatLoggedUsername = resolvedSlotUsername || null;
 
       // ── Global followed / skipped settings ─────────────────────────────────
       // Read the shared global settings store (Settings → Scraping).  These
@@ -8179,6 +8310,36 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                .filter(([, tool]) => tool && typeof tool === "object" && "enabled" in tool)
                .map(([key, tool]) => [key, (tool as { enabled?: boolean }).enabled === true]),
            );
+           const snapchatActivationRanges = Object.fromEntries(
+             Object.entries(snapchatTools)
+               .filter(([, tool]) => tool && typeof tool === "object" && "enabled" in tool)
+               .map(([key, rawTool]) => {
+                 const tool = rawTool as {
+                   activatePctMin?: number;
+                   activatePctMax?: number;
+                   directoryPath?: string;
+                 };
+                 return [
+                   key,
+                   {
+                     min: tool.activatePctMin,
+                     max: tool.activatePctMax,
+                     directoryConfigured: typeof tool.directoryPath === "string"
+                       ? Boolean(tool.directoryPath.trim())
+                       : undefined,
+                   },
+                 ];
+               }),
+           );
+           logger.info({
+             serial,
+             slotId: slotId ?? null,
+             slotIdx: incomingSlotIdx,
+             cycleId: incomingCycleId,
+             username: configuredSlot?.username?.trim() || resolvedSlotUsername || null,
+             enabled: snapchatEnabledSummary,
+             activationRanges: snapchatActivationRanges,
+           }, "[snapchat-cycle] tool settings snapshot");
            logger.info(
              `[snapchat-cycle] settings serial=${serial} slotId=${slotId ?? "unknown"} slotIdx=${incomingSlotIdx} enabled=${JSON.stringify(snapchatEnabledSummary)}`,
            );
@@ -8297,6 +8458,34 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               swipeGesture: devicePrefsForSnapchat.swipeGesture,
             });
           } finally {
+             if (configuredSlot?.platform === "snapchat") {
+               for (const [toolKey, state] of snapchatToolLogState) {
+                 const status = state.issue
+                   ? "reported-issue"
+                   : state.started
+                     ? "returned"
+                     : state.skippedReason
+                       ? "skipped"
+                       : state.activation === "skipped"
+                         ? "chance-skipped"
+                         : state.activation === "activated"
+                           ? "activated-no-dispatch-message"
+                           : "not-observed";
+                 logger.info({
+                   ...snapchatLogFields(),
+                   event: "tool-cycle-summary",
+                   toolKey,
+                   tool: state.name,
+                   status,
+                   activation: state.activation ?? null,
+                   chancePct: state.chancePct ?? null,
+                   started: state.started,
+                   skippedReason: state.skippedReason ?? null,
+                   issue: state.issue ?? null,
+                   lastOutcome: state.lastOutcome ?? null,
+                 }, "[snapchat-tool-event]");
+               }
+             }
             const snapchatActionTotal = Object.values(snapchatMetricCounts).reduce((sum, count) => sum + count, 0);
             if (resolvedSlotUsername && snapchatActionTotal > 0) {
               await storage.incrementMobileStats(`snapchat__${resolvedSlotUsername}`, {
