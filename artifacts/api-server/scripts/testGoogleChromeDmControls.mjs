@@ -2173,7 +2173,20 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.equal(excluded.sent, 0);
   assert.match(excluded.notice, /Send target not reached/);
   assert(!events.includes("message"));
-  console.log("PASS: production dispatcher resumes after delayed rows, continues past known recipients and explains an entirely filtered list.");
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=705", name: "Luna", photoUrl },
+    { url: "https://www.facebook.com/profile.php?id=706", name: "Anya", photoUrl },
+  ];
+  events.length = 0; waits = 0;
+  const alreadyHandled = await runGoogleChromeDm(10_000_000, {
+    ...options,
+    processedUrls: fixtureCandidates.map(candidate => candidate.url),
+  });
+  assert.equal(alreadyHandled.sent, 0);
+  assert.equal(alreadyHandled.attempted, 0);
+  assert.match(alreadyHandled.notice, /already handled in saved “Continue where left off” progress/);
+  assert(!events.includes("message"), "saved processed recipients are not opened or messaged");
+  console.log("PASS: production dispatcher resumes after delayed rows, continues past known recipients and explains saved continuation skips.");
 }
 await assert.rejects(() => runGoogleChromeDm(10_000_000, {
   url: "https://www.facebook.com/", message: "Fixture", delayMinSeconds: 4, delayMaxSeconds: 1,

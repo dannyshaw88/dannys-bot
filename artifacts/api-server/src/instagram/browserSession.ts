@@ -5595,6 +5595,7 @@ export async function runGoogleChromeDm(
     const targetSends = Math.min(amount, userLimit);
     const discovered = new Map<string, { url: string; name: string; photoUrl?: string }>();
     const filterCounts = { girlsOnly: 0, excludedName: 0, alreadyMessaged: 0 };
+    const previouslyProcessed = new Map<string, string>();
     let scrollPasses = 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
     let candidates = await collectEligibleProfiles();
@@ -5879,7 +5880,10 @@ export async function runGoogleChromeDm(
           ...visibleCandidate,
           photoUrl: visibleCandidate.photoUrl ?? previous?.photoUrl,
         });
-        if (processedUrlByKey.has(key)) continue;
+        if (processedUrlByKey.has(key)) {
+          previouslyProcessed.set(key, visibleCandidate.name);
+          continue;
+        }
         const reason = candidateFilterReason(visibleCandidate);
         if (reason) {
           markProcessed(visibleCandidate.url);
@@ -6564,14 +6568,25 @@ export async function runGoogleChromeDm(
     log(
       `[googleChromeDm:${profileId}] Run scan summary: ${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
       `${filterCounts.girlsOnly} rejected by Girls Only, ${filterCounts.excludedName} excluded by name, ` +
-      `${filterCounts.alreadyMessaged} skipped from confirmed conversation text`,
+      `${filterCounts.alreadyMessaged} skipped from confirmed conversation text, ` +
+      `${previouslyProcessed.size} already handled in saved continuation progress`,
       "browser",
     );
+    const continuationOnly = result.attempted === 0 && result.totalEligible === 0 && previouslyProcessed.size > 0;
+    if (continuationOnly) {
+      log(
+        `[googleChromeDm:${profileId}] Profiles already handled in saved continuation progress: ` +
+        JSON.stringify([...previouslyProcessed.values()].slice(0, 20)),
+        "browser",
+      );
+    }
     if (!discovered.size && !isStopped()) {
       result.notice = "No readable users were available in the Followers list.";
     }
     if (Number.isFinite(targetSends) && result.sent < targetSends && !result.stopped) {
-      result.notice = `Send target not reached: ${result.sent} of ${targetSends} successful messages. Filtered or skipped profiles do not count toward the target.`;
+      result.notice = continuationOnly
+        ? `Send target not reached: ${result.sent} of ${targetSends} successful messages. No messages were attempted because ${previouslyProcessed.size} discovered profiles were already handled in saved “Continue where left off” progress. Turn off “Continue where left off” to start a fresh scan; previous recipients may be revisited.`
+        : `Send target not reached: ${result.sent} of ${targetSends} successful messages. Filtered or skipped profiles do not count toward the target.`;
       emit(result.notice, "fail");
     }
     emit(
