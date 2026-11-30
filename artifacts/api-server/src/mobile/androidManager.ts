@@ -5736,6 +5736,54 @@ export async function wakeScreen(serial: string): Promise<void> {
   await keyevent(serial, 224); // KEYCODE_WAKEUP
 }
 
+export type VerifiedWakeResult = {
+  /** true = display confirmed on, false = confirmed still off, null = unreadable */
+  screenOn: boolean | null;
+  /** true when KEYCODE_WAKEUP was ignored and the power-key fallback woke the panel */
+  powerFallbackUsed: boolean;
+};
+
+async function waitForScreenOn(serial: string, timeoutMs: number): Promise<boolean | null> {
+  const deadline = Date.now() + timeoutMs;
+  let last: boolean | null = null;
+  do {
+    last = await isScreenOn(serial);
+    if (last === true || last === null) return last; // null = can't tell, don't keep polling
+    await new Promise(resolve => setTimeout(resolve, 150));
+  } while (Date.now() < deadline);
+  return last;
+}
+
+/**
+ * Wake the display AND confirm the panel actually came on.
+ *
+ * KEYCODE_WAKEUP alone is not proof: Xiaomi/MIUI builds (confirmed live on two
+ * farm devices) silently ignore it after the phone has been idle for hours, so
+ * the cycle then ran blind behind a dark, locked screen — Snapchat launched
+ * underneath the keyguard and its account check timed out 20 s later, so the
+ * slot's account was never switched until the user manually intervened.
+ *
+ * The power key below is only pressed when `isScreenOn` reported the display
+ * OFF immediately before it and the wake left it off again, so a live screen
+ * can never be toggled dark by this fallback.
+ */
+export async function wakeScreenVerified(serial: string): Promise<VerifiedWakeResult> {
+  const alreadyOn = await isScreenOn(serial);
+  if (alreadyOn === true) return { screenOn: true, powerFallbackUsed: false };
+
+  await wakeScreen(serial);
+  let screenOn = await waitForScreenOn(serial, 2500);
+  if (screenOn !== false) return { screenOn, powerFallbackUsed: false };
+
+  const stillOff = await isScreenOn(serial);
+  if (stillOff !== false) return { screenOn: stillOff, powerFallbackUsed: false };
+
+  logger.warn({ serial }, "[mobile-screen-state] KEYCODE_WAKEUP left the display off; retrying with the power key");
+  await keyevent(serial, 26); // KEYCODE_POWER — display confirmed off, so this turns it on
+  screenOn = await waitForScreenOn(serial, 2500);
+  return { screenOn, powerFallbackUsed: true };
+}
+
 export type ScreenTimeoutLease = {
   previousTimeoutMs: string;
   changed: boolean;

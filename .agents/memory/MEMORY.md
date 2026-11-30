@@ -1,5 +1,4 @@
-- [DM chat-classification gate](dm-chat-history-gate.md) — the DM run loop ends on any single failure; an unclassifiable chat must skip the user, and OCR never existed on Windows
-- [Mobile metrics account selector](mobile-metrics-account-selector.md) — include slot usernames and non-template profiles independently so device gaps never hide account metrics
+- [DM chat-classification gate](dm-chat-history-gate.md) — the DM run loop ends on any single failure; an unclassifiable chat must skip the user, and OCR never existed on Windows- [Mobile metrics account selector](mobile-metrics-account-selector.md) — include slot usernames and non-template profiles independently so device gaps never hide account metrics
 - [Browser flag emoji fallback](browser-flag-emoji-fallback.md) — regional flag emoji may render as country-letter abbreviations; use deterministic inline flag artwork
 - [Human Session Tool scroll owner](hst-scroll-owner.md) — preserve scroll on the nested AutomationSettingsPanel, not its outer slot wrapper
 - [Device profile system — dismiss direction](device-profile-system.md) — DEVICE_PROFILES lookup table + dismissDirection field wired through all 3 schema layers + UI dropdown
@@ -139,3 +138,4 @@
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
 - [Google Chrome DM navigation](google-chrome-dm-navigation.md) — colour-only blue control must be label-gated for Sign up/Log in skips; return to Followers via repeated Back; occluded Chrome needs bounded paint waits and backgrounding flags
 - [Google Chrome DM send confirmation](google-chrome-dm-send-confirmation.md) — confirm sends by re-querying the live document (composer nodes detach on submit); page-evaluated functions must be self-contained
+- [Verified screen wake](verified-screen-wake.md) — an injected wake key is not proof the panel lit; read the display and use the power key only when it reads off

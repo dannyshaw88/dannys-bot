@@ -8102,8 +8102,19 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       );
       tLog("▶ Waking screen…");
       logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_WAKEUP(224)" }, "[mobile-screen-state] intentional command");
-      await timeStartupPhase(serial, "wake-screen", () => android.wakeScreen(serial));
+      const wakeResult = await timeStartupPhase(serial, "wake-screen", () => android.wakeScreenVerified(serial));
       steps.push("power-on");
+      // A wake that did not actually light the panel must be visible in the log:
+      // everything after it runs blind behind the keyguard and the source
+      // verification step then reports "not-confirmed" instead of switching
+      // accounts.
+      if (wakeResult.screenOn === true) {
+        tLog(wakeResult.powerFallbackUsed
+          ? "  ✓ Screen woken with the power-key fallback (the wake key was ignored)"
+          : "  ✓ Screen is on");
+      } else {
+        tLog(`Warning: the phone screen is still ${wakeResult.screenOn === false ? "off" : "unreadable"} after waking; this cycle may not reach the app.`);
+      }
       // Give the physical panel time to finish powering on before sending the
       // unlock gesture. On some devices the keyevent returns before the panel
       // is ready, and a short gap is too brief: the swipe can be ignored or
