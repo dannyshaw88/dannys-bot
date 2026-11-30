@@ -10,6 +10,9 @@ export async function waitForGoogleChromeDmFollowers<T>(
   let previousSignature = "";
   let stableSamples = 0;
   let latestRows: T[] = [];
+  const hasPendingPhotos = (rows: T[]) => rows.some(row =>
+    !!row && typeof row === "object" && (row as any).photoPending === true,
+  );
   while (!stopped()) {
     const rows = await collect();
     latestRows = rows;
@@ -18,12 +21,16 @@ export async function waitForGoogleChromeDmFollowers<T>(
       if (signature === previousSignature) stableSamples++;
       else stableSamples = 0;
       previousSignature = signature;
-      if (stableSamples >= stableSamplesRequired) return rows;
+      if (stableSamples >= stableSamplesRequired && !hasPendingPhotos(rows)) return rows;
     } else {
       previousSignature = "";
       stableSamples = 0;
     }
     if (Date.now() >= deadline) {
+      // Keep readable profile rows when a Facebook avatar never finishes loading.
+      // The caller can log and fail the photo requirement per user instead of
+      // aborting the entire scan before any names are available.
+      if (rows.length && hasPendingPhotos(rows)) return rows;
       throw new Error(rows.length
         ? "The Followers rows did not finish rendering. No messages were sent."
         : "The Followers page opened, but no readable user rows became available. No messages were sent.");
