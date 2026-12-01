@@ -491,3 +491,17 @@ mtime_ms = 1794219843420
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/98546020-ed69-4e9b-975f-8947cc409e60/557f83a5-4d95-4560-a5e1-95043f24f5d9"
 storage_version_token = "1794219917534366"
 content_type = "text/plain"
+
+[[outputs]]
+id = "OpoFmHtBppvOgYAIYY17M"
+uri = "file://artifacts/api-server/native-accessibility-helper/app/build/outputs/apk/debug/app-debug.apk"
+type = "unspecified"
+title = "Aura Accessibility Helper APK"
+description = "Debug-signed Android companion. Install it on the phone, open it, pair with Aura Farming on the same local network, and enable its Accessibility service."
+logical_id = "57d10b55-3092-4089-9a68-d368cc051824"
+content_hash = "sha256:9c1991c65083a2e2d5e4987b68ee1c89b58cfe179685c7f99b9eeea6a8e7a74d"
+size = 1354866
+mtime_ms = 1796157294105
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/57d10b55-3092-4089-9a68-d368cc051824/a46ced33-e5dc-4c3e-b265-1fa7b10046b6"
+storage_version_token = "1796157325953306"
+content_type = "application/octet-stream"

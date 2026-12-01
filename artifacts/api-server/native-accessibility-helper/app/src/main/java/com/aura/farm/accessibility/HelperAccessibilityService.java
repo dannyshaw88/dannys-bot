@@ -13,6 +13,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -183,7 +184,7 @@ public final class HelperAccessibilityService extends AccessibilityService {
                     .put("targetClass", target.node.getClassName())
                     .put("targetBounds", boundsString(target.node));
         } catch (Exception error) {
-            return result.put("ok", false).put("error", "The signup controls could not be inspected.");
+            return errorResult("The signup controls could not be inspected.");
         }
     }
 
@@ -218,10 +219,17 @@ public final class HelperAccessibilityService extends AccessibilityService {
                     .put("targetClass", target.node.getClassName())
                     .put("targetBounds", boundsString(target.node));
         } catch (Exception error) {
-            return result.put("ok", false).put("error", "Continue could not be activated from the live accessibility node.");
+            return errorResult("Continue could not be activated from the live accessibility node.");
         } finally {
             if (root != null) root.recycle();
         }
+    }
+
+    private JSONObject errorResult(String message) {
+        HashMap<String, Object> values = new HashMap<>();
+        values.put("ok", false);
+        values.put("error", message);
+        return new JSONObject(values);
     }
 
     private SignupSurface readSignupSurface(AccessibilityNodeInfo root) {
