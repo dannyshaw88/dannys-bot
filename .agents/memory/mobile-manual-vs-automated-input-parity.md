@@ -9,8 +9,10 @@ for device discovery, setup, shell queries, screen capture, package operations, 
 non-input transport work; never add an ADB input command or ADB fallback.
 
 **Why:** the user explicitly chose to replace Android input only, while retaining ADB for
-transport and device management. Separate manual and automated call paths can still drift,
-so both must continue to use the shared UiAutomator2 dispatcher and per-device input gate.
+transport and device management. The user's first real-phone manual mirror-tap check appears
+to work; this confirms only that tap path, not swipes, long-presses, or text entry. Separate
+manual and automated call paths can still drift, so both must continue to use the shared
+UiAutomator2 dispatcher and per-device input gate.
 
 **How to apply:** when changing a mobile action, trace both the automation path and the
 mirror/manual route. Confirm the action reaches UiAutomator2 and that failure is surfaced
