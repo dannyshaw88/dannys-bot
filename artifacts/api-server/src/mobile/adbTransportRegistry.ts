@@ -9,6 +9,12 @@ export interface RegisteredAdbTransport {
   updatedAt: string;
 }
 
+/** These ADB names are disposable network handles, not stable phone identities. */
+export function isTransientAdbSerial(serial: string): boolean {
+  return /^[^\s:]+:\d{1,5}$/.test(serial)
+    || /^adb-[\w.-]+\.?_adb-tls-(?:connect|pairing)\._tcp$/i.test(serial);
+}
+
 let transportCache = new Map<string, RegisteredAdbTransport>();
 let transportCacheAt = 0;
 const activeTransportByFarmSerial = new Map<string, "wifi" | "usb" | "offline">();

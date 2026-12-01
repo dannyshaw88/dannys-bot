@@ -14,6 +14,7 @@
 
 import { Router } from "express";
 import { sqlite } from "@workspace/db";
+import { isTransientAdbSerial } from "../mobile/adbTransportRegistry";
 
 const router = Router();
 
@@ -73,11 +74,19 @@ router.post("/mobile/farm-devices", (req, res) => {
     res.status(400).json({ ok: false, error: "serial is required" });
     return;
   }
+  const stableSerial = serial.trim();
+  if (isTransientAdbSerial(stableSerial)) {
+    res.status(400).json({
+      ok: false,
+      error: "This is a temporary Wi-Fi ADB address, not a stable device ID. Pair it to an existing Phone Farm slot instead of adding a new slot.",
+    });
+    return;
+  }
 
   // If serial already registered, return as-is
   const existing = sqlite
     .prepare("SELECT * FROM phone_farm_devices WHERE serial = ?")
-    .get(serial) as any;
+    .get(stableSerial) as any;
   if (existing) {
     res.json({ ok: true, device: rowToDevice(existing), alreadyRegistered: true });
     return;
@@ -106,7 +115,7 @@ router.post("/mobile/farm-devices", (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(
     nextSlot,
-    serial.trim(),
+    stableSerial,
     (displayName ?? "").trim(),
     (model ?? "").trim(),
     (manufacturer ?? "").trim(),

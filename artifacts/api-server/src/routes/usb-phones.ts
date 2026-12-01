@@ -16,6 +16,7 @@ import { recordUsbPoll, type UsbPollDiagnostic } from "../mobile/usbDiagnostics"
 import {
   getFarmSerialForTransport,
   getRegisteredAdbTransport,
+  isTransientAdbSerial,
   listRegisteredAdbTransports,
   removeRegisteredAdbTransport,
   resolveAdbTransportArgs,
@@ -424,9 +425,11 @@ function listUsbPhones(adbPath: string, diag?: UsbPollDiagnostic): UsbPhone[] {
 
     const looksLikeEmulator = serial.startsWith("emulator-");
     const looksLikeNetwork = /^[\w.-]+:\d+$/.test(serial);
+    const looksLikeMdnsService = isTransientAdbSerial(serial) && !looksLikeNetwork;
     if (looksLikeEmulator) continue;
 
     const mappedFarmSerial = getFarmSerialForTransport(serial);
+    if (looksLikeMdnsService) continue;
     if (looksLikeNetwork && !mappedFarmSerial) continue;
     const farmSerial = mappedFarmSerial ?? serial;
     const registeredTransport = getRegisteredAdbTransport(farmSerial);

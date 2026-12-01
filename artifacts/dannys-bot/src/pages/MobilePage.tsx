@@ -455,6 +455,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
 
   const [status, setStatus] = useState<MirrorStatus>("connecting");
   const statusRef = useRef<MirrorStatus>("connecting");
+  const [statusMessage, setStatusMessage] = useState("");
   const [fps,    setFps]    = useState(0);
   const automationActiveRef = useRef(automationActive);
   useEffect(() => { automationActiveRef.current = automationActive; }, [automationActive]);
@@ -613,6 +614,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
 
     const setMirrorStatus = (next: MirrorStatus, reason: string) => {
       const previous = statusRef.current;
+      if (next === "error") setStatusMessage(reason);
+      else if (next === "connecting" || next === "waiting") setStatusMessage("");
       if (next === "asleep") {
         // A stopped/black device can leave the last decoded frame painted on
         // the canvas. Remove it as soon as the mirror is no longer considered
@@ -646,6 +649,12 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     // explicit Power button and active automation are the only live triggers.
     if (!live) {
       setMirrorStatus("waiting", "mirror was not requested (live=false)");
+      return () => { active = false; };
+    }
+    if (/^adb-[\w.-]+\.?_adb-tls-connect\._tcp$/i.test(serial)) {
+      const reason = "This slot uses a temporary Wi-Fi discovery name. Pair the phone to its original Phone Farm slot instead of mirroring this extra slot.";
+      addLog(`[mirror] refusing unstable ADB mDNS slot serial=${serial}; ${reason}`);
+      setMirrorStatus("error", reason);
       return () => { active = false; };
     }
 
@@ -1774,7 +1783,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       {status === "error" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-2 z-10 pointer-events-none">
           <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0" />
-          <span className="text-[10px] text-yellow-400 font-semibold text-center">Stream error — tap to retry waking the phone</span>
+          <span className="max-w-full break-words text-[10px] text-yellow-400 font-semibold text-center">
+            {statusMessage || "Stream error — tap to retry waking the phone"}
+          </span>
         </div>
       )}
 
