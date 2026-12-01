@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Copy, Loader2, Radio, RefreshCw, Usb } from "lucide-react";
+import { CheckCircle2, Loader2, Radio, RefreshCw, Usb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,13 +14,7 @@ interface HelperStatus {
   connected: boolean;
   connectedAt: string | null;
   serial: string | null;
-  pairingActive: boolean;
-}
-
-interface PairingDetails {
-  code: string;
-  expiresAt: string;
-  serial: string;
+  usbTunnelReady: boolean;
 }
 
 interface InspectionResult {
@@ -42,9 +36,8 @@ async function readResponse<T>(response: Response): Promise<T> {
 export function AccessibilityHelperDialog({ serial }: { serial: string | null }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<HelperStatus | null>(null);
-  const [pairing, setPairing] = useState<PairingDetails | null>(null);
   const [inspection, setInspection] = useState<InspectionResult | null>(null);
-  const [busy, setBusy] = useState<"install" | "pair" | "inspect" | "activate" | null>(null);
+  const [busy, setBusy] = useState<"install" | "connect" | "disconnect" | "inspect" | "activate" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const apkInput = useRef<HTMLInputElement>(null);
@@ -54,7 +47,6 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
       const response = await fetch("/api/mobile/accessibility-helper/status");
       const next = await readResponse<HelperStatus>(response);
       setStatus(next);
-      if (next.connected) setPairing(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not read helper status.");
     }
@@ -68,7 +60,6 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
   }, [open, refreshStatus]);
 
   useEffect(() => {
-    setPairing(null);
     setInspection(null);
     setError(null);
   }, [serial]);
@@ -98,24 +89,48 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
     }
   };
 
-  const createPairing = async () => {
+  const connectHelper = async () => {
     if (!serial) return;
-    setBusy("pair");
+    setBusy("connect");
     setError(null);
     setNotice(null);
     setInspection(null);
     try {
-      const response = await fetch("/api/mobile/accessibility-helper/pairing", {
+      const response = await fetch("/api/mobile/accessibility-helper/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serial }),
       });
-      const next = await readResponse<PairingDetails>(response);
-      setPairing(next);
-      setNotice("Enter this temporary code in Aura Accessibility Helper on the phone. The USB connection is automatic.");
+      const next = await readResponse<{ connected: boolean }>(response);
+      setNotice(next.connected
+        ? "The helper is already connected over USB."
+        : "USB tunnel is ready. The helper connects automatically when its Accessibility service is enabled.");
       await refreshStatus();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create a pairing code.");
+      setError(cause instanceof Error ? cause.message : "Could not connect the helper over USB.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disconnectHelper = async () => {
+    const connectedSerial = status?.serial;
+    if (!connectedSerial) return;
+    setBusy("disconnect");
+    setError(null);
+    setNotice(null);
+    setInspection(null);
+    try {
+      const response = await fetch("/api/mobile/accessibility-helper/disconnect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: connectedSerial }),
+      });
+      await readResponse<{ ok: true }>(response);
+      setNotice("USB helper connection closed.");
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not disconnect the helper.");
     } finally {
       setBusy(null);
     }
@@ -163,9 +178,9 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
     }
   };
 
-  const pairingExpired = pairing ? Date.parse(pairing.expiresAt) <= Date.now() : false;
   const connectedToThisPhone = Boolean(status?.connected && status.serial === serial);
   const connectedToAnotherPhone = Boolean(status?.connected && status.serial !== serial);
+  const tunnelReadyForThisPhone = Boolean(status?.usbTunnelReady && status.serial === serial);
   const showActivation = Boolean(inspection?.continueFound && connectedToThisPhone);
 
   return (
@@ -192,6 +207,8 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
                 ? "Helper connected over USB"
                 : connectedToAnotherPhone
                   ? `Helper is connected to ${status?.serial}`
+                  : tunnelReadyForThisPhone
+                    ? "USB tunnel ready; waiting for the helper"
                   : serial
                     ? "Helper not connected"
                     : "Open a specific Phone Farm device first"}
@@ -204,7 +221,7 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
           <div className="rounded-lg border border-border p-3">
             <h3 className="text-sm font-semibold">1. Install and connect the helper</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Install the APK from your PC over USB. Open Aura Accessibility Helper and enable its service in Android Accessibility settings. Generate a code here and enter only that code in the helper app—no IP address is needed.
+              Install the APK from your PC over USB. Enable Aura Accessibility Helper in Android Accessibility settings, then click Connect over USB. The helper connects automatically—no IP address or pairing code.
             </p>
             <input
               ref={apkInput}
@@ -221,27 +238,17 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
                 {busy === "install" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Install helper APK over USB
               </Button>
-              <Button variant="outline" size="sm" onClick={() => void createPairing()} disabled={!serial || busy !== null || status?.connected}>
-              {busy === "pair" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {pairing && !pairingExpired ? "Generate a new code" : "Generate pairing code"}
+              <Button variant="outline" size="sm" onClick={() => void connectHelper()} disabled={!serial || busy !== null || connectedToAnotherPhone || connectedToThisPhone}>
+                {busy === "connect" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {tunnelReadyForThisPhone ? "Reconnect over USB" : "Connect over USB"}
               </Button>
+              {connectedToAnotherPhone && (
+                <Button variant="outline" size="sm" onClick={() => void disconnectHelper()} disabled={busy !== null}>
+                  {busy === "disconnect" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Disconnect {status?.serial}
+                </Button>
+              )}
             </div>
-
-            {pairing && !pairingExpired && (
-              <div className="mt-3 space-y-2 rounded-md bg-muted/40 p-3">
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-xs text-muted-foreground">USB pairing code</span>
-                  <code className="rounded bg-background px-2 py-1 text-base font-semibold tracking-[0.22em]">{pairing.code}</code>
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void copyText(pairing.code)} aria-label="Copy pairing code">
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Expires {new Date(pairing.expiresAt).toLocaleTimeString()}.
-                </p>
-              </div>
-            )}
-            {pairingExpired && <p className="mt-2 text-xs text-amber-600">That code expired. Generate a new one.</p>}
           </div>
 
           <div className="rounded-lg border border-border p-3">
@@ -282,7 +289,7 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
           {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{notice}</p>}
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            The pairing code is temporary. Editable-field contents, including passwords, are not sent to the PC. The first version only activates Continue on Snapchat’s Create account page.
+            The authorized USB debugging tunnel connects directly; no IP or code is needed. Editable-field contents, including passwords, are not sent to the PC. The helper only activates Continue on Snapchat’s Create account page.
           </p>
         </div>
       </DialogContent>
