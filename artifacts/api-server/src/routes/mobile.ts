@@ -1547,10 +1547,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
 
   httpServer.on("upgrade", (request, socket, head) => {
     const url = request.url ?? "";
-    logger.info({ url }, "[mobile-ws] upgrade request received");
+    const logUrl = url.startsWith("/api/mobile/accessibility-helper")
+      ? "/api/mobile/accessibility-helper"
+      : url.split("?")[0];
+    logger.info({ url: logUrl }, "[mobile-ws] upgrade request received");
     const m = url.match(/^\/api\/mobile\/screen\/([^/?#]+)/);
     if (!m) {
-      logger.info({ url }, "[mobile-ws] URL did not match screen route — ignoring");
+      logger.info({ url: logUrl }, "[mobile-ws] URL did not match screen route — ignoring");
       return;
     }
     const serial = decodeURIComponent(m[1]);

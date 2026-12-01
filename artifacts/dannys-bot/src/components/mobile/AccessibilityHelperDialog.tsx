@@ -55,6 +55,7 @@ export function AccessibilityHelperDialog() {
       const response = await fetch("/api/mobile/accessibility-helper/status");
       const next = await readResponse<HelperStatus>(response);
       setStatus(next);
+      if (next.connected) setPairing(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not read helper status.");
     }

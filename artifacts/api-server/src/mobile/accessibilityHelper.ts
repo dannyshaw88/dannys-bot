@@ -1,4 +1,4 @@
-import { randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import type { Server } from "node:http";
 import type { Express, Request, Response } from "express";
@@ -32,7 +32,7 @@ function localAddresses(): string[] {
   const found = new Set<string>();
   for (const addresses of Object.values(networkInterfaces())) {
     for (const address of addresses ?? []) {
-      if (address.family !== "IPv4" || address.internal || address.address.startsWith("169.254.")) continue;
+      if (String(address.family) !== "IPv4" || address.internal || address.address.startsWith("169.254.")) continue;
       found.add(address.address);
     }
   }
@@ -58,7 +58,7 @@ function sendRequest(type: "inspectSnapchatSignup" | "activateSnapchatContinue")
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     return Promise.reject(new Error("The Android accessibility helper is not connected."));
   }
-  const requestId = crypto.randomUUID();
+  const requestId = randomUUID();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingRequests.delete(requestId);
@@ -172,15 +172,17 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
     wss.handleUpgrade(request, socket, head, ws => {
       helperSocket = ws;
       helperConnectedAt = new Date().toISOString();
+      clearPairing();
       ws.send(JSON.stringify({ type: "paired" }));
       ws.on("message", raw => {
-        if (raw.length > 16 * 1024) {
+        const payload = raw.toString();
+        if (Buffer.byteLength(payload) > 16 * 1024) {
           ws.close(1009, "Message too large");
           return;
         }
         let message: HelperResponse | { type: "connected" };
         try {
-          message = JSON.parse(raw.toString()) as HelperResponse | { type: "connected" };
+          message = JSON.parse(payload) as HelperResponse | { type: "connected" };
         } catch {
           return;
         }

@@ -3,6 +3,7 @@ package com.aura.farm.accessibility;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -97,7 +98,7 @@ public final class MainActivity extends Activity {
     }
 
     private void loadSavedValues() {
-        var prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         addressInput.setText(prefs.getString("address", ""));
         codeInput.setText(prefs.getString("code", ""));
     }
