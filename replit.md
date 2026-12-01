@@ -1,6 +1,6 @@
 # Aura Farming
 
-This is an Instagram automation tool using real mobile phone devices connected via USB on Windows Electron — **not Replit's Linux environment**. Replit is used for code changes only. The built app runs entirely on the user's Windows PC, controlling physical Android phones over ADB.
+This is an Instagram automation tool using real mobile phone devices connected via USB on Windows Electron — **not Replit's Linux environment**. Replit is used for code changes only. The built app runs entirely on the user's Windows PC, using UiAutomator2 for phone input and ADB for device transport and management.
 
 **Agent communication preference:** Reply in simple, concise sentences by default. Do not overwhelm the user with advanced explanations or long technical detail. The user will ask when they want a deeper explanation.
 
@@ -30,7 +30,7 @@ Workflows are managed as Replit artifacts (`artifacts/api-server: API Server`, `
 - Validation: Zod (`zod/v4`)
 - Build: esbuild (ESM `.mjs` bundle)
 - Electron: desktop app wrapper in `artifacts/electron/`
-- Android automation: ADB + UIAutomator accessibility tree dumps + scrcpy mirror
+- Android automation: UiAutomator2 for taps, swipes, key events, and text; ADB for transport, setup, discovery, and device management; UIAutomator accessibility tree dumps + scrcpy mirror
 
 ---
 
@@ -38,7 +38,7 @@ Workflows are managed as Replit artifacts (`artifacts/api-server: API Server`, `
 
 - `artifacts/dannys-bot/` — React frontend (Vite, Wouter, shadcn/ui)
 - `artifacts/api-server/src/` — Express API server
-- `artifacts/api-server/src/mobile/androidManager.ts` — All Android/ADB automation logic (UI detection, tapping, scrolling, action-bar scanning)
+- `artifacts/api-server/src/mobile/androidManager.ts` — Android automation logic (UiAutomator2 input, ADB transport, UI detection, scrolling, action-bar scanning)
 - `artifacts/api-server/src/routes/mobile.ts` — Mobile API routes + automation cycle/feed loop
 - `artifacts/api-server/src/storage.ts` — DB access layer
 - `artifacts/electron/` — Electron desktop app wrapper
@@ -192,7 +192,7 @@ Every push must include a new entry at the top of `CHANGELOG.md` describing what
 
 ### Make a Post log interpretation
 
-The server debug export records ADB input and execution timing, but not the cycle notebook's `tLog` payload. When investigating a suspected failed post, distinguish:
+The server debug export records UiAutomator2 input and execution timing, but not the cycle notebook's `tLog` payload. When investigating a suspected failed post, distinguish:
 
 - Two complete Share sequences in one cycle may simply be the configured `postCount` loop, not a retry.
 - The dispatcher’s 5-second `upload confirmed` dwell runs only after `runMakePostStep()` returns `{ posted: true }`; a final Share followed by that dwell is API-level submission evidence.

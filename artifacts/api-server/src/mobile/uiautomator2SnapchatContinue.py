@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 
@@ -120,7 +121,10 @@ def run_daemon():
             device.set_clipboard(str(request.get("text", "")))
             return {}
         if action == "paste_clipboard":
-            device.press("paste")
+            if request.get("method") == "paste-key":
+                device.press(279)  # Android KEYCODE_PASTE
+            else:
+                device.press(50, 4096)  # KEYCODE_V with META_CTRL_ON
             return {}
         if action == "screen_on":
             device.screen_on()
@@ -183,7 +187,6 @@ def run_daemon():
 
 
 if len(sys.argv) > 1 and sys.argv[1] == "--daemon":
-    import os
     run_daemon()
     raise SystemExit(0)
 

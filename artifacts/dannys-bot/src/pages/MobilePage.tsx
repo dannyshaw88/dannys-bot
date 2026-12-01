@@ -1239,7 +1239,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     // WAKEUP instead of incorrectly offering Power off.
     const streamHealthTimer = setInterval(() => {
       if (!active || !frameSeenRef.current || !lastDecodedAtRef.current) return;
-      // UIAutomator dumps and chained ADB actions can legitimately pause the
+      // UIAutomator dumps and chained device actions can legitimately pause the
       // decoder for several seconds while the phone remains awake. Keep the
       // existing automation-aware grace period and record the exact cause
       // whenever the live display becomes stale.
@@ -1355,7 +1355,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
   // Tracks the previous tap so a second tap landing soon after, near the
   // same spot, is sent as a single combined double-tap gesture instead of
   // two independent `/input/tap` requests. Two separate requests each pay
-  // their own adb round-trip, which was pushing the real on-device gap
+  // their own device-driver round-trip, which was pushing the real on-device gap
   // past Instagram's double-tap recognition window (same root cause as the
   // automated Check Feed like bug — see androidManager.doubleTap).
   const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -1366,8 +1366,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
   const pendingSingleTapRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const DOUBLE_TAP_MS = 350;
   const DOUBLE_TAP_PX = 40; // phone-coordinate pixels
-  // A stationary hold longer than this fires as a long-press (zero-distance
-  // 2000ms swipe) rather than a regular tap.  600ms is well above the longest
+  // A stationary hold longer than this fires as a native UiAutomator2
+  // long-click rather than a regular tap.  600ms is well above the longest
   // intentional fast-tap (~200ms) and well below an accidental hold.
   const LONG_PRESS_MS = 600;
 
@@ -1545,9 +1545,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       }
 
       // ── Long-press — stationary hold ≥ 600ms ────────────────────────────
-      // A zero-distance swipe with a 2000ms duration is the standard ADB
-      // idiom for a long-press (the same as switchToInstagramAccount uses to
-      // open the account switcher).  Without this path, holding on the mirror
+      // The backend dispatches a native UiAutomator2 long-click. Without this
+      // path, holding on the mirror
       // always resolved to a regular tap, which opened the profile tab instead
       // of triggering the account switcher, context menus, etc.
       if (durationMs >= LONG_PRESS_MS) {
@@ -1740,8 +1739,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           ? await electronClipboard().catch(() => "")
           : await navigator.clipboard.readText().catch(() => "");
         if (text) {
-          // Mirror Paste types the desktop clipboard value through real taps
-          // on the phone's saved Android keyboard calibration map.
+          // Mirror Paste uses the same UiAutomator2 input path as other
+          // clipboard actions; it does not need a keyboard calibration map.
           const r = await fetch(`${base}/input/clipboard-paste`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -2364,13 +2363,9 @@ function EmptyShell({ idx }: { idx: number }) {
 
 // ─── Phone slot ───────────────────────────────────────────────────────────────
 
-// ─── Keyboard Calibration Dialog ─────────────────────────────────────────────
-//
-// One-time per-device calibration: walks through each keyboard key, waits for
-// the user to physically tap it, captures the raw screen coordinate via
-// `adb shell getevent`, and stores label → {x,y} for that device.
-// The API server then uses these stored positions to fire real `input tap`
-// events when the bot needs to type — indistinguishable from a human tap.
+// ─── Legacy Keyboard Calibration Dialog ─────────────────────────────────────
+// Retained temporarily for old saved maps; it is no longer mounted. Mirror
+// text entry now goes through UiAutomator2 and needs no keyboard calibration.
 
 const CALIB_GROUPS: Array<{
   name: string;
@@ -3656,7 +3651,6 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
 
   const [clickTestMode, setClickTestMode] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
-  const [showCalibration, setShowCalibration] = useState(false);
   const [showNavigationCalibration, setShowNavigationCalibration] = useState(false);
   const [calibrationPosition, setCalibrationPosition] = useState<CalibrationPosition>(null);
   const [showManualMedia, setShowManualMedia] = useState(false);
@@ -4328,7 +4322,6 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
           <div className="w-px h-4 bg-white/10" />
            <NavBtn icon={<Power       className="w-3 h-3" />}     label={manualPowerActuallyOn ? "Power off" : "Power on"}  onClick={toggleManualPower} />
           <div className="w-px h-4 bg-white/10" />
-          <NavBtn icon={<Keyboard    className="w-3 h-3" />}     label="Keyboard" onClick={() => setShowCalibration(true)} />
             <NavBtn icon={<Settings2   className="w-3 h-3" />}     label="Controls" onClick={() => setShowNavigationCalibration(true)} />
         </div>
       )}
@@ -4339,19 +4332,6 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
           onLog={onLog}
           open={showManualMedia}
           onClose={() => setShowManualMedia(false)}
-        />
-      )}
-
-      {phone && (
-        <CalibrationDialog
-          serial={phone.serial}
-          open={showCalibration}
-          onOpenChange={nextOpen => {
-            setShowCalibration(nextOpen);
-            if (!nextOpen) setCalibrationPosition(null);
-          }}
-          onLog={onLog}
-          onCalibrationPosition={setCalibrationPosition}
         />
       )}
 

@@ -11,7 +11,7 @@ import { beginStartupPhase } from "../diagnostics/startupTiming";
 import { resolveAdbTransportArgs } from "./adbTransportRegistry";
 import * as recorder from "./sessionRecorder";
 import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
-import { runUiautomator2Input, runUiautomator2InputSync } from "./uiautomator2Input";
+import { runUiautomator2Input } from "./uiautomator2Input";
 import {
   loadWhatsAppSentNumberIndex,
   normalizeWhatsAppPhoneNumber,
@@ -1992,10 +1992,11 @@ export async function runSmsContactSelection(
         return { xml: pageXml, changed: false, error: `A safe ${scrollPixels}-pixel contact-list scroll is unavailable` };
       }
       const beforeKey = contactPageKey(pageXml);
-      await runAdb(adb, [
-        "-s", serial, "shell", "input", "swipe",
-        String(x), String(startY), String(x), String(endY), "300",
-      ], 7000);
+      await runInputShell(
+        serial,
+        ["swipe", String(x), String(startY), String(x), String(endY), "300"],
+        "scroll-sms-contact-picker",
+      );
       await wait(settleRecheckMs);
       let nextXml = await _uiDump(adb, serial);
       if (!isSmsContactPicker(nextXml)) {
@@ -2326,10 +2327,11 @@ export async function runWhatsAppApp(
       visibleRows: rows.length,
       swipe: { x, startY, endY, actualTravel, durationMs },
     });
-    await runAdb(adb, [
-      "-s", serial, "shell", "input", "swipe",
-      String(x), String(startY), String(x), String(endY), String(durationMs),
-    ], 7000);
+    await runInputShell(
+      serial,
+      ["swipe", String(x), String(startY), String(x), String(endY), String(durationMs)],
+      "scroll-whatsapp-contact-list",
+    );
     await _sleep(settleMs);
     const nextXml = await _uiDump(adb, serial);
     const afterKey = contactPageKey(nextXml);
@@ -2344,10 +2346,11 @@ export async function runWhatsAppApp(
         afterPageKey: afterKey,
         actualTravel,
       });
-      await runAdb(adb, [
-        "-s", serial, "shell", "input", "swipe",
-        String(x), String(endY), String(x), String(startY), String(durationMs),
-      ], 7000);
+      await runInputShell(
+        serial,
+        ["swipe", String(x), String(endY), String(x), String(startY), String(durationMs)],
+        "restore-whatsapp-contact-list",
+      );
       await _sleep(settleMs);
       const recoveredXml = await _uiDump(adb, serial);
       const recovered = contactPageKey(recoveredXml) === beforeKey;
@@ -2406,7 +2409,7 @@ export async function runWhatsAppApp(
   };
 
   const pressBack = async () => {
-    await runAdb(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"], 4000);
+    await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "whatsapp-back");
     await _sleep(500);
   };
 
@@ -2808,7 +2811,7 @@ export async function runWhatsAppApp(
 
       xml = await _uiDump(adb, serial);
       // WhatsApp's message field is the live `entry` EditText. It is already
-      // focused by the normal tap above, so use direct ADB text input. Do not
+      // focused by the normal tap above, so use UiAutomator2 text entry. Do not
       // open the long-press edit menu: on Xiaomi this shows Autofill instead
       // of Paste and wastes up to 20 seconds before the verified fallback.
       const composer = parseWhatsAppLiveNodes(xml).find(node =>
@@ -3436,7 +3439,7 @@ export async function runChromeApp(
         "Open the homepage",
       );
       if (homePos) {
-        _adbTap(adb, serial, homePos.x, homePos.y);
+        await _adbTap(adb, serial, homePos.x, homePos.y);
         steps.push("Chrome: tapped home button — navigating to homepage");
         await _sleep(1500); // wait for NTP / Discover feed to load
         xml = await _uiDump(adb, serial); // re-dump: page changed after home tap
@@ -3480,7 +3483,7 @@ export async function runChromeApp(
       }
 
       if (continuePos) {
-        _adbTap(adb, serial, continuePos.x, continuePos.y);
+        await _adbTap(adb, serial, continuePos.x, continuePos.y);
         steps.push("Chrome FRE: tapped Continue");
         await _sleep(1500);
       } else {
@@ -3505,7 +3508,7 @@ export async function runChromeApp(
           "No thanks",
         );
         if (noThanksPos) {
-          _adbTap(adb, serial, noThanksPos.x, noThanksPos.y);
+          await _adbTap(adb, serial, noThanksPos.x, noThanksPos.y);
           steps.push("Chrome FRE page 2: tapped No, thanks");
           await _sleep(1200);
         } else {
@@ -3530,7 +3533,7 @@ export async function runChromeApp(
           "No thanks",
         );
         if (noPos) {
-          _adbTap(adb, serial, noPos.x, noPos.y);
+          await _adbTap(adb, serial, noPos.x, noPos.y);
           steps.push("Chrome FRE page 3: tapped No, thanks");
           await _sleep(1200);
         } else {
@@ -3554,7 +3557,7 @@ export async function runChromeApp(
           "More",
         );
         if (morePos) {
-          _adbTap(adb, serial, morePos.x, morePos.y);
+          await _adbTap(adb, serial, morePos.x, morePos.y);
           steps.push("Chrome FRE page 4: tapped More");
           await _sleep(1200);
 
@@ -3567,7 +3570,7 @@ export async function runChromeApp(
             "Got it",
           );
           if (gotItPos) {
-            _adbTap(adb, serial, gotItPos.x, gotItPos.y);
+            await _adbTap(adb, serial, gotItPos.x, gotItPos.y);
             steps.push("Chrome FRE page 4b: tapped Got it");
             await _sleep(1200);
           } else {
@@ -3604,7 +3607,7 @@ export async function runChromeApp(
           "No thanks",
         );
         if (noThanksPos) {
-          _adbTap(adb, serial, noThanksPos.x, noThanksPos.y);
+          await _adbTap(adb, serial, noThanksPos.x, noThanksPos.y);
           steps.push("Chrome: tapped No, thanks (notification promo)");
           await _sleep(1000);
         } else {
@@ -3684,7 +3687,7 @@ export async function runChromeApp(
         "Open the homepage",
       );
       if (homeButton) {
-        _adbTap(adb, serial, homeButton.x, homeButton.y);
+        await _adbTap(adb, serial, homeButton.x, homeButton.y);
         await _sleep(1300);
       } else {
         await keyevent(serial, 4);
@@ -3750,7 +3753,7 @@ export async function runChromeApp(
         return;
       }
 
-      _adbTap(adb, serial, searchField.x, searchField.y);
+      await _adbTap(adb, serial, searchField.x, searchField.y);
       await _sleep(300);
       await typeViaOnscreenKeyboard(serial, query, opts!.typingProfile, msg => steps.push(`Chrome manual search: ${msg}`));
       await keyevent(serial, 66); // KEYCODE_ENTER
@@ -3776,7 +3779,7 @@ export async function runChromeApp(
       if (manualSearchLinkPctMax > 0 && Math.random() * 100 < linkPct) {
         const resultLink = findGoogleResultLink(resultXml);
         if (resultLink) {
-          _adbTap(adb, serial, resultLink.x, resultLink.y);
+          await _adbTap(adb, serial, resultLink.x, resultLink.y);
           const dwellSeconds = randomRange(manualSearchDwellMin, manualSearchDwellMax);
           steps.push(`Chrome manual search ${searchNumber}/${totalSearches}: opened a confirmed result link; dwelling ${dwellSeconds.toFixed(1)}s`);
           await _sleep(Math.round(dwellSeconds * 1000));
@@ -3933,7 +3936,7 @@ export async function runChromeApp(
 
         const story = rows[Math.floor(Math.random() * rows.length)];
         usedCenters.add(`${story.x},${story.y}`);
-        _adbTap(adb, serial, story.x, story.y);
+        await _adbTap(adb, serial, story.x, story.y);
         await _sleep(1800 + Math.floor(Math.random() * 1200));
 
         const afterUrl = readChromeUrl(await _uiDump(adb, serial));
@@ -3978,7 +3981,7 @@ export async function runChromeApp(
         const cookieXml = await _uiDump(adb, serial);
         const acceptPos = _findCookieAcceptButton(cookieXml);
         if (acceptPos) {
-          _adbTap(adb, serial, acceptPos.x, acceptPos.y);
+          await _adbTap(adb, serial, acceptPos.x, acceptPos.y);
           steps.push(`Chrome story ${tapNum}: cookie/consent banner detected — tapped accept`);
           await _sleep(900); // brief wait for banner to dismiss and page to settle
         } else {
@@ -3998,8 +4001,7 @@ export async function runChromeApp(
             low.includes("we and our") ||
             low.includes("our partners");
           if (hasBanner) {
-            spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"],
-              { encoding: "utf8", timeout: 5000 });
+            await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "chrome-story-exit-banner");
             steps.push(`Chrome story ${tapNum}: cookie banner detected but no accept button found — pressed Back`);
             await _sleep(800 + Math.floor(Math.random() * 400));
             return; // skip article scroll; feed loop resumes normally
@@ -4034,11 +4036,10 @@ export async function runChromeApp(
           const { w: alw, h: alh } = _getScreenSize(articleXml);
           const linkPos = _findChromeInternalLink(articleXml, alw, alh);
           if (linkPos) {
-            _adbTap(adb, serial, linkPos.x, linkPos.y);
+            await _adbTap(adb, serial, linkPos.x, linkPos.y);
             steps.push(`Chrome story ${tapNum}: tapped internal link at (${linkPos.x},${linkPos.y})`);
             await _sleep(1800 + Math.floor(Math.random() * 1200)); // wait for linked page to load
-            spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"],
-              { encoding: "utf8", timeout: 5000 }); // back from internal link → article
+            await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "chrome-story-return-to-article");
             await _sleep(700 + Math.floor(Math.random() * 600));
           } else {
             steps.push(`Chrome story ${tapNum}: internal link roll fired but no link found`);
@@ -4047,8 +4048,7 @@ export async function runChromeApp(
       }
       // ──────────────────────────────────────────────────────────────────────
 
-      spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"],
-        { encoding: "utf8", timeout: 5000 });
+      await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "chrome-story-return-to-feed");
       await _sleep(800 + Math.floor(Math.random() * 700)); // 0.8–1.5 s for feed to re-render
     };
 
@@ -4063,7 +4063,7 @@ export async function runChromeApp(
         "Open the homepage",
       );
       if (homePos) {
-        _adbTap(adb, serial, homePos.x, homePos.y);
+        await _adbTap(adb, serial, homePos.x, homePos.y);
         steps.push(`Chrome ${label}: pressed Home button — navigating to homepage`);
         await _sleep(1500);
       } else {
@@ -4132,7 +4132,7 @@ export async function runChromeApp(
           const cards = _findChromeFeedCards(feed.xml, feed.sw);
           if (cards.length > 0) {
             const card = cards[Math.floor(Math.random() * cards.length)];
-            _adbTap(adb, serial, card.x, card.y);
+            await _adbTap(adb, serial, card.x, card.y);
             steps.push(`Chrome feed: story tap ${tapNum}/${storyTapTotal}`);
             await readAndBack(tapNum);
           } else {
@@ -4312,7 +4312,7 @@ export async function runYoutubeApp(
         "Don\u2019t allow",
       );
       if (denyPos) {
-        _adbTap(adb, serial, denyPos.x, denyPos.y);
+        await _adbTap(adb, serial, denyPos.x, denyPos.y);
         steps.push("YouTube: tapped Don't allow");
         await _sleep(800);
       } else {
@@ -4385,7 +4385,7 @@ export async function runYoutubeApp(
             const cards = _findYoutubeVideoCards(cardXml, cardH);
             if (cards.length > 0) {
               const card = cards[Math.floor(Math.random() * cards.length)];
-              _adbTap(adb, serial, card.x, card.y);
+              await _adbTap(adb, serial, card.x, card.y);
               steps.push(`YouTube: tapped video card at (${card.x},${card.y})`);
               await _sleep(2500 + Math.floor(Math.random() * 1500));
               const afterXml = await _uiDump(adb, serial);
@@ -4415,14 +4415,13 @@ export async function runYoutubeApp(
                     const adXml = await _uiDump(adb, serial);
                     const skipBtn = _findElem(adXml, "skip_ad_button", "Skip ad", "Skip");
                     if (skipBtn) {
-                      _adbTap(adb, serial, skipBtn.x, skipBtn.y);
+                      await _adbTap(adb, serial, skipBtn.x, skipBtn.y);
                       steps.push(`YouTube: skipped ad at ~${Math.round(watchedMs / 1000)}s`);
                       await _sleep(500 + Math.floor(Math.random() * 300));
                     }
                   }
                 }
-                spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"],
-                  { encoding: "utf8", timeout: 5000 });
+                await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "youtube-return-after-video");
                 steps.push("YouTube: video confirmed opened — pressed Back");
                 await _sleep(800 + Math.floor(Math.random() * 600));
               } else {
@@ -4466,7 +4465,7 @@ export async function runYoutubeApp(
             const { h: ytScreenH } = getScreenSize(serial);
             const miniCloseBtn = _findElem(preNavXml, "Close");
             if (miniCloseBtn && miniCloseBtn.y > ytScreenH * 0.5) {
-              _adbTap(adb, serial, miniCloseBtn.x, miniCloseBtn.y);
+              await _adbTap(adb, serial, miniCloseBtn.x, miniCloseBtn.y);
               steps.push("YouTube: dismissed mini-player (tapped X close button)");
               await _sleep(900 + Math.floor(Math.random() * 400));
             }
@@ -4475,7 +4474,7 @@ export async function runYoutubeApp(
             const navXml = await _uiDump(adb, serial);
             const shortsBtn = _findElem(navXml, "Shorts");
             if (shortsBtn) {
-              _adbTap(adb, serial, shortsBtn.x, shortsBtn.y);
+              await _adbTap(adb, serial, shortsBtn.x, shortsBtn.y);
               steps.push("YouTube: tapped Shorts button");
               await _sleep(2000); // wait for Shorts feed to load
 
@@ -4496,7 +4495,7 @@ export async function runYoutubeApp(
                   const likeXml = await _uiDump(adb, serial);
                   const likeBtn = _findElem(likeXml, " likes");
                   if (likeBtn) {
-                    _adbTap(adb, serial, likeBtn.x, likeBtn.y);
+                    await _adbTap(adb, serial, likeBtn.x, likeBtn.y);
                     steps.push(`YouTube Shorts: liked ${shortLabel}`);
                     await _sleep(500 + Math.floor(Math.random() * 300));
                   } else {
@@ -4609,7 +4608,7 @@ export async function acceptUsbPhoneDataDialog(serial: string): Promise<boolean>
     return false;
   }
 
-  _adbTap(adb, serial, allowPos.x, allowPos.y);
+  await _adbTap(adb, serial, allowPos.x, allowPos.y);
   await _sleep(600);
   logger.info({ serial }, "[android-usb] accepted phone-data access dialog");
   return true;
@@ -4633,7 +4632,7 @@ export async function dismissAdsChoiceDialog(
   // 1. "Get started"
   let pos = _findElem(xml, "Get started", "GET STARTED");
   if (!pos) return { dismissed: false, steps };
-  _adbTap(adb, serial, pos.x, pos.y);
+  await _adbTap(adb, serial, pos.x, pos.y);
   steps.push("ads-choice: tapped Get started");
   await _sleep(800); // reduced from 1200ms — UI transition is faster than worst-case
 
@@ -4653,7 +4652,7 @@ export async function dismissAdsChoiceDialog(
     const selectedMarkerIdx = freeIdx !== -1 ? xml.indexOf("Radio button . Selected", freeIdx) : -1;
     const alreadySelected = selectedMarkerIdx !== -1 && (selectedMarkerIdx - freeIdx) < 600;
     if (!alreadySelected) {
-      _adbTap(adb, serial, pos.x, pos.y);
+      await _adbTap(adb, serial, pos.x, pos.y);
       steps.push("ads-choice: selected Use for free with ads");
       await _sleep(400); // reduced from 500ms
       xml = await _uiDump(adb, serial);
@@ -4663,7 +4662,7 @@ export async function dismissAdsChoiceDialog(
   }
   pos = _findElem(xml, "Continue", "CONTINUE");
   if (pos) {
-    _adbTap(adb, serial, pos.x, pos.y);
+    await _adbTap(adb, serial, pos.x, pos.y);
     steps.push("ads-choice: tapped Continue");
     await _sleep(800); // reduced from 1200ms
     xml = await _uiDump(adb, serial);
@@ -4672,7 +4671,7 @@ export async function dismissAdsChoiceDialog(
   // 3. "Agree" on the final confirmation page
   pos = _findElem(xml, "Agree", "AGREE", "I agree", "Allow");
   if (pos) {
-    _adbTap(adb, serial, pos.x, pos.y);
+    await _adbTap(adb, serial, pos.x, pos.y);
     steps.push("ads-choice: tapped Agree");
     await _sleep(800); // reduced from 1200ms
   }
@@ -4723,7 +4722,7 @@ export async function dismissInstagramInterstitials(
   if (isUsbPhoneDataDialog) {
     const allowPos = _findElem(xml, "Allow");
     if (allowPos) {
-      _adbTap(adb, serial, allowPos.x, allowPos.y);
+      await _adbTap(adb, serial, allowPos.x, allowPos.y);
       await _sleep(600);
       logger.info({ serial }, "[android-usb] accepted phone-data access dialog");
       return "USB phone-data access — Allow";
@@ -4773,7 +4772,7 @@ export async function dismissInstagramInterstitials(
     const safeMinY = Math.max(2, Math.round(safeMaxY * 0.35));
     const scrimX = Math.round(_csW * (0.20 + Math.random() * 0.60));
     const scrimY = Math.round(safeMinY + Math.random() * Math.max(1, safeMaxY - safeMinY));
-    _adbTap(adb, serial, scrimX, scrimY);
+    await _adbTap(adb, serial, scrimX, scrimY);
     await _sleep(400);
     return `Collect the posts you love — scrim tap (${scrimX},${scrimY}), sheetTop=${collectionSheetTop}`;
   }
@@ -4786,7 +4785,7 @@ export async function dismissInstagramInterstitials(
   if (xml.includes('text="Sharing posts"')) {
     const okPos = _findElem(xml, "OK");
     if (okPos) {
-      _adbTap(adb, serial, okPos.x, okPos.y);
+      await _adbTap(adb, serial, okPos.x, okPos.y);
       await _sleep(600);
       return "Sharing posts — OK";
     }
@@ -4818,7 +4817,7 @@ export async function dismissInstagramInterstitials(
     // action on builds with different wrapper hit targets.
     const okPos = _findLiveNodeByExactResIdAndText(xml, "primary_button", "OK");
     if (okPos) {
-      _adbTap(adb, serial, okPos.x, okPos.y);
+      await _adbTap(adb, serial, okPos.x, okPos.y);
       await _sleep(600);
       logger.info({ serial }, "[instagram] shared-Facebook story dialog detected — tapped OK");
       return "Interacting with content from Facebook — OK";
@@ -4842,7 +4841,7 @@ export async function dismissInstagramInterstitials(
   ) {
     const allowPos = _findElem(xml, "Allow all cookies");
     if (allowPos) {
-      _adbTap(adb, serial, allowPos.x, allowPos.y);
+      await _adbTap(adb, serial, allowPos.x, allowPos.y);
       await _sleep(600);
       return "Cookie consent — Allow all cookies";
     }
@@ -4906,7 +4905,7 @@ export async function dismissInstagramInterstitials(
       if (isSuggestionShelf) continue;
     }
 
-    _adbTap(adb, serial, pos.x, pos.y);
+    await _adbTap(adb, serial, pos.x, pos.y);
     await _sleep(600);
     return label;
   }
@@ -4999,21 +4998,6 @@ function randomUUID(): string {
   return `${hex()}${hex()}-${hex()}-4${hex().slice(1)}-${(Math.floor(Math.random() * 4) + 8).toString(16)}${hex().slice(1)}-${hex()}${hex()}${hex()}`;
 }
 
-function escapeForAdbInput(s: string): string {
-  return s
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "\\'")
-    .replace(/"/g, '\\"')
-    .replace(/ /g, "%s")
-    .replace(/&/g, "\\&")
-    .replace(/\$/g, "\\$")
-    .replace(/`/g, "\\`")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)")
-    .replace(/</g, "\\<")
-    .replace(/>/g, "\\>");
-}
-
 function getUiAutomatorKey(key: string): string | number {
   const normalized = key.trim().toUpperCase();
   const named: Record<string, string> = {
@@ -5023,16 +5007,23 @@ function getUiAutomatorKey(key: string): string | number {
     KEYCODE_DPAD_RIGHT: "right",
     KEYCODE_DPAD_UP: "up",
     KEYCODE_DPAD_DOWN: "down",
+    KEYCODE_DPAD_CENTER: "center",
     KEYCODE_ENTER: "enter",
     KEYCODE_DEL: "delete",
     KEYCODE_BACKSPACE: "delete",
     KEYCODE_MENU: "menu",
     KEYCODE_SEARCH: "search",
-    KEYCODE_PASTE: "paste",
     KEYCODE_APP_SWITCH: "recent",
     KEYCODE_VOLUME_UP: "volume_up",
     KEYCODE_VOLUME_DOWN: "volume_down",
     KEYCODE_POWER: "power",
+    KEYCODE_WAKEUP: "224",
+    KEYCODE_SLEEP: "223",
+    KEYCODE_SELECT_ALL: "169",
+    KEYCODE_COPY: "278",
+    KEYCODE_CUT: "277",
+    KEYCODE_PASTE: "279",
+    KEYCODE_FORWARD_DEL: "112",
   };
   if (named[normalized]) return named[normalized];
   if (normalized === "KEYCODE_MOVE_END") return 123;
@@ -5040,7 +5031,10 @@ function getUiAutomatorKey(key: string): string | number {
   return /^\d+$/.test(normalized) ? Number(normalized) : normalized.toLowerCase();
 }
 
-function getUiAutomatorAction(args: string[], label: string): Record<string, unknown> {
+function getUiAutomatorAction(
+  args: string[],
+  label: string,
+): Record<string, unknown> & { action: string } {
   const operation = args[0]?.toLowerCase();
   if (operation === "tap" && args.length >= 3) {
     return { action: "tap", x: Number(args[1]), y: Number(args[2]) };
@@ -5204,11 +5198,23 @@ export async function inputText(serial: string, text: string): Promise<void> {
  * Type text through the UiAutomator2 helper with a humanized pause between
  * characters. Bulk inputText() remains available when pacing is not needed.
  */
-export async function inputTextHumanized(serial: string, text: string): Promise<void> {
+export async function inputTextHumanized(
+  serial: string,
+  text: string,
+  timing?: { delayMinMs?: number; delayMaxMs?: number },
+): Promise<void> {
   await runWithDeviceInputGate(serial, () =>
     runUiautomator2Input(
       serial,
-      { action: "send_keys_humanized", text, delayMinMs: 150, delayMaxMs: 1500 },
+      {
+        action: "send_keys_humanized",
+        text,
+        delayMinMs: Math.max(0, Math.round(timing?.delayMinMs ?? 150)),
+        delayMaxMs: Math.max(
+          Math.max(0, Math.round(timing?.delayMinMs ?? 150)),
+          Math.round(timing?.delayMaxMs ?? 1500),
+        ),
+      },
       5 * 60_000,
     ),
   );
@@ -5380,20 +5386,8 @@ export async function tap(
 /**
  * Instagram's like gesture needs two taps close enough together to be
  * recognised as a double-tap (its GestureDetector double-tap window is a
- * few hundred ms). The previous implementation called `tap()` twice, each
- * of which is its own `spawnSync adb shell` round-trip — spawning a process
- * and talking to the adb server/USB link typically costs 100-300ms *per
- * call* on top of the explicit delay between them, so the real gap between
- * the two on-device taps was often 300-600ms+ and Instagram registered them
- * as two independent single taps (no like) instead of a double-tap.
- *
- * Fixing this requires both taps to happen inside a *single* adb shell
- * invocation, with the pause done on-device (`sleep`) rather than in two
- * separate host-side spawns — that keeps the on-device gap tight and
- * consistent regardless of adb/USB latency. The inter-tap delay is randomized
- * between 35 ms and 120 ms and is logged for every gesture. Reel media can
- * begin its single-tap open transition quickly, so the upper bound must stay
- * well below the previous 250 ms ceiling.
+ * Both taps are dispatched as one UiAutomator2 action so host process startup
+ * latency cannot widen the inter-tap gap.
  */
 export async function doubleTap(
   serial: string,
@@ -5403,8 +5397,6 @@ export async function doubleTap(
   targetBounds?: { x1: number; y1: number; x2: number; y2: number },
 ): Promise<void> {
   await runWithDeviceInputGate(serial, async () => {
-  const tools = await detectToolsetAsync();
-  const adb = requireTool(tools.adb, "adb");
   // Choose one offset for the whole gesture, not a separate offset per tap.
   // Both taps must land together closely enough for Android/Instagram to
   // recognize a double-tap. Keep the offset inside the logical display.
@@ -5421,7 +5413,6 @@ export async function doubleTap(
     ? Math.max(Math.round(targetBounds.y1), Math.min(Math.round(targetBounds.y2), Math.round(y) + offsetY))
     : displayClampY(Math.round(y) + offsetY);
   const interTapDelayMs = 35 + Math.floor(Math.random() * 86);
-  const interTapDelaySeconds = (interTapDelayMs / 1000).toFixed(3);
   logger.info(
     {
       serial,
@@ -5442,18 +5433,13 @@ export async function doubleTap(
     `dispatched=(${dispatchedX},${dispatchedY}) offset=(${dispatchedX - Math.round(x)},${dispatchedY - Math.round(y)}) ` +
     `— inter-tap delay ${interTapDelayMs}ms`,
   );
-  const cmd = `input tap ${dispatchedX} ${dispatchedY}; sleep ${interTapDelaySeconds}; input tap ${dispatchedX} ${dispatchedY}`;
   try {
-    const r = await execFileP(adb, ["-s", serial, "shell", cmd], {
-      encoding: "utf8",
-      timeout: 5000,
-    } as any);
-    const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
-    if (/error|exception|permission denied/i.test(out)) {
-      throw new Error(out);
-    }
+    await runUiautomator2Input(
+      serial,
+      { action: "double_tap", x: dispatchedX, y: dispatchedY, interTapDelayMs },
+    );
   } catch (error: any) {
-    throw new Error(`adb shell double-tap failed: ${error?.message ?? "adb failed"}`);
+    throw new Error(`UiAutomator2 double-tap failed: ${error?.message ?? "input failed"}`);
   }
   });
 }
@@ -5535,12 +5521,8 @@ export async function swipe(
 }
 
 /**
- * Dispatch a stationary hold to a validated fixed-control coordinate.
- *
- * This deliberately does not use swipe(). Generic swipes are clamped away
- * from Android's edge gesture areas, but Instagram's bottom Profile control
- * legitimately lives near the bottom edge. Reusing swipe() here changes the
- * calibrated target before ADB receives it.
+ * Dispatch a stationary hold to a validated fixed-control coordinate through
+ * UiAutomator2's native long-press operation.
  */
 export async function longPressAtPoint(
   serial: string,
@@ -5557,17 +5539,13 @@ export async function longPressAtPoint(
     dispatchedAt: [dispatchedX, dispatchedY],
     durationMs: duration,
   }, "[mobile-input] fixed-control long-press dispatch");
-  await runInputShell(
-    serial,
-    [
-      "swipe",
-      String(dispatchedX),
-      String(dispatchedY),
-      String(dispatchedX),
-      String(dispatchedY),
-      String(duration),
-    ],
-    "fixed-control-long-press",
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, {
+      action: "long_press",
+      x: dispatchedX,
+      y: dispatchedY,
+      durationMs: duration,
+    }),
   );
 }
 
@@ -5608,8 +5586,8 @@ export function getScreenSize(serial: string): { w: number; h: number } {
     if ((wm.status ?? 0) !== 0 && isAndroidDeviceUnavailableError({ message: out })) {
       throw new AndroidDeviceUnavailableError(serial, "screen-size probe");
     }
-    // UIAutomator accessibility-tree coordinates and `adb shell input tap` both use
-    // the display's OVERRIDE (logical) coordinate space, not the physical pixel space.
+    // UiAutomator2 actions and accessibility-tree coordinates both use the
+    // display's OVERRIDE (logical) coordinate space, not the physical pixel space.
     // `wm size` on Xiaomi / OEM devices often prints:
     //   Physical size: 1080x2400
     //   Override size: 720x1280
@@ -5681,7 +5659,7 @@ export async function getScreenSizeDiagnostics(serial: string): Promise<{
 
 /**
  * Async counterpart for the hot gesture path. A synchronous `wm size` probe
- * before every swipe can pause the API process while ADB is busy on Windows.
+ * before every swipe can pause the API process while the device is busy.
  * Display dimensions are stable during a session, so cache them briefly and
  * coalesce concurrent probes per device. Probe failures stay explicit: gesture
  * callers must not silently tap using a guessed coordinate space.
@@ -5740,13 +5718,12 @@ export async function getBottomLeftHomeFallback(serial: string): Promise<{ x: nu
   };
 }
 
-// A raw KEYCODE_POWER (26) is a *toggle* — if the screen happened to already
-// be on when a cycle starts, "pressing power to wake it" would instead turn
-// it off, and every step after that runs blind against a black screen. Using
-// the explicit WAKEUP/SLEEP keycodes gets the same real-world effect (screen
-// on at the start of a cycle, screen off at the end) without that race.
+// Use UiAutomator2's explicit screen methods so wake/sleep never relies on an
+// ADB-injected input event.
 export async function wakeScreen(serial: string): Promise<void> {
-  await keyevent(serial, 224); // KEYCODE_WAKEUP
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "screen_on" }),
+  );
 }
 
 export type VerifiedWakeResult = {
@@ -5807,8 +5784,8 @@ export type ScreenTimeoutLease = {
  *
  * Some OEMs can leave a very short screen_off_timeout behind. In that case
  * KEYCODE_WAKEUP can succeed, but the display may go dark again while the
- * following unlock swipe is still waiting for its screen-size probe and ADB
- * input gate. The lease is intentionally scoped to the cycle and restored by
+ * following unlock swipe is still waiting for its screen-size probe and input
+ * gate. The lease is intentionally scoped to the cycle and restored by
  * the caller.
  */
 export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTimeoutLease> {
@@ -5856,7 +5833,9 @@ export async function restoreScreenTimeoutLease(
 }
 
 export async function sleepScreen(serial: string): Promise<void> {
-  await keyevent(serial, 223); // KEYCODE_SLEEP
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "screen_off" }),
+  );
 }
 
 export type KeyguardState = {
@@ -6071,20 +6050,26 @@ async function replayRecordedAppCloseGestureMacro(
 ): Promise<number> {
   const swipes = Array.isArray(macro?.swipes) ? macro.swipes.slice(0, 2) : [];
   if (swipes.length === 0) return 0;
-  const tools = detectToolset();
-  const adb = requireTool(tools.adb, "adb");
   const { w, h } = getScreenSize(serial);
   const pixel = (value: number, size: number) =>
     Math.max(0, Math.min(size - 1, Math.round(value * (size - 1))));
   for (let index = 0; index < swipes.length; index++) {
     const step = swipes[index];
     const durationMs = Math.max(1, Math.min(30_000, Math.round(step.durationMs)));
-    await runAdbStrict(adb, [
-      "-s", serial, "shell", "input", "swipe",
-      String(pixel(step.x1, w)), String(pixel(step.y1, h)),
-      String(pixel(step.x2, w)), String(pixel(step.y2, h)),
-      String(durationMs),
-    ], Math.min(35_000, Math.max(5_000, durationMs + 5_000)));
+    await runWithDeviceInputGate(serial, () =>
+      runUiautomator2Input(
+        serial,
+        {
+          action: "swipe",
+          x1: pixel(step.x1, w),
+          y1: pixel(step.y1, h),
+          x2: pixel(step.x2, w),
+          y2: pixel(step.y2, h),
+          durationMs,
+        },
+        Math.min(35_000, Math.max(5_000, durationMs + 5_000)),
+      ),
+    );
     if (index < swipes.length - 1) await _sleep(650);
   }
   return swipes.length;
@@ -10891,7 +10876,7 @@ export async function dismissStoriesArchivePopup(serial: string): Promise<boolea
       const bm = attrs.match(/bounds="([^"]+)"/);
       if (bm) {
         const c = _parseCenter(bm[1]);
-        if (c) { _adbTap(adb, serial, c.x, c.y); await _sleep(400); return true; }
+        if (c) { await _adbTap(adb, serial, c.x, c.y); await _sleep(400); return true; }
       }
     }
   }
@@ -12456,12 +12441,7 @@ export async function switchToInstagramAccount(
   if (switchMethod?.useProfileTabLongPress) {
     const holdDurationMs = Math.max(2000, Math.min(5000, Math.round(switchMethod.holdDurationMs ?? 2000)));
     onLog?.(`  ↳ Holding live Profile tab at (${profileTab.x},${profileTab.y}) for ${holdDurationMs}ms to open account sheet…`);
-    await runAdb(adbPath, [
-      "-s", serial, "shell", "input", "swipe",
-      String(profileTab.x), String(profileTab.y),
-      String(profileTab.x), String(profileTab.y),
-      String(holdDurationMs),
-    ], Math.max(12000, holdDurationMs + 4000));
+    await longPressAtPoint(serial, profileTab.x, profileTab.y, holdDurationMs);
     await _sleep(300 + Math.floor(Math.random() * 701));
     postHeaderTapXml = await _uiDump(adbPath, serial).catch(() => "");
     onLog?.(`  ↳ Profile-tab long-press result: xmlLength=${postHeaderTapXml.length}, hasAccountSheet=${/(?:account|switch|chooser|dialog|bottom_sheet|modal)/i.test(postHeaderTapXml)}`);
@@ -12669,10 +12649,11 @@ export async function switchToInstagramAccount(
          const durationMax = Math.min(500, Math.max(profile.durationMinMs, profile.durationMaxMs));
         const duration = Math.max(1, Math.round(durationMin + Math.random() * (durationMax - durationMin)));
         onLog?.(`  ↳ Account-list swipe mapped to sheet bounds: (${midX}, ${fromY}) → (${midX}, ${toY}) over ${duration}ms`);
-        await runAdb(adbPath, [
-          "-s", serial, "shell", "input", "swipe",
-          String(midX), String(fromY), String(midX), String(toY), String(duration),
-        ], 4000).catch(() => {});
+        await runInputShell(
+          serial,
+          ["swipe", String(midX), String(fromY), String(midX), String(toY), String(duration)],
+          "account-switcher-scroll",
+        ).catch(() => {});
          await _sleep(400 + Math.floor(Math.random() * 4601));
         xml = await _uiDump(adbPath, serial).catch(() => "");
         coords = _findVisibleAccountText(xml, switcherScreenHeight, clean, `@${clean}`);
@@ -13278,29 +13259,35 @@ function _getScreenSizeFromXml(xml: string): { w: number; h: number } | null {
   return m ? { w: +m[1], h: +m[2] } : null;
 }
 
-// Kept under the historical call-site name; no ADB input command is issued.
-function _adbTap(_adb: string, serial: string, x: number, y: number): void {
-  runUiautomator2InputSync(serial, { action: "tap", x: Math.round(x), y: Math.round(y) });
+// Kept under the historical call-site name; all touch input uses UiAutomator2.
+async function _adbTap(_adb: string, serial: string, x: number, y: number): Promise<void> {
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "tap", x: Math.round(x), y: Math.round(y) }),
+  );
 }
 
 async function _adbTapAsync(_adb: string, serial: string, x: number, y: number): Promise<void> {
-  await runUiautomator2Input(serial, { action: "tap", x: Math.round(x), y: Math.round(y) });
+  await _adbTap(_adb, serial, x, y);
 }
 
-function _adbType(_adb: string, serial: string, text: string): void {
-  runUiautomator2InputSync(serial, { action: "send_keys", text });
+async function _adbType(_adb: string, serial: string, text: string): Promise<void> {
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "send_keys", text }, 5 * 60_000),
+  );
 }
 
-function _clearField(_adb: string, serial: string): void {
-  runUiautomator2InputSync(serial, { action: "clear_text" });
+async function _clearField(_adb: string, serial: string): Promise<void> {
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "clear_text" }),
+  );
 }
 
 async function _tapField(adb: string, serial: string, pos: { x: number; y: number }, value: string): Promise<void> {
-  _adbTap(adb, serial, pos.x, pos.y);
+  await _adbTap(adb, serial, pos.x, pos.y);
   await _sleep(350);
-  _clearField(adb, serial);
+  await _clearField(adb, serial);
   await _sleep(200);
-  _adbType(adb, serial, value);
+  await _adbType(adb, serial, value);
   await _sleep(200);
 }
 
@@ -13371,12 +13358,12 @@ export async function configureDrony(
         _findByResId(xml, ":id/fab", ":id/add", ":id/add_proxy", ":id/button_add") ||
         _findElem(xml, "+", "Add", "NEW PROXY", "New proxy", "Add proxy");
       if (fabPos) {
-        _adbTap(adb, serial, fabPos.x, fabPos.y);
+        await _adbTap(adb, serial, fabPos.x, fabPos.y);
         steps.push("Tapped + (add proxy)");
       } else {
         // FAB has no text in many Drony builds — tap the bottom-right corner where it lives
         const scr = _getScreenSize(xml);
-        _adbTap(adb, serial, Math.floor(scr.w * 0.92), Math.floor(scr.h * 0.90));
+        await _adbTap(adb, serial, Math.floor(scr.w * 0.92), Math.floor(scr.h * 0.90));
         steps.push("Tapped FAB position (bottom-right)");
       }
       await _sleep(1500);
@@ -13388,7 +13375,7 @@ export async function configureDrony(
         const entryPos = _findByResId(xml, ":id/proxy_list", ":id/list_item", ":id/item") ||
           _findElem(xml, "Edit", "EDIT", "HTTP", "HTTPS", "SOCKS");
         if (entryPos) {
-          _adbTap(adb, serial, entryPos.x, entryPos.y);
+          await _adbTap(adb, serial, entryPos.x, entryPos.y);
           await _sleep(1200);
           xml = await _uiDump(adb, serial);
           hasForm = _findEditTextN(xml, 0) !== null;
@@ -13410,19 +13397,18 @@ export async function configureDrony(
         _findByResId(xml, ":id/proxy_type", ":id/type_spinner", ":id/protocol_spinner", ":id/spinner_type") ||
         _findElem(xml, "SOCKS5", "SOCKS4", "HTTP", "HTTPS", "None", "Type", "Protocol");
       if (typeSpinner) {
-        _adbTap(adb, serial, typeSpinner.x, typeSpinner.y);
+        await _adbTap(adb, serial, typeSpinner.x, typeSpinner.y);
         await _sleep(1000);
         const menuXml = await _uiDump(adb, serial);
         const typeOption = _findElem(menuXml, targetType);
         if (typeOption) {
-          _adbTap(adb, serial, typeOption.x, typeOption.y);
+          await _adbTap(adb, serial, typeOption.x, typeOption.y);
           await _sleep(700);
           xml = await _uiDump(adb, serial);
           steps.push(`Protocol set to ${targetType}`);
         } else {
           steps.push(`⚠ ${targetType} option not found in dropdown — check proxy type manually`);
-          spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"],
-            { encoding: "utf8", timeout: 3000 });
+          await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "drony-close-protocol-picker");
           await _sleep(500);
           xml = await _uiDump(adb, serial);
         }
@@ -13486,13 +13472,13 @@ export async function configureDrony(
         _findByResId(xml, ":id/save", ":id/ok", ":id/confirm", ":id/done", ":id/action_ok") ||
         _findElem(xml, "OK", "Save", "SAVE", "Done", "DONE", "Apply", "✓");
       if (savePos) {
-        _adbTap(adb, serial, savePos.x, savePos.y);
+        await _adbTap(adb, serial, savePos.x, savePos.y);
         await _sleep(1200);
         steps.push("Configuration saved");
       } else {
         // Toolbar OK is often top-right — tap there
         const scr2 = _getScreenSize(xml);
-        _adbTap(adb, serial, Math.floor(scr2.w * 0.95), Math.floor(scr2.h * 0.06));
+        await _adbTap(adb, serial, Math.floor(scr2.w * 0.95), Math.floor(scr2.h * 0.06));
         await _sleep(1000);
         steps.push("Tapped toolbar top-right (save fallback)");
       }
@@ -13508,11 +13494,11 @@ export async function configureDrony(
       _findByResId(xml, ":id/start_stop", ":id/power", ":id/toggle", ":id/vpn_toggle", ":id/btn_start", ":id/button_start") ||
       _findElem(xml, "OFF", "Stopped", "Tap to start", "START", "Start", "Enable", "Disabled");
     if (togglePos) {
-      _adbTap(adb, serial, togglePos.x, togglePos.y);
+      await _adbTap(adb, serial, togglePos.x, togglePos.y);
       steps.push("VPN toggle tapped");
     } else {
       // Drony's power button is typically at ~50% x, ~30% y
-      _adbTap(adb, serial, Math.floor(scr3.w * 0.50), Math.floor(scr3.h * 0.30));
+      await _adbTap(adb, serial, Math.floor(scr3.w * 0.50), Math.floor(scr3.h * 0.30));
       steps.push("Tapped power button position (centre-upper fallback)");
     }
     await _sleep(2000);
@@ -13521,7 +13507,7 @@ export async function configureDrony(
     xml = await _uiDump(adb, serial);
     const vpnOkPos = _findElem(xml, "OK", "Allow", "ACCEPT", "Yes");
     if (vpnOkPos && (xml.includes("VPN") || xml.toLowerCase().includes("network") || xml.toLowerCase().includes("connection"))) {
-      _adbTap(adb, serial, vpnOkPos.x, vpnOkPos.y);
+      await _adbTap(adb, serial, vpnOkPos.x, vpnOkPos.y);
       await _sleep(1000);
       steps.push("VPN permission accepted");
     }
@@ -13574,7 +13560,7 @@ export async function instagramSignup(serial: string, email: string): Promise<{ 
       _findElem(xml, "Get started", "GET STARTED", "Create new account", "Sign up for an account") ||
       _findByResId(xml, ":id/get_started_button", ":id/sign_up_button");
     if (getStartedPos) {
-      _adbTap(adb, serial, getStartedPos.x, getStartedPos.y);
+      await _adbTap(adb, serial, getStartedPos.x, getStartedPos.y);
       steps.push("Tapped Get Started");
       await _sleep(2500);
       xml = await _uiDump(adb, serial);
@@ -13587,7 +13573,7 @@ export async function instagramSignup(serial: string, email: string): Promise<{ 
       _findElem(xml, "Sign up with email or phone number", "Use email or phone", "Sign up with email", "Email") ||
       _findByResId(xml, ":id/email_phone_field", ":id/signup_with_email_button");
     if (emailLinkPos) {
-      _adbTap(adb, serial, emailLinkPos.x, emailLinkPos.y);
+      await _adbTap(adb, serial, emailLinkPos.x, emailLinkPos.y);
       steps.push("Selected email signup");
       await _sleep(2000);
       xml = await _uiDump(adb, serial);
@@ -13608,7 +13594,7 @@ export async function instagramSignup(serial: string, email: string): Promise<{ 
         _findElem(xml, "Next", "NEXT", "Continue", "CONTINUE") ||
         _findByResId(xml, ":id/next_button", ":id/button_continue");
       if (nextPos) {
-        _adbTap(adb, serial, nextPos.x, nextPos.y);
+        await _adbTap(adb, serial, nextPos.x, nextPos.y);
         steps.push("Tapped Next — complete signup manually (OTP, username, password)");
       } else {
         steps.push("Email filled — tap Next manually, then complete the remaining steps");
@@ -13665,7 +13651,7 @@ export async function installInstagramFromPlayStore(serial: string): Promise<{ o
       return { ok: false, steps, error: "Install button not found in Play Store. Make sure BlueStacks has internet access and is signed into a Google account." };
     }
 
-    _adbTap(adb, serial, installPos.x, installPos.y);
+    await _adbTap(adb, serial, installPos.x, installPos.y);
     steps.push("Tapped Install");
     await _sleep(2500);
 
@@ -13673,7 +13659,7 @@ export async function installInstagramFromPlayStore(serial: string): Promise<{ o
     xml = await _uiDump(adb, serial);
     const acceptPos = _findElem(xml, "Accept", "Continue", "OK", "Allow");
     if (acceptPos && (xml.toLowerCase().includes("account") || xml.toLowerCase().includes("permission") || xml.toLowerCase().includes("accept"))) {
-      _adbTap(adb, serial, acceptPos.x, acceptPos.y);
+      await _adbTap(adb, serial, acceptPos.x, acceptPos.y);
       steps.push("Accepted permissions dialog");
     }
 
@@ -15039,27 +15025,22 @@ export async function isInstagramSearchBarFocused(
   return false;
 }
 
-/**
- * Type text on the on-screen keyboard character by character.
- *
- * If a getevent calibration map has been saved for this device (via the
- * Keyboard Calibration tool in the UI), that map is used — each keystroke
- * is sent as `adb shell input tap x y`, a real OS touch event that Instagram
- * sees as a normal hardware keypress with no spoofing possible.
- *
- * Without a calibration map, falls back to UIAutomator accessibility-tree
- * key lookup. On MIUI devices where the IME window is invisible to
- * UIAutomator, that further falls back to `adb input text`.
- *
- * Precondition: the target text field must already be focused (keyboard
- * must be visible on screen) before this function is called.
- */
+/** Type into the already-focused phone field through the UiAutomator2 driver. */
 export async function typeViaOnscreenKeyboard(
   serial: string,
   text: string,
   typingProfile: TypingSpeedProfile,
   onLog?: (msg: string) => void,
 ): Promise<void> {
+  if (!text) return;
+  const minimum = Math.max(0, Math.round(typingProfile?.minMs ?? 150));
+  const maximum = Math.max(minimum, Math.round(typingProfile?.maxMs ?? 1500));
+  onLog?.(`[keyboard] entering ${text.length} character(s) through UiAutomator2`);
+  await inputTextHumanized(serial, text, { delayMinMs: minimum, delayMaxMs: maximum });
+  return;
+
+  // Unreachable legacy calibration implementation retained for compatibility.
+  // All live text entry returns through the UiAutomator2 path above.
   // ── Calibration-map path ───────────────────────────────────────────────────
   // If a getevent-calibrated key map exists for this device, use real tap
   // coordinates. Each keystroke is a real OS touch event — indistinguishable
@@ -15111,7 +15092,7 @@ export async function typeViaOnscreenKeyboard(
   throw new Error("Calibrated typing requires a saved keyboard calibration map");
 
   /* Unreachable legacy accessibility typing implementation retained below
-   * only for source-history context; all software typing must use calibration.
+   * only for source-history context; live text entry returns through UiAutomator2.
    */
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
@@ -15157,12 +15138,12 @@ export async function typeViaOnscreenKeyboard(
     if (keyMapMode === "symbols") return;
     const sym = keyMap.get("?123") ?? keyMap.get("123") ?? keyMap.get("!#1") ?? keyMap.get("&=<");
     if (sym) {
-      _adbTap(adb, serial, sym.x, sym.y);
+      await _adbTap(adb, serial, sym.x, sym.y);
     } else {
       const xml2 = await _uiDump(adb, serial);
       const symKey = _findByResId(xml2, ":id/sym_keyboard_key", ":id/key_switch_alpha_numeric", ":id/numberswitch_key") ||
         _findElem(xml2, "?123", "123", "!#1");
-      if (symKey) _adbTap(adb, serial, symKey.x, symKey.y);
+      if (symKey) await _adbTap(adb, serial, symKey.x, symKey.y);
     }
     await _sleep(400);
     await refreshKeyMap("symbols");
@@ -15172,12 +15153,12 @@ export async function typeViaOnscreenKeyboard(
     if (keyMapMode === "letters") return;
     const abc = keyMap.get("ABC") ?? keyMap.get("abc");
     if (abc) {
-      _adbTap(adb, serial, abc.x, abc.y);
+      await _adbTap(adb, serial, abc.x, abc.y);
     } else {
       const xml2 = await _uiDump(adb, serial);
       const abcKey = _findByResId(xml2, ":id/alpha_keyboard_key", ":id/key_switch_alpha_numeric") ||
         _findElem(xml2, "ABC", "abc");
-      if (abcKey) _adbTap(adb, serial, abcKey.x, abcKey.y);
+      if (abcKey) await _adbTap(adb, serial, abcKey.x, abcKey.y);
     }
     await _sleep(400);
     await refreshKeyMap("letters");
@@ -15205,7 +15186,7 @@ export async function typeViaOnscreenKeyboard(
         ? `only ${visibleLetterKeys.size} keyboard letters found`
         : "requested letter missing";
     onLog?.(`[keyboard] ${reason} — using checked ASCII input fallback for ${text.length} character(s)`);
-    runInputShell(serial, ["text", escapeForAdbInput(text)], "text");
+    await inputText(serial, text);
     return;
   }
 
@@ -15215,7 +15196,7 @@ export async function typeViaOnscreenKeyboard(
       if (keyMapMode !== "letters") await switchToLetters();
       const spaceKey = keyMap.get(" ") ?? keyMap.get("space") ?? keyMap.get("Space");
       if (spaceKey) {
-        _adbTap(adb, serial, spaceKey.x, spaceKey.y);
+        await _adbTap(adb, serial, spaceKey.x, spaceKey.y);
         onLog?.(`[keyboard] tapped space at (${spaceKey.x},${spaceKey.y})`);
       } else {
         onLog?.(`[keyboard] space key not found — skipping`);
@@ -15229,7 +15210,7 @@ export async function typeViaOnscreenKeyboard(
       await switchToSymbols();
       const atKey = keyMap.get("@");
       if (atKey) {
-        _adbTap(adb, serial, atKey.x, atKey.y);
+        await _adbTap(adb, serial, atKey.x, atKey.y);
         onLog?.(`[keyboard] tapped @ at (${atKey.x},${atKey.y})`);
       } else {
         onLog?.(`[keyboard] @ not found — skipping`);
@@ -15244,7 +15225,7 @@ export async function typeViaOnscreenKeyboard(
       await switchToSymbols();
       const numKey = keyMap.get(ch);
       if (numKey) {
-        _adbTap(adb, serial, numKey.x, numKey.y);
+        await _adbTap(adb, serial, numKey.x, numKey.y);
         onLog?.(`[keyboard] tapped '${ch}' at (${numKey.x},${numKey.y})`);
       } else {
         onLog?.(`[keyboard] '${ch}' not found — skipping`);
@@ -15263,7 +15244,7 @@ export async function typeViaOnscreenKeyboard(
       // Tap Shift to capitalise the next letter.
       const shiftKey = keyMap.get("⇧") ?? keyMap.get("shift") ?? keyMap.get("Shift");
       if (shiftKey) {
-        _adbTap(adb, serial, shiftKey.x, shiftKey.y);
+        await _adbTap(adb, serial, shiftKey.x, shiftKey.y);
         onLog?.(`[keyboard] tapped Shift at (${shiftKey.x},${shiftKey.y})`);
         await _sleep(150);
         await refreshKeyMap("letters");
@@ -15283,7 +15264,7 @@ export async function typeViaOnscreenKeyboard(
       await switchToSymbols();
       key = keyMap.get(ch);
       if (key) {
-        _adbTap(adb, serial, key.x, key.y);
+        await _adbTap(adb, serial, key.x, key.y);
         onLog?.(`[keyboard] tapped '${ch}' at (${key.x},${key.y}) (symbols layer)`);
         await _sleep(150 + Math.round(Math.random() * 100));
         await switchToLetters();
@@ -15292,7 +15273,7 @@ export async function typeViaOnscreenKeyboard(
       await switchToLetters();
     }
     if (key) {
-      _adbTap(adb, serial, key.x, key.y);
+      await _adbTap(adb, serial, key.x, key.y);
       onLog?.(`[keyboard] tapped '${ch}' at (${key.x},${key.y})`);
     } else {
       onLog?.(`[keyboard] '${ch}' not found in key map — skipping`);
@@ -15306,8 +15287,8 @@ export async function typeViaOnscreenKeyboard(
 // One-time calibration: the user physically taps each key on the on-screen
 // keyboard while `adb shell getevent -l` captures the raw hardware touch
 // coordinates. Those are scaled to screen pixels and stored per device.
-// typeViaOnscreenKeyboard then uses `adb shell input tap x y` for each
-// keystroke — a real OS touch event, identical to a human pressing the key.
+// Typing now uses UiAutomator2 text entry, so keyboard key coordinates are no
+// longer needed by the mirror or the automation runner.
 
 /** Map from key label (e.g. "a", "@", "space", "delete") to screen coordinate. */
 export type KeyCalibrationMap = Record<string, { x: number; y: number }>;
@@ -15592,8 +15573,7 @@ export function loadKeyCalibrationMap(serial: string): KeyCalibrationMap | null 
  * Type only through the saved Android keyboard calibration map.
  *
  * This is intentionally strict. Callers that require real on-screen keyboard
- * taps must not fall back to `adb shell input text` when calibration is
- * missing or incomplete.
+ * taps must fail explicitly when calibration is missing or incomplete.
  */
 export async function typeViaSavedCalibrationMap(
   serial: string,
@@ -16197,8 +16177,8 @@ export async function captureOneTap(
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
 
-  // Use the same current logical display dimensions as adb shell input tap and
-  // the rest of the mobile input path. UIAutomator root bounds can omit the
+  // Use the same current logical display dimensions as UiAutomator2 and the
+  // rest of the mobile input path. UIAutomator root bounds can omit the
   // bottom navigation area and must not define calibration's coordinate space.
   const { w: screenW, h: screenH } = getScreenSize(serial);
   if (!screenW || !screenH) {
@@ -16429,12 +16409,11 @@ export async function captureOneTap(
 
 /**
  * Type text using a pre-calibrated key map (getevent-captured coordinates).
- * Each character is sent as `adb shell input tap x y` — a real OS touch event
- * processed by Android exactly as if a finger pressed the key.
+ * Each character is sent as a UiAutomator2 click at its saved keyboard key.
  */
 type CalibratedKeyboardLayer = "letters" | "symbols" | "moreSymbols";
 type CalibratedKeyboardFailure = {
-  code: "missing-calibration-coordinate" | "adb-input-failed" | "unknown-tap-failure";
+  code: "missing-calibration-coordinate" | "uiautomator2-input-failed" | "unknown-tap-failure";
   control: string;
   phase: "preflight" | "layer-transition";
   fromLayer?: CalibratedKeyboardLayer;
@@ -16475,7 +16454,7 @@ export async function typeViaCalibrationMap(
   // may have been interrupted after tapping ?123, leaving the cache out of
   // sync with the keyboard that Android presents for this new field.  Using
   // the stale state makes the first punctuation character tap the wrong
-  // physical key while all ADB taps still appear successful.
+  // physical key while every UiAutomator2 click still appears successful.
   let layer: "letters" | "symbols" | "moreSymbols" = "letters";
   _calKeyboardLayer.set(serial, layer);
   const display = getScreenSize(serial);
@@ -16491,7 +16470,7 @@ export async function typeViaCalibrationMap(
         if (options?.batchTaps) {
           onLog?.(
             `[${options?.debugLabel ?? "cal-keyboard"}] sent ${batch.length} calibrated key tap(s) ` +
-            `in ${timings.totalMs}ms (ADB ${timings.adbMs}ms, queued ${timings.gateWaitMs}ms, ` +
+            `in ${timings.totalMs}ms (UiAutomator2 ${timings.driverMs}ms, queued ${timings.gateWaitMs}ms, ` +
             `configured pauses ${timings.configuredPauseMs}ms)`,
           );
           if (options?.measureTapTimings) {
@@ -16499,7 +16478,7 @@ export async function typeViaCalibrationMap(
               .map(({ key, elapsedMs }) => `${JSON.stringify(key)}:${elapsedMs}ms`)
               .join(", ");
             onLog?.(
-              `[${options.debugLabel ?? "cal-keyboard"}] per-tap ADB timings ` +
+              `[${options.debugLabel ?? "cal-keyboard"}] per-tap UiAutomator2 timings ` +
               `(${timings.tapTimings.length}/${batch.length} captured, 10ms resolution): ` +
               `[${timingDetails}]`,
             );
@@ -16508,21 +16487,8 @@ export async function typeViaCalibrationMap(
       } catch (error) {
         if (!options?.bestEffortTyping) throw error;
         const detail = String((error as Error)?.message ?? error).replace(/\s+/g, " ").slice(0, 240);
-        if (
-          batch.length > 1 &&
-          /\bENAMETOOLONG\b|argument list too long/i.test(detail)
-        ) {
-          const midpoint = Math.ceil(batch.length / 2);
-          pendingTaps.unshift(...batch.slice(midpoint));
-          pendingTaps.unshift(...batch.slice(0, midpoint));
-          onLog?.(
-            `[${options?.debugLabel ?? "cal-keyboard"}] ADB command was too long; ` +
-            `retrying the same ${batch.length} taps as ${midpoint} and ${batch.length - midpoint}`,
-          );
-          continue;
-        }
         onLog?.(
-          `[${options?.debugLabel ?? "cal-keyboard"}] ADB key batch failed (${batch.length} tap(s)); ` +
+          `[${options?.debugLabel ?? "cal-keyboard"}] UiAutomator2 key batch failed (${batch.length} tap(s)); ` +
           `continuing with the next batch without verifying typed text: ${JSON.stringify(detail)}`,
         );
       }
@@ -16626,7 +16592,7 @@ export async function typeViaCalibrationMap(
     } catch (e: any) {
       const error = String(e?.message ?? e ?? "unknown error").replace(/\s+/g, " ").slice(0, 300);
       lastTapFailure = {
-        code: "adb-input-failed",
+        code: "uiautomator2-input-failed",
         control: label,
         x: dispatched.x,
         y: dispatched.y,
@@ -16635,7 +16601,7 @@ export async function typeViaCalibrationMap(
       onLog?.(
         `[${options?.debugLabel ?? "cal-keyboard"}] calibrated control tap failed ` +
         `control=${label} layer=${layer} point=(${dispatched.x},${dispatched.y}) ` +
-        `cause=adb-input-failed error=${JSON.stringify(error)}`,
+        `cause=uiautomator2-input-failed error=${JSON.stringify(error)}`,
       );
       return false;
     }
@@ -17167,7 +17133,7 @@ export async function findAndTapUserInSearch(
       for (let ci = 0; ci < finalCandidates.length; ci++) {
         const pos = finalCandidates[ci];
         onLog?.(`Follow: tapping @${clean} result row ${ci + 1}/${finalCandidates.length} at (${pos.x},${pos.y})`);
-        _adbTap(adb, serial, pos.x, pos.y);
+        await _adbTap(adb, serial, pos.x, pos.y);
         await _sleep(2000);
         const verifyXml = await _uiDump(adb, serial).catch(() => "");
         // Negative gate first: if the search results page is still on screen
@@ -17192,7 +17158,7 @@ export async function findAndTapUserInSearch(
         // Not on a profile page — likely hit a chip; dismiss / back and try next row
         if (ci < finalCandidates.length - 1) {
           onLog?.(`Follow: row ${ci + 1} did not open a profile (chip?) — trying next row`);
-          await runAdb(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"], 4000).catch(() => {});
+          await runInputShell(serial, ["keyevent", "KEYCODE_BACK"], "follow-dismiss-search-result").catch(() => {});
           await _sleep(800);
         }
       }
@@ -17259,7 +17225,7 @@ export async function findAndTapUserInSearch(
     if (exactUserPositions.length > 0) {
       const pos = exactUserPositions[0];
       onLog?.(`Follow: @${clean} found in fallback tree at (${pos.x},${pos.y}) — tapping exact result`);
-      _adbTap(adb, serial, pos.x, pos.y);
+      await _adbTap(adb, serial, pos.x, pos.y);
       await _sleep(1800);
       const profileXml = await _uiDump(adb, serial).catch(() => "");
       const stillOnSearchResults =
@@ -17288,7 +17254,7 @@ export async function findAndTapUserInSearch(
       );
     if (rowNode) {
       onLog?.(`Follow: @${clean} found via row-container id at (${rowNode.x},${rowNode.y}) — tapping`);
-      _adbTap(adb, serial, rowNode.x, rowNode.y);
+      await _adbTap(adb, serial, rowNode.x, rowNode.y);
       await _sleep(1800);
       const profileXml = await _uiDump(adb, serial).catch(() => "");
       const stillOnSearchResults =
@@ -17386,7 +17352,7 @@ export async function tapFollowButtonOnProfilePage(serial: string): Promise<bool
     // of the standard follow_button / follow_btn ids.
     _findByResId(xml, ":id/inline_follow_button", ":id/follow_button", ":id/follow_btn", ":id/button_follow");
   if (!btn) return false;
-  _adbTap(adb, serial, btn.x, btn.y);
+  await _adbTap(adb, serial, btn.x, btn.y);
   // Verify the Follow tap actually worked by confirming the button label
   // changed to "Following" (public account) or "Requested" (private account).
   // Only then do we report success — this prevents false positive follow logs
@@ -17542,7 +17508,7 @@ export async function deactivateDrony(serial: string): Promise<{ ok: boolean; st
     const xml = await _uiDump(adb, serial);
     const offPos = _findElem(xml, "ON", "Running", "STOP", "Stop", "Disable", "Connected");
     if (offPos) {
-      _adbTap(adb, serial, offPos.x, offPos.y);
+      await _adbTap(adb, serial, offPos.x, offPos.y);
       await _sleep(1000);
       steps.push("VPN deactivated");
     } else {

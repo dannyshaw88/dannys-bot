@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -46,7 +46,6 @@ function getRunner(): { command: string; args: string[] } {
   }
   return { command: "python3", args: [script, "--daemon"] };
 }
-
 function startWorker(): Promise<Worker> {
   let runner: { command: string; args: string[] };
   try {
@@ -82,6 +81,7 @@ function startWorker(): Promise<Worker> {
     const settleReady = (error?: Error) => {
       if (current.readySettled) return;
       current.readySettled = true;
+      clearTimeout(readyTimer);
       if (error) {
         rejectReady(error);
         reject(error);
@@ -90,6 +90,11 @@ function startWorker(): Promise<Worker> {
         resolve(current);
       }
     };
+    const readyTimer = setTimeout(() => {
+      const error = new Error("UiAutomator2 driver did not become ready within 30 seconds.");
+      settleReady(error);
+      child.kill();
+    }, 30_000);
 
     const lines = createInterface({ input: child.stdout });
     lines.on("line", line => {
@@ -183,41 +188,4 @@ export async function runUiautomator2Input(
       pending.reject(error);
     });
   });
-}
-
-export function runUiautomator2InputSync(
-  serial: string,
-  action: InputAction,
-  timeoutMs = REQUEST_TIMEOUT_MS,
-): any {
-  const runner = getRunner();
-  const id = "sync-1";
-  const result = spawnSync(runner.command, runner.args, {
-    input: JSON.stringify({ ...action, id, serial }) + "\n",
-    encoding: "utf8",
-    timeout: timeoutMs,
-    maxBuffer: 2 * 1024 * 1024,
-    windowsHide: true,
-  });
-  if (result.error) throw new Error(`UiAutomator2 ${action.action} failed: ${result.error.message}`);
-
-  const lines = String(result.stdout ?? "").trim().split(/\r?\n/).filter(Boolean);
-  let response: any = null;
-  for (let index = lines.length - 1; index >= 0; index--) {
-    let parsed: any;
-    try {
-      parsed = JSON.parse(lines[index]);
-    } catch { continue; }
-    if (parsed?.ready === false) {
-      throw new Error(String(parsed.error || "UiAutomator2 could not start."));
-    }
-    if (parsed?.id === id && typeof parsed.ok === "boolean") {
-      response = parsed;
-      break;
-    }
-  }
-  if (response?.ok) return response.result;
-  const stderr = String(result.stderr ?? "").trim();
-  if (response) throw new Error(String(response.error || "UiAutomator2 input failed."));
-  throw new Error(stderr.slice(-1_000) || "UiAutomator2 returned no input result.");
 }

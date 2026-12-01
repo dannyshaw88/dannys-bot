@@ -1,20 +1,17 @@
 ---
-name: Manual vs automated input paths must share the same gesture primitives
-description: Why fixing a gesture bug in one input path (automated) didn't fix it in another (manual) on the Mobile/USB-phone-farm tab
+name: UiAutomator2 owns phone input; ADB is transport only
+description: The mobile app sends every tap, swipe, key event, and typed string through the persistent UiAutomator2 worker
 ---
 
-The Mobile tab has two independent code paths that send taps to the phone: the automated
-Check Feed loop (backend-only) and the operator manually clicking the mirrored screen
-(frontend pointer handler → REST call). A double-tap-to-like latency bug was fixed in the
-automated path first (single adb shell call for both taps) but the manual path still built
-its double-tap out of two separate single-tap HTTP requests, so the same bug persisted
-there under a different code path.
+UiAutomator2 is the single input layer for manual mirror actions and automation. It handles
+tap, double-tap, long-press, swipe, key events, text entry, and clipboard actions. Keep ADB
+for device discovery, setup, shell queries, screen capture, package operations, and other
+non-input transport work; never add an ADB input command or ADB fallback.
 
-**Why:** any two-tap/multi-tap gesture becomes unreliable if each tap is its own
-network+adb round-trip; the on-device gap between taps needs to be controlled by a single
-adb invocation with an in-shell `sleep`, not by two host-side calls with a delay in between.
+**Why:** the user explicitly chose to replace Android input only, while retaining ADB for
+transport and device management. Separate manual and automated call paths can still drift,
+so both must continue to use the shared UiAutomator2 dispatcher and per-device input gate.
 
-**How to apply:** when fixing a gesture-timing bug for one trigger path (automated/API vs.
-manual/UI) on this phone-mirror feature, grep for all call sites that could produce the same
-physical gesture (tap, double-tap, swipe) before declaring it fixed — they often don't share
-a code path even though they hit the same underlying adb primitive.
+**How to apply:** when changing a mobile action, trace both the automation path and the
+mirror/manual route. Confirm the action reaches UiAutomator2 and that failure is surfaced
+without a second attempt or a silent ADB fallback.

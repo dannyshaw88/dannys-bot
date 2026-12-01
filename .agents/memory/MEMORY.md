@@ -22,7 +22,7 @@
 - [API Leak Check socks5 geo](api-leak-check-socks5.md) — resolveProxyGeo uses raw TCP HTTP CONNECT (HTTP proxies only); for socks5 fall back to fetching ip-api.com through SocksProxyAgent directly
 - [Mobile mirror notes](additional-memory-pointers.md) — stream decode, wake/standby retry, Farm thumbnail cleanup, and letterbox tap scaling pointers grouped there
 - [Scrcpy mirror wire protocol](scrcpy-mirror-protocol.md) — verify control-message layout against the server's decompiled ControlMessageReader
-- [Manual vs automated input parity](mobile-manual-vs-automated-input-parity.md) — check manual and automated callsites separately; a timing fix in one path doesn't fix its sibling
+- [UiAutomator2 input ownership](mobile-manual-vs-automated-input-parity.md) — route all manual and automated phone input through UiAutomator2; keep ADB for transport and management only
 - [Mobile tap trace diagnostics](tap-trace-diagnostics.md) — put tap ID, target, actor, caller, and reason in text; exact-input mode does not prove an operator tap
 - [Mobile tab explicit power-on](mobile-tab-explicit-power-on.md) — phone mirror stream must only start on Power button press or automation toggle, never on tab mount alone
 - [Automation-cycle real-phone lifecycle](automation-cycle-lifecycle.md) — cycle power, Instagram, tools, close, and lock; do not toggle airplane mode during HST closing

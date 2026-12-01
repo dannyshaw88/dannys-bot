@@ -36,7 +36,6 @@ import { fixAiSlop } from "../instagram/fixAiSlop";
 import { getRuntimeSnapshot } from "../diagnostics/runtimeSnapshot";
 import { timeStartupPhase } from "../diagnostics/startupTiming";
 import { AutomationCycleJobs } from "../mobile/automationCycleJobs";
-import { accountSlotTypingTiming } from "../diagnostics/accountSlotTyping";
 import {
   alterJpegBuffer,
   type AlterationLevel,
@@ -2070,9 +2069,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           const screenOnNow = await android.isScreenOn(serial).catch(() => null);
           if (!running || ws.readyState !== 1 || automationCycleInProgress.has(serial) || screenOnNow === true) return;
           try {
-            await execFileP(adbPath, [
-              "-s", serial, "shell", "input", "keyevent", "224",
-            ], { encoding: "utf8", timeout: 3000 } as any);
+            await android.wakeScreen(serial);
             mirrorDiagnostic(serial, "one-time initial WAKEUP retry succeeded", { screenOnNow });
             logger.info({ serial }, "[mobile-video] issued one-time initial wake retry");
           } catch (error: any) {
@@ -6229,7 +6226,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // Functions: pickLocalFolderImage(), runMakePostStep()
   // Route:     (called from automation-cycle only)
   // Isolation: local-folder image pick, IG composer open, caption, upload.
-  //            Caption input remains on its existing direct adb-input path.
+  //            Caption input uses the shared UiAutomator2 text path.
   // ═══════════════════════════════════════════════════════════════════════════
 
   const isCycleAborted = (serial: string) =>
@@ -6682,7 +6679,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   //            (also called from automation-cycle)
   // Isolation: HikerAPI candidate fetch, Instagram search, profile nav, follow
   //            tap are all here. Search bar input uses the strict saved Android
-  //            keyboard calibration map and never falls back to adb text input.
+  //            UiAutomator2 text entry without keyboard calibration.
   // ═══════════════════════════════════════════════════════════════════════════
 
   // ── HikerAPI-driven follow step ──────────────────────────────────────────
@@ -8283,7 +8280,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // 1. Power on the phone.
       // Apply the temporary timeout hold BEFORE waking. On devices with a
       // very short screen-off timeout, waiting until after WAKEUP lets the
-      // display go dark while swipeUpFromBottom is still preparing its ADB
+      // display go dark while swipeUpFromBottom is still preparing its input
       // screen-size/input work.
       screenTimeoutLease = await timeStartupPhase(serial, "screen-timeout-lease", () => android.beginScreenTimeoutLease(serial));
       tLog(
@@ -10913,43 +10910,21 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     }
   });
 
-  // Manual mirror "tap to type" sends characters through the saved
-  // per-device keyboard calibration map. The field to receive the text is
-  // intentionally not selected here: the user taps/focuses it in the mirror,
-  // then presses one of the desktop-side field buttons.
+  // Manual mirror text entry uses UiAutomator2's text API after the operator
+  // focuses a field in the phone mirror; no keyboard calibration is required.
   app.post("/api/mobile/devices/:serial/input/type-calibrated", async (req: Request, res: Response) => {
     try {
       const input = inputTextSchema.parse(req.body);
       const serial = p(req, "serial");
       const typingStartedAt = performance.now();
       req.log.info(`[account-slot-typing] starting serial=${serial} characterCount=${input.text.length}`);
-      const result = await android.typeViaSavedCalibrationMap(serial, input.text, effectiveTypingProfile(serial), message => {
-        const timing = accountSlotTypingTiming(message);
-        if (timing) req.log.info(`[account-slot-typing] serial=${serial} ${timing}`);
-      }, {
-        batchTaps: true,
-        measureTapTimings: true,
-        compactLogs: true,
-        debugLabel: "account-slot-typing",
-      });
-      req.log.info(`[account-slot-typing] finished serial=${serial} totalMs=${Math.round(performance.now() - typingStartedAt)} ok=${result.ok} calibrated=${result.available} missingCount=${result.missing.length}`);
-      if (!result.ok) {
-        return void res.status(422).json({
-          ok: false,
-          calibrated: result.available,
-          missing: result.missing,
-          error: result.available
-            ? "Saved keyboard calibration is missing one or more requested keys"
-            : "No saved keyboard calibration map for this device",
-        });
-      }
-      res.json({ ok: true, calibrated: true });
+      await android.inputText(serial, input.text);
+      req.log.info(`[account-slot-typing] finished serial=${serial} totalMs=${Math.round(performance.now() - typingStartedAt)} method=uiautomator2`);
+      res.json({ ok: true, method: "uiautomator2" });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
   });
 
-  // Account phone-number entry is a normal calibrated keyboard operation.
-  // Keep it on an explicit route so it can never be confused with the
-  // Instagram 2FA keypad route below, which uses the separate `2fa:*` map.
+  // Keep phone-number validation while sending the value through UiAutomator2.
   app.post("/api/mobile/devices/:serial/input/type-phone-number-calibrated", async (req: Request, res: Response) => {
     try {
       const input = inputTextSchema.parse(req.body);
@@ -10958,24 +10933,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       }
       const serial = p(req, "serial");
       req.log.info({ serial, characterCount: input.text.length }, "[mirror-phone-number-calibrated] starting");
-      const result = await android.typeViaSavedCalibrationMap(
-        serial,
-        input.text,
-        effectiveTypingProfile(serial),
-        message => req.log.info({ serial, message }, "[mirror-phone-number-calibrated]"),
-        { disableHumanErrors: true, debugLabel: "phone-number-regular-keyboard" },
-      );
-      if (!result.ok) {
-        return void res.status(422).json({
-          ok: false,
-          calibrated: result.available,
-          missing: result.missing,
-          error: result.available
-            ? "Regular keyboard calibration is missing one or more phone-number keys"
-            : "No saved regular keyboard calibration map for this device",
-        });
-      }
-      res.json({ ok: true, calibrated: true, keyboard: "regular" });
+      await android.inputText(serial, input.text);
+      res.json({ ok: true, method: "uiautomator2", keyboard: "regular" });
     } catch (e: any) {
       res.status(400).json({ ok: false, error: e?.message ?? "Phone-number typing failed" });
     }
@@ -10985,14 +10944,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     try {
       const input = inputTextSchema.parse(req.body);
       const serial = p(req, "serial");
-      const result = await android.typeViaSaved2faKeypad(serial, input.text, effectiveTypingProfile(serial), message => {
-        req.log.info({ serial, message }, "[mirror-2fa-keypad]");
-      });
-      if (!result.ok) return void res.status(422).json({
-        ok: false, calibrated: result.available, missing: result.missing,
-        error: result.available ? "2FA keypad calibration is missing one or more digits" : "No saved calibration map for this device",
-      });
-      res.json({ ok: true, calibrated: true });
+      await android.inputText(serial, input.text);
+      res.json({ ok: true, method: "uiautomator2" });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
   });
 
@@ -11076,8 +11029,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // ratio than the panel (e.g. video 720×1280 vs. device 1080×2460 on
       // this hardware). That's expected, not a sign of an incompatible
       // coordinate space. `wm size` (Override if present, else Physical) is
-      // still the space `adb shell input tap`/uiautomator use — the same
-      // space every other tap in this codebase (built from uiautomator
+      // still the logical display space used by UiAutomator2 actions and live
+      // accessibility-tree bounds — the same
+      // space every other tap in this codebase (built from UIAutomator
       // bounds) already targets successfully. Independent per-axis scaling
       // from the video's pixel space into that space is correct regardless
       // of whether the two aspect ratios match, as long as the video frame
@@ -11152,16 +11106,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   });
 
   // Manual long-press from the operator holding on the mirrored screen.
-  // The standard ADB idiom for a long-press is a zero-distance swipe with a
-  // long duration — same as the automation uses in switchToInstagramAccount
-  // to open the account switcher. Profile-tab account switching uses a
-  // randomized 2000–5000ms duration.
+  // Dispatch a native UiAutomator2 long-click rather than encoding the hold
+  // as a zero-distance swipe.
   app.post("/api/mobile/devices/:serial/input/longpress", async (req: Request, res: Response) => {
     try {
       const input = tapSchema.parse(req.body);
       const serial = p(req, "serial");
       const result = await rescaleForDevice(serial, input.x, input.y, input.videoW, input.videoH);
-      await android.swipe(serial, result.x, result.y, result.x, result.y, 2000);
+      await android.longPressAtPoint(serial, result.x, result.y, 2000);
       res.json({ ok: true, rescaled: result.rescaled, video: result.video, device: result.device, from: result.from, to: result.to });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
   });
@@ -11223,11 +11175,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   });
 
   // Manual double-tap (like) from the operator clicking the mirrored screen
-  // twice — must go through the same single-adb-call `doubleTap` used by
+  // twice — must go through the same single UiAutomator2 action used by
   // the automated Check Feed loop. Sending this as two separate
   // `/input/tap` requests (the old behavior) reintroduces the exact
   // latency bug that broke double-tap-to-like: each request is its own
-  // adb round-trip, and by the time the second tap lands Instagram's
+  // transport round-trip, and by the time the second tap lands Instagram's
   // double-tap gesture window has already closed.
   app.post("/api/mobile/devices/:serial/input/double-tap", async (req: Request, res: Response) => {
     try {
@@ -11886,7 +11838,7 @@ echo "capture_limit_reached_epoch=$(date +%s)" >> "$OUT"
           if (realW !== input.videoW || realH !== input.videoH) {
             // Keep the same letterbox/pillarbox correction as the tap route;
             // reuse the cached device dimensions instead of running `wm size`
-            // as an extra ADB subprocess for every mirror swipe.
+            // as an extra driver process for every mirror swipe.
             const rect = videoContentRect(input.videoW, input.videoH, realW, realH);
             const scale = (v: number, off: number, span: number, real: number) =>
               Math.round(Math.min(real - 1, Math.max(0, ((v - off) / span) * real)));
