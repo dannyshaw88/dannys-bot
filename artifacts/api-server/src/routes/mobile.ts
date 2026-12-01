@@ -10906,6 +10906,18 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     }
   });
 
+  // Focus the live Snapchat sign-up Continue node with Tab and activate it
+  // with Enter. The device action is keyboard input only; this route never
+  // falls back to an ADB touchscreen tap.
+  app.post("/api/mobile/devices/:serial/snapchat/activate-continue", async (req: Request, res: Response) => {
+    try {
+      const result = await android.activateSnapchatContinueWithKeyboard(p(req, "serial"));
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message ?? "Could not activate Snapchat Continue with keyboard focus" });
+    }
+  });
+
   // Manual mirror "tap to type" sends characters through the saved
   // per-device keyboard calibration map. The field to receive the text is
   // intentionally not selected here: the user taps/focuses it in the mirror,

@@ -33,7 +33,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   Smartphone, RefreshCw, CheckCircle2, AlertTriangle,
   WifiOff, Loader2, Terminal, ExternalLink, Usb,
-  ChevronLeft, ChevronRight, ChevronDown, Home, Power, Trash2,
+  ChevronLeft, ChevronRight, ChevronDown, Home, Power, Trash2, ArrowRight,
   FolderOpen, Upload, Download, Fingerprint, ArrowLeft, Copy, CardSim, RotateCcw, NotebookPen,
   Palette, Plus, X, Keyboard, Heart, BarChart3, Eye, Compass, Sparkles, Shuffle,
   Users, Globe, BarChart2, ClipboardList, ClipboardPaste, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
@@ -11319,6 +11319,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
 
   const [typingField, setTypingField] = useState<"username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber" | null>(null);
   const [pasteFeedback, setPasteFeedback] = useState<{ field: "username" | "password"; message: string; error: boolean } | null>(null);
+  const [activatingContinueSlot, setActivatingContinueSlot] = useState<number | null>(null);
+  const [continueFeedback, setContinueFeedback] = useState<{ slotIdx: number; message: string; error: boolean } | null>(null);
 
   const typeAccountField = async (field: "username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber", value: string) => {
     const text = value.trim();
@@ -11393,6 +11395,44 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
       setSaveError(message);
     } finally {
       setTypingField(null);
+    }
+  };
+
+  const activateSnapchatContinue = async (slotIdx: number) => {
+    if (!phone?.serial) return;
+    setActivatingContinueSlot(slotIdx);
+    setContinueFeedback({ slotIdx, message: "Checking Continue node…", error: false });
+    try {
+      const response = await fetch(`/api/mobile/devices/${encodeURIComponent(phone.serial)}/snapchat/activate-continue`, {
+        method: "POST",
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        setContinueFeedback({
+          slotIdx,
+          message: body?.error ?? `Continue test failed (${response.status})`,
+          error: true,
+        });
+      } else {
+        const keySequence = body?.tabsSent
+          ? `Tab × ${body.tabsSent} + Enter`
+          : "Enter";
+        setContinueFeedback({
+          slotIdx,
+          message: body?.screenAdvanced
+            ? `${keySequence} sent · screen advanced · no touch tap`
+            : `${keySequence} sent · screen did not visibly advance · no touch tap`,
+          error: false,
+        });
+      }
+    } catch (error: any) {
+      setContinueFeedback({
+        slotIdx,
+        message: error?.message ?? "Continue test failed",
+        error: true,
+      });
+    } finally {
+      setActivatingContinueSlot(null);
     }
   };
 
@@ -11848,6 +11888,18 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
                       <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
                     </Button>
+                    {activeAccountPlatform === "snapchat" && (
+                      <Button type="button" variant="ghost" size="sm"
+                        title="Test Snapchat Continue with Tab + Enter (no ADB tap)"
+                        aria-label="Test Snapchat Continue with Tab and Enter without an ADB tap"
+                        disabled={typingField !== null || activatingContinueSlot !== null || !phone?.serial}
+                        onClick={() => void activateSnapchatContinue(i)}
+                        className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
+                        {activatingContinueSlot === i
+                          ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          : <ArrowRight className="w-3 h-3" aria-hidden="true" />}
+                      </Button>
+                    )}
                   </Label>
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -11866,6 +11918,11 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                   {pasteFeedback?.field === "password" && (
                     <span className={`block max-w-[24ch] text-[10px] ${pasteFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
                       {pasteFeedback.message}
+                    </span>
+                  )}
+                  {continueFeedback?.slotIdx === i && (
+                    <span role={continueFeedback.error ? "alert" : "status"} className={`block max-w-[36ch] text-[10px] ${continueFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
+                      {continueFeedback.message}
                     </span>
                   )}
                 </div>
