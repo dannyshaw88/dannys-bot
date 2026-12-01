@@ -5203,22 +5203,29 @@ export async function inputTextHumanized(serial: string, text: string): Promise<
 }
 
 /** Set the Android device clipboard from the backend for a subsequent paste. */
-export async function setClipboard(serial: string, text: string): Promise<void> {
+export async function setClipboard(serial: string, text: string): Promise<boolean> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
   try {
+    // ADB shell arguments are not consistently quoted by older bundled ADB
+    // versions. Base64 keeps credentials containing spaces or shell syntax
+    // from being split or interpreted on the phone.
+    const encodedText = Buffer.from(text, "utf8").toString("base64");
+    const remoteCommand = `cmd clipboard set "$(printf '%s' '${encodedText}' | base64 -d)"`;
     const { stdout, stderr } = await execFileP(
       adb,
-      // execFile passes each argv entry directly to adb. Do not shell-escape
-      // this value: escaping here makes cmd clipboard receive literal
-      // backslashes (and corrupts quotes, dollars, and line breaks).
-      ["-s", serial, "shell", "cmd", "clipboard", "set", text],
+      ["-s", serial, "shell", remoteCommand],
       { encoding: "utf8", timeout: 5000 } as any,
     );
     const out = `${stdout ?? ""}${stderr ?? ""}`.trim();
     if (/error|exception|unknown command|not found|permission denied/i.test(out)) {
       throw new Error(out);
     }
+    const probe = await probeClipboard(serial, text);
+    if (probe.status === "mismatch") {
+      throw new Error("Android clipboard verification failed");
+    }
+    return probe.status === "confirmed";
   } catch (e: any) {
     const out = `${e.stderr ?? ""}${e.stdout ?? ""}`.trim();
     const detail = out || e.message || "unknown error";
@@ -5245,7 +5252,7 @@ async function probeClipboard(serial: string, expected: string): Promise<Clipboa
       ["-s", serial, "shell", "cmd", "clipboard", "get"],
       { encoding: "utf8", timeout: 5000 } as any,
     );
-    const output = `${stdout ?? ""}`.replace(/\r\n/g, "\n").trim();
+    const output = `${stdout ?? ""}`.replace(/\r\n/g, "\n").replace(/\n$/, "");
     const errorOutput = `${stderr ?? ""}`.trim();
     if (/unknown command|not found|permission denied|error|exception/i.test(`${output}\n${errorOutput}`)) {
       return { status: "unavailable", observedLength: null };

@@ -11318,6 +11318,7 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   };
 
   const [typingField, setTypingField] = useState<"username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber" | null>(null);
+  const [pasteFeedback, setPasteFeedback] = useState<{ field: "username" | "password"; message: string; error: boolean } | null>(null);
 
   const typeAccountField = async (field: "username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber", value: string) => {
     const text = value.trim();
@@ -11361,27 +11362,35 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   const pasteAccountField = async (field: "username" | "password", value: string) => {
     if (!phone?.serial) return;
     if (value.length === 0) {
-      setSaveError(`${field === "username" ? "Username" : "Password"} is empty`);
+      setPasteFeedback({ field, message: `${field === "username" ? "Username" : "Password"} is empty`, error: true });
       return;
     }
     setTypingField(field);
+    setPasteFeedback({ field, message: "Pasting…", error: false });
     setSaveError(null);
     try {
       const response = await fetch(`/api/mobile/devices/${encodeURIComponent(phone.serial)}/input/clipboard-paste`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: value }),
+        body: JSON.stringify({ text: value, method: "paste-key" }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
-        setSaveError(body?.error ?? `Paste failed (${response.status})`);
+        const message = body?.error ?? `Paste failed (${response.status})`;
+        setPasteFeedback({ field, message, error: true });
+        setSaveError(message);
       } else {
         setSaveError(null);
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1500);
+        setPasteFeedback({
+          field,
+          message: body?.clipboardVerified ? "Clipboard verified · Paste sent" : "Paste command sent",
+          error: false,
+        });
       }
     } catch (error: any) {
-      setSaveError(error?.message ?? "Paste failed");
+      const message = error?.message ?? "Paste failed";
+      setPasteFeedback({ field, message, error: true });
+      setSaveError(message);
     } finally {
       setTypingField(null);
     }
@@ -11812,6 +11821,11 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                     autoComplete="off"
                     className="w-[20ch]"
                   />
+                  {pasteFeedback?.field === "username" && (
+                    <span className={`block max-w-[24ch] text-[10px] ${pasteFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
+                      {pasteFeedback.message}
+                    </span>
+                  )}
                 </div>
 
                 {/* Password */}
@@ -11849,6 +11863,11 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       {showPassword[i] ? "Hide" : "Show"}
                     </Button>
                   </div>
+                  {pasteFeedback?.field === "password" && (
+                    <span className={`block max-w-[24ch] text-[10px] ${pasteFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
+                      {pasteFeedback.message}
+                    </span>
+                  )}
                 </div>
 
                 {/* 2FA OTP Secret */}

@@ -10893,11 +10893,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // character-by-character typing.
   app.post("/api/mobile/devices/:serial/input/clipboard-paste", async (req: Request, res: Response) => {
     try {
-      const input = inputTextSchema.parse(req.body);
+      const input = inputTextSchema.extend({
+        method: z.enum(["ctrl-v", "paste-key"]).optional(),
+      }).parse(req.body);
       const serial = p(req, "serial");
-      await android.setClipboard(serial, input.text);
-      await android.pasteClipboard(serial);
-      res.json({ ok: true, method: "native-clipboard-paste" });
+      const clipboardVerified = await android.setClipboard(serial, input.text);
+      const method = input.method ?? "ctrl-v";
+      await android.pasteClipboard(serial, method);
+      res.json({ ok: true, method, clipboardVerified });
     } catch (e: any) {
       res.status(400).json({ ok: false, error: e?.message ?? "Clipboard paste failed" });
     }
