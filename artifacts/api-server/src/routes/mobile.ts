@@ -1,6 +1,5 @@
 import type { Express, Request, Response } from "express";
 import { spawn as nativeSpawn, execFile as nativeExecFile } from "child_process";
-import { promisify } from "util";
 import { z } from "zod/v4";
 import fs from "fs";
 import fsPromises from "fs/promises";
@@ -432,7 +431,22 @@ const execFile: typeof nativeExecFile = ((command: any, argsOrOptions: any, opti
   Array.isArray(argsOrOptions)
     ? nativeExecFile(command, resolveAdbTransportArgs(command, argsOrOptions), optionsOrCallback, callback)
     : nativeExecFile(command, argsOrOptions, optionsOrCallback)) as typeof nativeExecFile;
-const execFileP = promisify(execFile);
+const execFileP = (
+  command: string,
+  args: readonly string[],
+  options?: any,
+): Promise<{ stdout: any; stderr: any }> =>
+  new Promise((resolve, reject) => {
+    execFile(command, [...args], options ?? {}, (error: any, stdout: any, stderr: any) => {
+      if (error) {
+        if (stdout !== undefined) error.stdout = stdout;
+        if (stderr !== undefined) error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
 
 // ── Battery charging-control scheduler ────────────────────────────────────
 // Supports two modes depending on what the device allows:

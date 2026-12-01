@@ -1,5 +1,4 @@
 import { spawn as nativeSpawn, spawnSync as nativeSpawnSync, execFile as nativeExecFile, ChildProcess } from "child_process";
-import { promisify } from "util";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -31,7 +30,22 @@ const execFile: typeof nativeExecFile = ((command: any, argsOrOptions: any, opti
   Array.isArray(argsOrOptions)
     ? nativeExecFile(command, resolveAdbTransportArgs(command, argsOrOptions), optionsOrCallback, callback)
     : nativeExecFile(command, argsOrOptions, optionsOrCallback)) as typeof nativeExecFile;
-const execFileP = promisify(execFile);
+const execFileP = (
+  command: string,
+  args: readonly string[],
+  options?: any,
+): Promise<{ stdout: any; stderr: any }> =>
+  new Promise((resolve, reject) => {
+    execFile(command, [...args], options ?? {}, (error: any, stdout: any, stderr: any) => {
+      if (error) {
+        if (stdout !== undefined) error.stdout = stdout;
+        if (stderr !== undefined) error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
 const whatsappPhonebookCache = new Map<string, {
   loadedAt: number;
   byName: Map<string, Set<string>>;
