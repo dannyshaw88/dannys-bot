@@ -65,3 +65,9 @@ The on-disk device-settings file must also fail closed: only a genuinely missing
 **Why:** Treating every read error as `{}` makes all devices appear reset and lets the next save overwrite the entire settings file. Directly truncating the live file also risks leaving invalid JSON if the process is interrupted during an update or shutdown.
 
 **How to apply:** Keep this safeguard at the shared file-store boundary so all device/account settings get the same protection, and log the resolved path plus read/write failures without logging setting values.
+
+When hydration updates the last-saved snapshot, synchronously update the cleanup-facing settings ref to the exact values being displayed before marking hydration complete. React may not commit the state update before an effect cleanup runs; otherwise cleanup can compare stale defaults against the fresh server snapshot and save those defaults over every setting in the slot.
+
+**Why:** A real settings trace showed a slot read with Snapchat tools enabled, followed immediately by an unmount flush that wrote the old disabled defaults back to disk.
+
+**How to apply:** Keep the ref, rendered state, and saved snapshot in a consistent order during hydration. Preserve intentional local edits as the displayed state, but never let pre-hydration defaults appear as user edits to the unmount flush.

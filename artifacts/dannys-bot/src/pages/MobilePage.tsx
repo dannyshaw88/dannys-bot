@@ -5022,8 +5022,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       if (enabledEditRevisionRef.current !== hydrationEditRevision) {
         merged.enabled = settingsRef.current.enabled;
       }
-      lastSavedRef.current = JSON.stringify(merged);
-      lastSavedSnapchatToolsRef.current = JSON.stringify(merged.snapchatTools ?? AUTOMATION_DEFAULTS.snapchatTools);
       // Set settings AND hydrated in the same React batch so the run-loop
       // fires exactly once with the correct loaded values.
       const settingsWereEditedDuringFetch =
@@ -5035,6 +5033,14 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       const preserveLocalSettings =
         settingsWereEditedDuringFetch || snapchatToolsDirtyAtHydrationStart;
       const displayedSettings = preserveLocalSettings ? settingsRef.current : merged;
+      // React may not commit setSettings before this effect's cleanup runs
+      // (for example, when a slot is removed or the device changes immediately
+      // after hydration). Keep the cleanup's synchronous snapshot aligned with
+      // the values that hydration is about to display, or it can mistake the
+      // previous slot/defaults for edits and flush them over the server data.
+      settingsRef.current = displayedSettings;
+      lastSavedRef.current = JSON.stringify(merged);
+      lastSavedSnapchatToolsRef.current = JSON.stringify(merged.snapchatTools ?? AUTOMATION_DEFAULTS.snapchatTools);
       writeUiSpeedLog("automation-settings-hydration-applied", {
         serial,
         slotIdx: slotIdx ?? 0,
@@ -5047,7 +5053,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         displayedEnabled: displayedSettings.enabled,
         displayedToolSwitches: snapchatToolSwitchState(displayedSettings.snapchatTools),
       });
-      setSettings(preserveLocalSettings ? { ...settingsRef.current } : merged);
+      setSettings(displayedSettings);
       setHydrated(true);
       hydratedRef.current = true;
       setSaveError(null);
