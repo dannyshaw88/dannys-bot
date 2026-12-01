@@ -36,7 +36,7 @@ import {
   ChevronLeft, ChevronRight, ChevronDown, Home, Power, Trash2,
   FolderOpen, Upload, Download, Fingerprint, ArrowLeft, Copy, CardSim, RotateCcw, NotebookPen,
   Palette, Plus, X, Keyboard, Heart, BarChart3, Eye, Compass, Sparkles, Shuffle,
-  Users, Globe, BarChart2, ClipboardList, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
+  Users, Globe, BarChart2, ClipboardList, ClipboardPaste, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
 } from "lucide-react";
 import { FaInstagram, FaSnapchatGhost } from "react-icons/fa";
 
@@ -11358,6 +11358,35 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
     }
   };
 
+  const pasteAccountField = async (field: "username" | "password", value: string) => {
+    if (!phone?.serial) return;
+    if (value.length === 0) {
+      setSaveError(`${field === "username" ? "Username" : "Password"} is empty`);
+      return;
+    }
+    setTypingField(field);
+    setSaveError(null);
+    try {
+      const response = await fetch(`/api/mobile/devices/${encodeURIComponent(phone.serial)}/input/clipboard-paste`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: value }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        setSaveError(body?.error ?? `Paste failed (${response.status})`);
+      } else {
+        setSaveError(null);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      }
+    } catch (error: any) {
+      setSaveError(error?.message ?? "Paste failed");
+    } finally {
+      setTypingField(null);
+    }
+  };
+
   const typeGeneratedTotp = async (slotIdx: number, secret: string) => {
     const code = await generateTotp(slotIdx, secret);
     if (!code || !phone?.serial) return;
@@ -11767,6 +11796,14 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
                       {typingField === "username" ? "…" : <Keyboard className="w-3 h-3" aria-hidden="true" />}
                     </Button>
+                    <Button type="button" variant="ghost" size="sm"
+                      title="Paste username into the focused phone field"
+                      aria-label="Paste username into the focused phone field"
+                      disabled={typingField !== null || !phone?.serial}
+                      onClick={() => void pasteAccountField("username", slot.username)}
+                      className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
+                      <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
+                    </Button>
                   </Label>
                   <Input
                     value={slot.username}
@@ -11788,6 +11825,14 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       onClick={() => void typeAccountField("password", slot.password)}
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
                       {typingField === "password" ? "…" : <Keyboard className="w-3 h-3" aria-hidden="true" />}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm"
+                      title="Paste password into the focused phone field"
+                      aria-label="Paste password into the focused phone field"
+                      disabled={typingField !== null || !phone?.serial}
+                      onClick={() => void pasteAccountField("password", slot.password)}
+                      className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
+                      <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
                     </Button>
                   </Label>
                   <div className="flex items-center gap-1.5">
