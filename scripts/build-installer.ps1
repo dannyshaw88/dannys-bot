@@ -16,6 +16,63 @@ function Invoke-Step {
   }
 }
 
+function Get-BuildPython {
+  $Version = "3.14.10"
+  $InstallRoot = Join-Path $env:TEMP "AuraFarmingBuildTools\Python-$Version"
+  $PythonExe = Join-Path $InstallRoot "python.exe"
+  $Installer = Join-Path $env:TEMP "python-$Version-amd64.exe"
+
+  if (Test-Path $PythonExe -PathType Leaf) {
+    $InstalledVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $InstalledVersion -eq "Python $Version") {
+      & $PythonExe -m pip --version *> $null
+      if ($LASTEXITCODE -eq 0) {
+        return $PythonExe
+      }
+    }
+    Remove-Item -Recurse -Force $InstallRoot
+  }
+
+  if (-not [Environment]::Is64BitOperatingSystem) {
+    throw "The Windows installer build requires 64-bit Windows."
+  }
+
+  Write-Host "Downloading Python $Version into the temporary build folder. It will not be installed system-wide or added to PATH." -ForegroundColor Yellow
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  Invoke-WebRequest `
+    -Uri "https://www.python.org/ftp/python/$Version/python-$Version-amd64.exe" `
+    -OutFile $Installer
+
+  $ExpectedInstallerSha256 = "92480239264744FE0386A1BD8275786FEFA126E3129E56A68E22B52C73329965"
+  $ActualInstallerSha256 = (Get-FileHash -Path $Installer -Algorithm SHA256).Hash
+  if ($ActualInstallerSha256 -ne $ExpectedInstallerSha256) {
+    Remove-Item -Force $Installer -ErrorAction SilentlyContinue
+    throw "The downloaded Python installer failed its SHA-256 verification."
+  }
+
+  New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
+  $Arguments = @(
+    "/quiet"
+    "InstallAllUsers=0"
+    "TargetDir=`"$InstallRoot`""
+    "Include_launcher=0"
+    "Include_test=0"
+    "Include_pip=1"
+    "Include_doc=0"
+    "Include_dev=0"
+    "Include_tcltk=0"
+    "PrependPath=0"
+    "Shortcuts=0"
+  )
+  $InstallProcess = Start-Process -FilePath $Installer -ArgumentList $Arguments -Wait -PassThru
+  if ($InstallProcess.ExitCode -ne 0 -or -not (Test-Path $PythonExe -PathType Leaf)) {
+    throw "The temporary Python build runtime could not be installed (exit code $($InstallProcess.ExitCode))."
+  }
+  Remove-Item -Force $Installer -ErrorAction SilentlyContinue
+
+  return $PythonExe
+}
+
 Set-Location $ProjectRoot
 Write-Host "Building from: $ProjectRoot" -ForegroundColor Green
 
@@ -90,15 +147,13 @@ Invoke-Step "Install workspace dependencies" {
 }
 
 Invoke-Step "Build bundled UiAutomator2 test driver" {
-  if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
-    throw "Python 3.11 is required at build time to bundle the UiAutomator2 test driver. The installed Aura Farming app will not need Python."
-  }
+  $BuildPython = Get-BuildPython
 
-  py -3 -m pip install --disable-pip-version-check -r artifacts/api-server/requirements-uiautomator2-build.txt
+  & $BuildPython -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir -r artifacts/api-server/requirements-uiautomator2-build.txt
   if ($LASTEXITCODE -ne 0) {
     throw "Installing the UiAutomator2 packaging dependencies failed."
   }
-  py -3 scripts/build-uiautomator2.py
+  & $BuildPython scripts/build-uiautomator2.py
   if ($LASTEXITCODE -ne 0) {
     throw "Building the bundled UiAutomator2 test driver failed."
   }
