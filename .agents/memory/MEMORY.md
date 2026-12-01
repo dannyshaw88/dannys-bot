@@ -130,7 +130,7 @@
 - [Idle phone-mirror log volume](idle-phone-mirror-log-volume.md) — suppress routine mirror heartbeats and restart chatter while automation is idle; preserve active-cycle diagnostics and real errors
 - [Uncapped quantity maxima](uncapped-quantity-maxima.md) — count/amount maxima stay uncapped while numeric settings fields remain fixed at 3 characters wide
 - [Snapchat tool notes](additional-memory-pointers.md) — history identity, Luna typing, upload/view-snaps taps, recovery ordering, permission and call prompts grouped there
-- [Snapchat sign-up must avoid ADB](snapchat-signup-no-adb.md) — the Continue test must not use ADB taps or keyevents; don't substitute one for the other
+- [Snapchat sign-up test input](snapchat-signup-no-adb.md) — distinguish accessibility actions from UiAutomator2 taps; bundle the runner for Windows and keep the test one-shot
 - [Per-device remote input latency](device-remote-input-latency.md) — fast physical touches with slow ADB-injected inputs point to the device/transport path, not the typing profile
 - [Farm device proxy routing](farm-device-proxy-routing.md) — prefer laptop broadband plus a per-device proxy exit; device Wi-Fi plus assigned proxy is the fallback
 - [Phone Farm device capacity](phone-farm-device-capacity.md) — device slots have no fixed total cap; the grid-size selector controls per-page visibility

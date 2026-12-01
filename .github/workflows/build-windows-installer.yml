@@ -54,6 +54,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Set up Python for the bundled UiAutomator2 driver
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Build the patched Windows reverse-tether relay
         shell: pwsh
         run: |
@@ -78,6 +82,18 @@ jobs:
             throw "Expected exactly one gnirehtet.apk in the verified archive; found $($apks.Count)."
           }
           Copy-Item $apks[0].FullName "$target/gnirehtet.apk"
+      - name: Build bundled UiAutomator2 test driver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --disable-pip-version-check -r artifacts/api-server/requirements-uiautomator2-build.txt
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installing UiAutomator2 packaging dependencies failed."
+          }
+          python scripts/build-uiautomator2.py
+          if ($LASTEXITCODE -ne 0) {
+            throw "Building the bundled UiAutomator2 test driver failed."
+          }
       - name: Download API bundle
         uses: actions/download-artifact@v4
         with:
@@ -124,6 +140,7 @@ jobs:
             "resources/bin/win32/idevice_id.exe",
             "resources/bin/win32/gnirehtet/gnirehtet.exe",
             "resources/bin/win32/gnirehtet/gnirehtet.apk",
+            "resources/bin/win32/uiautomator2/aura-uiautomator2.exe",
             "assets/icon.ico"
           )
           foreach ($path in $required) {

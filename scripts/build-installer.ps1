@@ -89,6 +89,21 @@ Invoke-Step "Install workspace dependencies" {
   pnpm install --no-frozen-lockfile
 }
 
+Invoke-Step "Build bundled UiAutomator2 test driver" {
+  if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
+    throw "Python 3.11 is required at build time to bundle the UiAutomator2 test driver. The installed Aura Farming app will not need Python."
+  }
+
+  py -3 -m pip install --disable-pip-version-check -r artifacts/api-server/requirements-uiautomator2-build.txt
+  if ($LASTEXITCODE -ne 0) {
+    throw "Installing the UiAutomator2 packaging dependencies failed."
+  }
+  py -3 scripts/build-uiautomator2.py
+  if ($LASTEXITCODE -ne 0) {
+    throw "Building the bundled UiAutomator2 test driver failed."
+  }
+}
+
 Invoke-Step "Build Windows USB reverse-tether helper" {
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw "Rust Cargo is required to build the USB reverse-tether helper. Install the Rust stable toolchain, then rerun this script."
@@ -146,7 +161,8 @@ Invoke-Step "Build Electron bundle" {
 Invoke-Step "Verify reverse-tether installer assets" {
   $Required = @(
     (Join-Path $ElectronRoot "resources\bin\win32\gnirehtet\gnirehtet.exe"),
-    (Join-Path $ElectronRoot "resources\bin\win32\gnirehtet\gnirehtet.apk")
+    (Join-Path $ElectronRoot "resources\bin\win32\gnirehtet\gnirehtet.apk"),
+    (Join-Path $ElectronRoot "resources\bin\win32\uiautomator2\aura-uiautomator2.exe")
   )
   foreach ($Path in $Required) {
     if (-not (Test-Path $Path -PathType Leaf)) {

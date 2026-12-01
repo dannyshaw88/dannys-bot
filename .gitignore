@@ -97,4 +97,5 @@ artifacts/mockup-sandbox/.vite/
 artifacts/electron/release/
 artifacts/electron/package-lock.json
 artifacts/electron/resources/bin/win32/gnirehtet/
+artifacts/electron/resources/bin/win32/uiautomator2/
 /generated-artifacts/

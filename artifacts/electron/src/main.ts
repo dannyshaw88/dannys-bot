@@ -321,6 +321,11 @@ function startServer(port: number, logPath: string, ebIpcPort = 0): void {
   const nodeModulesPath = app.isPackaged
     ? path.join(process.resourcesPath, "app", "node_modules")
     : "";
+  const uiautomator2Executable = app.isPackaged
+    ? path.join(process.resourcesPath, "bin", "win32", "uiautomator2", "aura-uiautomator2.exe")
+    : path.join(__dirname, "..", "resources", "bin", "win32", "uiautomator2", "aura-uiautomator2.exe");
+  const useBundledUiautomator2 = process.platform === "win32"
+    && (app.isPackaged || fs.existsSync(uiautomator2Executable));
 
   serverProc = spawn(process.execPath, [entry], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -342,6 +347,9 @@ function startServer(port: number, logPath: string, ebIpcPort = 0): void {
       // because all connections go to known Instagram endpoints.
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
       ...(nodeModulesPath ? { NODE_PATH: nodeModulesPath } : {}),
+      ...(useBundledUiautomator2
+        ? { AURA_UIAUTOMATOR2_EXECUTABLE: uiautomator2Executable }
+        : {}),
       ...(chromiumPath ? { CHROMIUM_PATH: chromiumPath } : {}),
       ...(googleChromePath ? { GOOGLE_CHROME_PATH: googleChromePath } : {}),
       ...(ebIpcPort   ? { EB_IPC_PORT: String(ebIpcPort) } : {}),

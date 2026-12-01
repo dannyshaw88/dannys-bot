@@ -11123,7 +11123,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     } catch (error: any) {
       const message = error?.message ?? "UiAutomator2 could not tap Continue.";
       req.log.warn({ serial, error: message }, "[snapchat-uiautomator2] Continue test failed");
-      res.status(/Python 3\.8\+|uiautomator2 is not installed/i.test(message) ? 503 : 409)
+      res.status(/Python 3\.8\+|uiautomator2 is not installed|bundled UiAutomator2 test driver is missing/i.test(message) ? 503 : 409)
         .json({ ok: false, error: message });
     }
   });

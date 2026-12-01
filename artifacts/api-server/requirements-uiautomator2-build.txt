@@ -1,0 +1,2 @@
+-r requirements-uiautomator2.txt
+pyinstaller>=6.14,<7

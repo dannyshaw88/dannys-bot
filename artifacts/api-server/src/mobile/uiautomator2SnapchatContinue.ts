@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 export type Uiautomator2SnapchatContinueResult = {
@@ -20,11 +21,9 @@ function getPythonCandidates(): Array<{ command: string; prefixArgs: string[] }>
   const configured = process.env.AURA_UIAUTOMATOR2_PYTHON?.trim();
   if (configured) return [{ command: configured, prefixArgs: [] }];
   if (process.platform === "win32") {
-    return [
-      { command: "py", prefixArgs: ["-3"] },
-      { command: "python", prefixArgs: [] },
-      { command: "python3", prefixArgs: [] },
-    ];
+    // Do not invoke Windows' Microsoft Store python.exe app-execution alias.
+    // Packaged builds use the bundled PyInstaller executable instead.
+    return [{ command: "py", prefixArgs: ["-3"] }];
   }
   return [
     { command: "python3", prefixArgs: [] },
@@ -85,6 +84,18 @@ function parsePythonResult(stdout: string): PythonResult | null {
 export async function tapSnapchatContinueWithUiautomator2(
   serial: string,
 ): Promise<Uiautomator2SnapchatContinueResult> {
+  const bundledExecutable = process.env.AURA_UIAUTOMATOR2_EXECUTABLE?.trim();
+  if (bundledExecutable) {
+    if (!existsSync(bundledExecutable)) {
+      throw new Error("The bundled UiAutomator2 test driver is missing. Reinstall the latest Aura Farming build.");
+    }
+    const result = await runPython(bundledExecutable, [serial]);
+    const parsed = parsePythonResult(result.stdout);
+    if (parsed?.ok) return parsed;
+    if (parsed && !parsed.ok) throw new Error(parsed.error);
+    throw new Error(result.spawnError?.message || result.stderr.trim() || "The bundled UiAutomator2 driver returned no result.");
+  }
+
   const scriptPath = path.join(__dirname, "mobile", "uiautomator2SnapchatContinue.py");
   let lastError = "";
 
@@ -112,7 +123,7 @@ export async function tapSnapchatContinueWithUiautomator2(
   }
   if (!lastError || /spawn .* ENOENT/i.test(lastError)) {
     throw new Error(
-      "Python 3.8+ was not found. Install Python and openatx uiautomator2, then retry.",
+      "Python 3.8+ was not found. Build or install the Aura Farming package with the bundled UiAutomator2 test driver.",
     );
   }
   throw new Error(lastError.slice(0, 500));
