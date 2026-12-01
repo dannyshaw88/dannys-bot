@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Aura Accessibility Helper</string>
+    <string name="accessibility_service_description">Allows Aura Farming to inspect labeled Snapchat signup controls and activate the manually selected Continue button when requested from the PC.</string>
+</resources>

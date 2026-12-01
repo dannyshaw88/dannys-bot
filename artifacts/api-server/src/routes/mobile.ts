@@ -25,6 +25,7 @@ import {
 import * as sessionRecorder from "../mobile/sessionRecorder";
 import { getDeviceLabel } from "./usb-phones";
 import { getUsbDiagnostics } from "../mobile/usbDiagnostics";
+import { registerAccessibilityHelper } from "../mobile/accessibilityHelper";
 import {
   mobileAutomationProcessLockOwned,
   waitForMobileAutomationProcessLock,
@@ -1507,6 +1508,8 @@ function isPng(buf: Buffer): boolean {
 }
 
 export function registerMobileRoutes(httpServer: http.Server, app: Express) {
+  registerAccessibilityHelper(httpServer, app);
+
   // Artifact-managed workflows can start a second API process in the same
   // workspace. Only one process may launch mobile input against real devices.
   startMobileAutomationProcessLock();
