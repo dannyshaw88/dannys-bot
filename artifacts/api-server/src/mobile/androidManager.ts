@@ -11,6 +11,7 @@ import { beginStartupPhase } from "../diagnostics/startupTiming";
 import { resolveAdbTransportArgs } from "./adbTransportRegistry";
 import * as recorder from "./sessionRecorder";
 import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
+import { runUiautomator2Input, runUiautomator2InputSync } from "./uiautomator2Input";
 import {
   loadWhatsAppSentNumberIndex,
   normalizeWhatsAppPhoneNumber,
@@ -5013,41 +5014,94 @@ function escapeForAdbInput(s: string): string {
     .replace(/>/g, "\\>");
 }
 
-// `adb shell input ...` fails silently far more often than you'd expect —
-// wrong/no focused window, a locked secure keyguard, "Injecting to another
-// application requires INJECT_EVENTS permission" on some OEM builds/Android
-// versions, BlueStacks nested-VM quirks, etc. It always exits 0 from adb's
-// own point of view even when the on-device `input` binary printed an error
-// to its stderr, so we must inspect stdout+stderr ourselves and surface it —
-// otherwise the client sees "200 OK" for a tap that did nothing on-device,
-// which is exactly the "clicks do nothing, no error anywhere" symptom this
-// is fixing.
+function getUiAutomatorKey(key: string): string | number {
+  const normalized = key.trim().toUpperCase();
+  const named: Record<string, string> = {
+    KEYCODE_BACK: "back",
+    KEYCODE_HOME: "home",
+    KEYCODE_DPAD_LEFT: "left",
+    KEYCODE_DPAD_RIGHT: "right",
+    KEYCODE_DPAD_UP: "up",
+    KEYCODE_DPAD_DOWN: "down",
+    KEYCODE_ENTER: "enter",
+    KEYCODE_DEL: "delete",
+    KEYCODE_BACKSPACE: "delete",
+    KEYCODE_MENU: "menu",
+    KEYCODE_SEARCH: "search",
+    KEYCODE_PASTE: "paste",
+    KEYCODE_APP_SWITCH: "recent",
+    KEYCODE_VOLUME_UP: "volume_up",
+    KEYCODE_VOLUME_DOWN: "volume_down",
+    KEYCODE_POWER: "power",
+  };
+  if (named[normalized]) return named[normalized];
+  if (normalized === "KEYCODE_MOVE_END") return 123;
+  if (normalized.startsWith("KEYCODE_")) return normalized.slice("KEYCODE_".length).toLowerCase();
+  return /^\d+$/.test(normalized) ? Number(normalized) : normalized.toLowerCase();
+}
+
+function getUiAutomatorAction(args: string[], label: string): Record<string, unknown> {
+  const operation = args[0]?.toLowerCase();
+  if (operation === "tap" && args.length >= 3) {
+    return { action: "tap", x: Number(args[1]), y: Number(args[2]) };
+  }
+  if (operation === "swipe" && args.length >= 5) {
+    return {
+      action: "swipe",
+      x1: Number(args[1]),
+      y1: Number(args[2]),
+      x2: Number(args[3]),
+      y2: Number(args[4]),
+      durationMs: Number(args[5] ?? 300),
+    };
+  }
+  if (operation === "touchscreen" && args[1]?.toLowerCase() === "swipe" && args.length >= 6) {
+    return {
+      action: "swipe",
+      x1: Number(args[2]),
+      y1: Number(args[3]),
+      x2: Number(args[4]),
+      y2: Number(args[5]),
+      durationMs: Number(args[6] ?? 300),
+    };
+  }
+  if (operation === "keyevent" && args.length >= 2) {
+    const keys = args.slice(1).map(getUiAutomatorKey);
+    return keys.length === 1
+      ? { action: "press", key: keys[0] }
+      : { action: "press_sequence", keys };
+  }
+  if (operation === "keycombination" && args.length >= 3) {
+    const [modifier, key] = args.slice(1);
+    const keyCodes: Record<string, number> = {
+      KEYCODE_A: 29,
+      KEYCODE_V: 50,
+    };
+    if (modifier.toUpperCase() === "KEYCODE_CTRL_LEFT" && keyCodes[key.toUpperCase()]) {
+      return { action: "press_combination", keyCode: keyCodes[key.toUpperCase()], meta: 0x1000 };
+    }
+  }
+  throw new Error(`Unsupported Android input command for UiAutomator2: ${label}`);
+}
+
+// Route the shared Android input primitive through openatx. Device discovery,
+// screen capture, package operations, and other non-input ADB calls remain
+// available through the existing transport layer.
 async function runInputShell(serial: string, args: string[], label: string, tapId?: string): Promise<void> {
   return runWithDeviceInputGate(serial, async () => {
-    const tools = detectToolset();
-    const adb = requireTool(tools.adb, "adb");
     const inputStartedAt = Date.now();
     const tapIdSuffix = tapId ? ` tapId=${tapId}` : "";
     logger.info(
-      { serial, label, args, tapId, startedAt: inputStartedAt },
-      `[mobile-input] adb input begin${tapIdSuffix}`,
+      { serial, label, tapId, startedAt: inputStartedAt },
+      `[mobile-input] UiAutomator2 input begin${tapIdSuffix}`,
     );
     try {
-      const { stdout, stderr } = await execFileP(
-        adb,
-        ["-s", serial, "shell", "input", ...args],
-        { encoding: "utf8", timeout: 5000 } as any,
-      );
-      const out = `${stdout ?? ""}${stderr ?? ""}`.trim();
-      if (/error|exception|permission denied/i.test(out)) {
-        throw new Error(out);
-      }
+      await runUiautomator2Input(serial, getUiAutomatorAction(args, label));
       logger.info(
         { serial, label, args, tapId, elapsedMs: Date.now() - inputStartedAt },
-        `[mobile-input] adb input end${tapIdSuffix}`,
+        `[mobile-input] UiAutomator2 input end${tapIdSuffix}`,
       );
     } catch (e: any) {
-      const out = `${e.stderr ?? ""}${e.stdout ?? ""}`.trim();
       if (isAndroidDeviceUnavailableError(e)) {
         if (tapId) {
           logger.error(
@@ -5057,7 +5111,7 @@ async function runInputShell(serial: string, args: string[], label: string, tapI
         }
         throw new AndroidDeviceUnavailableError(serial, `input ${label}`);
       }
-      const detail = out || (e.killed || e.signal ? "adb timed out" : e.message) || "unknown error";
+      const detail = e.message || "unknown error";
       if (tapId) {
         logger.error(
           { serial, label, tapId, elapsedMs: Date.now() - inputStartedAt, error: detail },
@@ -5065,7 +5119,7 @@ async function runInputShell(serial: string, args: string[], label: string, tapI
         );
       }
       throw new Error(
-        `adb shell input ${label} failed${detail ? `: ${detail}` : ""}`,
+        `UiAutomator2 ${label} failed${detail ? `: ${detail}` : ""}`,
       );
     }
   });
@@ -5082,154 +5136,97 @@ async function runCalibratedTapBatch(
 ): Promise<{
   totalMs: number;
   gateWaitMs: number;
-  adbMs: number;
+  driverMs: number;
   configuredPauseMs: number;
   tapTimings: Array<{ key: string; elapsedMs: number }>;
 }> {
   if (taps.length === 0) {
-    return { totalMs: 0, gateWaitMs: 0, adbMs: 0, configuredPauseMs: 0, tapTimings: [] };
+    return { totalMs: 0, gateWaitMs: 0, driverMs: 0, configuredPauseMs: 0, tapTimings: [] };
   }
-  const tools = detectToolset();
-  const adb = requireTool(tools.adb, "adb");
   const totalStartedAt = Date.now();
   let gateWaitMs = 0;
-  let adbMs = 0;
-  const commands = taps.flatMap(({ x, y, pauseMs }, index) => {
-    const safeX = Math.round(x), safeY = Math.round(y);
-    const inputTap = `input tap ${safeX} ${safeY}`;
-    const tap = measureTapTimings
-      ? [
-          "IFS='. '",
-          "read __aura_start_s __aura_start_cs _ < /proc/uptime",
-          "__aura_start_cs=${__aura_start_cs#0}",
-          inputTap,
-          "read __aura_end_s __aura_end_cs _ < /proc/uptime",
-          "__aura_end_cs=${__aura_end_cs#0}",
-          `echo __AURA_TAP_MS__${index}:$((((__aura_end_s - __aura_start_s) * 100 + __aura_end_cs - __aura_start_cs) * 10))`,
-        ].join(" && ")
-      : inputTap;
-    const pause = Math.max(0, Math.round(pauseMs));
-    return pause > 0
-      ? [tap, `sleep ${(pause / 1000).toFixed(3)}`]
-      : [tap];
-  });
+  let driverMs = 0;
   const configuredPauseMs = taps.reduce(
     (total, tap) => total + Math.max(0, Math.round(tap.pauseMs)),
     0,
   );
   let inputGateEntered = false;
-  let adbStartedAt: number | null = null;
-  let commandOutput = "";
   let tapTimings: Array<{ key: string; elapsedMs: number }> = [];
   try {
     await runWithDeviceInputGate(serial, async () => {
       inputGateEntered = true;
       gateWaitMs = Date.now() - totalStartedAt;
-      adbStartedAt = Date.now();
-      const { stdout, stderr } = await execFileP(adb, [
-        "-s", serial, "shell", commands.join(" && "),
-      ], { encoding: "utf8", timeout: 30_000 } as any);
-      adbMs = Date.now() - adbStartedAt;
-      commandOutput = `${stdout ?? ""}${stderr ?? ""}`.trim();
-      if (/error|exception|permission denied/i.test(commandOutput)) {
-        throw new Error(commandOutput);
-      }
-      if (measureTapTimings) {
-        const elapsedByIndex = new Map<number, number>();
-        for (const match of commandOutput.matchAll(/__AURA_TAP_MS__(\d+):(-?\d+)/g)) {
-          elapsedByIndex.set(Number(match[1]), Number(match[2]));
-        }
-        tapTimings = taps.flatMap((tap, index) => {
-          const elapsedMs = elapsedByIndex.get(index);
-          return elapsedMs === undefined ? [] : [{ key: tap.key, elapsedMs }];
-        });
+      const driverStartedAt = Date.now();
+      const result = await runUiautomator2Input(
+        serial,
+        {
+          action: "tap_batch",
+          measureTapTimings,
+          taps: taps.map(tap => ({
+            x: Math.round(tap.x),
+            y: Math.round(tap.y),
+            pauseMs: Math.max(0, Math.round(tap.pauseMs)),
+            key: tap.key,
+          })),
+        },
+        5 * 60_000,
+      );
+      driverMs = Date.now() - driverStartedAt;
+      if (measureTapTimings && Array.isArray(result?.tapTimings)) {
+        tapTimings = result.tapTimings;
       }
     });
   } catch (error: any) {
-    if (adbStartedAt !== null && adbMs === 0) {
-      adbMs = Date.now() - adbStartedAt;
-    }
-    const processOutput = `${error?.stderr ?? ""}${error?.stdout ?? ""}`.trim();
-    const message = typeof error?.message === "string" &&
-      !/^Command failed:/i.test(error.message.trim())
-      ? error.message.trim()
-      : "";
-    const output = processOutput || commandOutput || message;
-    const conciseOutput = output
-      ? `${output.replace(/\s+/g, " ").slice(0, 600)}${output.length > 600 ? "…" : ""}`
-      : "none";
-    const exitCode = error?.code === undefined ? "unknown" : String(error.code);
-    const signal = typeof error?.signal === "string" ? error.signal : "none";
-    const killed = error?.killed === true;
-    const stage = inputGateEntered ? "adb-shell" : "input-gate";
     throw new Error(
-      "adb calibrated tap batch failed " +
-      `(stage=${stage}, exitCode=${exitCode}, signal=${signal}, killed=${killed}, ` +
+      `UiAutomator2 calibrated tap batch failed ` +
+      `(stage=${inputGateEntered ? "driver" : "input-gate"}, ` +
       `elapsedMs=${Date.now() - totalStartedAt}, gateWaitMs=${gateWaitMs}, ` +
-      `adbMs=${adbStartedAt === null ? "not-started" : adbMs}, adbTimeoutMs=30000, ` +
-      `tapCount=${taps.length}, ` +
-      `configuredPauseMs=${configuredPauseMs}, output=${JSON.stringify(conciseOutput)})`,
+      `driverMs=${driverMs}, tapCount=${taps.length}, ` +
+      `configuredPauseMs=${configuredPauseMs}, error=${JSON.stringify(error?.message || "unknown error")})`,
     );
   }
   return {
     totalMs: Date.now() - totalStartedAt,
     gateWaitMs,
-    adbMs,
+    driverMs,
     configuredPauseMs,
     tapTimings,
   };
 }
 
 export async function inputText(serial: string, text: string): Promise<void> {
-  const escaped = escapeForAdbInput(text);
-  await runInputShell(serial, ["text", escaped], "text");
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "send_keys", text }, 5 * 60_000),
+  );
 }
 
 /**
- * Type text through separate ADB shell input commands with a humanized pause
- * between characters. This is intentionally opt-in: bulk inputText() remains
- * available for flows where per-character pacing is not required.
+ * Type text through the UiAutomator2 helper with a humanized pause between
+ * characters. Bulk inputText() remains available when pacing is not needed.
  */
 export async function inputTextHumanized(serial: string, text: string): Promise<void> {
-  const chars = Array.from(text);
-  for (let i = 0; i < chars.length; i++) {
-    await runInputShell(serial, ["text", escapeForAdbInput(chars[i])], "text");
-    if (i < chars.length - 1) {
-      await new Promise<void>(resolve =>
-        setTimeout(resolve, 150 + Math.floor(Math.random() * 1351)),
-      );
-    }
-  }
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(
+      serial,
+      { action: "send_keys_humanized", text, delayMinMs: 150, delayMaxMs: 1500 },
+      5 * 60_000,
+    ),
+  );
 }
 
 /** Set the Android device clipboard from the backend for a subsequent paste. */
 export async function setClipboard(serial: string, text: string): Promise<boolean> {
-  const tools = detectToolset();
-  const adb = requireTool(tools.adb, "adb");
   try {
-    // ADB shell arguments are not consistently quoted by older bundled ADB
-    // versions. Base64 keeps credentials containing spaces or shell syntax
-    // from being split or interpreted on the phone.
-    const encodedText = Buffer.from(text, "utf8").toString("base64");
-    const remoteCommand = `cmd clipboard set "$(printf '%s' '${encodedText}' | base64 -d)"`;
-    const { stdout, stderr } = await execFileP(
-      adb,
-      ["-s", serial, "shell", remoteCommand],
-      { encoding: "utf8", timeout: 5000 } as any,
+    await runWithDeviceInputGate(serial, () =>
+      runUiautomator2Input(serial, { action: "set_clipboard", text }),
     );
-    const out = `${stdout ?? ""}${stderr ?? ""}`.trim();
-    if (/error|exception|unknown command|not found|permission denied/i.test(out)) {
-      throw new Error(out);
-    }
     const probe = await probeClipboard(serial, text);
     if (probe.status === "mismatch") {
-      throw new Error("Android clipboard verification failed");
+      throw new Error("UiAutomator2 clipboard verification failed");
     }
     return probe.status === "confirmed";
   } catch (e: any) {
-    const out = `${e.stderr ?? ""}${e.stdout ?? ""}`.trim();
-    const detail = out || e.message || "unknown error";
-    throw new Error(`adb clipboard set failed: ${detail}`);
+    throw new Error(`UiAutomator2 clipboard set failed: ${e.message || "unknown error"}`);
   }
 }
 
@@ -5271,44 +5268,26 @@ export async function pasteClipboard(
   serial: string,
   method: "ctrl-v" | "paste-key" = "ctrl-v",
 ): Promise<void> {
-  const tools = detectToolset();
-  const adb = requireTool(tools.adb, "adb");
   try {
-    const { stdout, stderr } = await execFileP(
-      adb,
-      method === "ctrl-v"
-        ? ["-s", serial, "shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_V"]
-        : ["-s", serial, "shell", "input", "keyevent", "KEYCODE_PASTE"],
-      { encoding: "utf8", timeout: 5000 } as any,
+    await runWithDeviceInputGate(serial, () =>
+      runUiautomator2Input(serial, { action: "paste_clipboard", method }),
     );
-    const out = `${stdout ?? ""}${stderr ?? ""}`.trim();
-    if (/error|exception|unknown|not found|permission denied/i.test(out)) {
-      throw new Error(out);
-    }
   } catch (e: any) {
-    const out = `${e.stderr ?? ""}${e.stdout ?? ""}`.trim();
-    throw new Error(`adb clipboard paste failed: ${out || e.message || "unknown error"}`);
+    throw new Error(`UiAutomator2 clipboard paste failed: ${e.message || "unknown error"}`);
   }
 }
 
 /**
  * Select and clear the currently focused Android text field.
  *
- * This is intentionally separate from calibrated character typing: replacing
- * a field requires a real select-all/delete operation before the first
- * calibrated tap. The destructive key deny rule applies to the calibrated
- * typing executor, not this explicit field-replacement operation.
+ * This is intentionally separate from typing: replacing a field must clear
+ * only the currently focused text field.
  */
 export async function clearFocusedTextField(serial: string, onLog?: (msg: string) => void): Promise<void> {
-  await runInputShell(
-    serial,
-    ["keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A"],
-    "select-all",
+  await runWithDeviceInputGate(serial, () =>
+    runUiautomator2Input(serial, { action: "clear_text" }),
   );
-  await _sleep(180);
-  await runInputShell(serial, ["keyevent", "KEYCODE_DEL"], "clear-selected-text");
-  await _sleep(350);
-  onLog?.("[android-input] focused field selected-all and cleared");
+  onLog?.("[android-input] focused field cleared through UiAutomator2");
 }
 
 /**
@@ -13299,29 +13278,21 @@ function _getScreenSizeFromXml(xml: string): { w: number; h: number } | null {
   return m ? { w: +m[1], h: +m[2] } : null;
 }
 
-function _adbTap(adb: string, serial: string, x: number, y: number): void {
-  spawnSync(adb, ["-s", serial, "shell", "input", "tap", String(x), String(y)], { encoding: "utf8", timeout: 3000 });
+// Kept under the historical call-site name; no ADB input command is issued.
+function _adbTap(_adb: string, serial: string, x: number, y: number): void {
+  runUiautomator2InputSync(serial, { action: "tap", x: Math.round(x), y: Math.round(y) });
 }
 
-async function _adbTapAsync(adb: string, serial: string, x: number, y: number): Promise<void> {
-  await runAdb(adb, ["-s", serial, "shell", "input", "tap", String(x), String(y)], 4000);
+async function _adbTapAsync(_adb: string, serial: string, x: number, y: number): Promise<void> {
+  await runUiautomator2Input(serial, { action: "tap", x: Math.round(x), y: Math.round(y) });
 }
 
-function _adbType(adb: string, serial: string, text: string): void {
-  const escaped = text
-    .replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, '\\"')
-    .replace(/ /g, "%s").replace(/&/g, "\\&").replace(/\$/g, "\\$")
-    .replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-  spawnSync(adb, ["-s", serial, "shell", "input", "text", escaped], { encoding: "utf8", timeout: 5000 });
+function _adbType(_adb: string, serial: string, text: string): void {
+  runUiautomator2InputSync(serial, { action: "send_keys", text });
 }
 
-function _clearField(adb: string, serial: string): void {
-  // Select all then delete — works across Android versions
-  spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_MOVE_END"], { encoding: "utf8", timeout: 2000 });
-  spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "--longpress", "KEYCODE_DEL"], { encoding: "utf8", timeout: 3000 });
-  // Belt-and-suspenders: ctrl+A then delete
-  spawnSync(adb, ["-s", serial, "shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A"], { encoding: "utf8", timeout: 2000 });
-  spawnSync(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_DEL"], { encoding: "utf8", timeout: 2000 });
+function _clearField(_adb: string, serial: string): void {
+  runUiautomator2InputSync(serial, { action: "clear_text" });
 }
 
 async function _tapField(adb: string, serial: string, pos: { x: number; y: number }, value: string): Promise<void> {
