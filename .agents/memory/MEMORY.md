@@ -143,3 +143,4 @@
 - [Verified screen wake](verified-screen-wake.md) — an injected wake key is not proof the panel lit; read the display and use the power key only when it reads off
 - [Durable HST tool decisions](hst-durable-tool-logs.md) — persist chance decisions, tool dispatches, outcomes, and errors in the software log, not only temporary slot logs
 - [Android helper APK delivery](android-helper-build.md) — the Android companion is separate from the Windows app and must be built, installed, and explicitly enabled on the phone
+- [Keyboard calibration panel stays visible](keyboard-calibration-panel-visible.md) — keep the mirror Keyboard panel mounted and reachable even though UiAutomator2 now owns typing

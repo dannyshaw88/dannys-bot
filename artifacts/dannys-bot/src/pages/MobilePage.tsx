@@ -3651,6 +3651,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
 
   const [clickTestMode, setClickTestMode] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
+  const [showCalibration, setShowCalibration] = useState(false);
   const [showNavigationCalibration, setShowNavigationCalibration] = useState(false);
   const [calibrationPosition, setCalibrationPosition] = useState<CalibrationPosition>(null);
   const [showManualMedia, setShowManualMedia] = useState(false);
@@ -4322,6 +4323,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
           <div className="w-px h-4 bg-white/10" />
            <NavBtn icon={<Power       className="w-3 h-3" />}     label={manualPowerActuallyOn ? "Power off" : "Power on"}  onClick={toggleManualPower} />
           <div className="w-px h-4 bg-white/10" />
+          <NavBtn icon={<Keyboard    className="w-3 h-3" />}     label="Keyboard" onClick={() => setShowCalibration(true)} />
             <NavBtn icon={<Settings2   className="w-3 h-3" />}     label="Controls" onClick={() => setShowNavigationCalibration(true)} />
         </div>
       )}
@@ -4332,6 +4334,19 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
           onLog={onLog}
           open={showManualMedia}
           onClose={() => setShowManualMedia(false)}
+        />
+      )}
+
+      {phone && (
+        <CalibrationDialog
+          serial={phone.serial}
+          open={showCalibration}
+          onOpenChange={nextOpen => {
+            setShowCalibration(nextOpen);
+            if (!nextOpen) setCalibrationPosition(null);
+          }}
+          onLog={onLog}
+          onCalibrationPosition={setCalibrationPosition}
         />
       )}
 
