@@ -14179,7 +14179,7 @@ export function MobilePage() {
               )}
             </div>
           </div>
-          <AccessibilityHelperDialog />
+          <AccessibilityHelperDialog serial={targetSerial} />
         </div>
 
         {/* Setup / error states — the only part of the page allowed to scroll */}

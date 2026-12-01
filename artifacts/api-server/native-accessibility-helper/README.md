@@ -1,9 +1,9 @@
 # Aura Accessibility Helper
 
-This is an optional Android companion for a phone that must be controlled
-without ADB. The phone initiates a WebSocket connection to Aura Farming on the
-same local network. The user must install the companion and explicitly enable
-its Accessibility service in Android settings.
+This is an optional Android companion for activating accessible controls
+without ADB input commands. Aura Farming uses the existing USB debugging
+connection to install the companion and create an `adb reverse` tunnel. The
+user must explicitly enable its Accessibility service in Android settings.
 
 The initial supported action is intentionally narrow:
 
@@ -12,9 +12,10 @@ The initial supported action is intentionally narrow:
   account` page.
 - Activate that node only after a separate manual request from the PC.
 
-It does not send taps, key events, or coordinates through ADB. It does not
-stream accessibility events. Editable-field values (including passwords) are
-excluded from inspection.
+ADB is used only for APK installation and the USB tunnel. Continue is activated
+through Android's `AccessibilityNodeInfo.ACTION_CLICK`; no ADB input commands,
+coordinates, or key events are sent. The helper does not stream accessibility
+events. Editable-field values (including passwords) are excluded from inspection.
 
 ## Build
 
@@ -26,11 +27,12 @@ gradle assembleDebug
 ```
 
 The APK is written to
-`app/build/outputs/apk/debug/app-debug.apk`. Transfer and install that APK on
-the phone, open it, enter a local PC address and the temporary code from
-Phone Farm → Accessibility helper, and enable the service in Android's
-Accessibility settings.
+`app/build/outputs/apk/debug/app-debug.apk`. In Phone Farm, select the USB
+phone, choose **Accessibility helper → Install helper APK over USB**, and
+select this file. Enable the service in Android's Accessibility settings.
+Generate a pairing code in Aura Farming, then enter `127.0.0.1:<port>` and the
+code in the helper app.
 
-Keep the phone and PC on the same trusted Wi-Fi network. The first version uses
-plain WebSocket on the local network, protected by a short-lived one-use
-pairing code. Do not expose the API port to the public internet.
+The phone does not need to share a Wi-Fi network with the PC for this
+connection. The one-use pairing code protects the WebSocket connection routed
+through the USB tunnel.

@@ -1,8 +1,12 @@
 import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
-import { networkInterfaces } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Server } from "node:http";
+import express from "express";
 import type { Express, Request, Response } from "express";
 import { WebSocket, WebSocketServer } from "ws";
+import * as android from "./androidManager";
 
 const ACCESSIBILITY_HELPER_PATH = "/api/mobile/accessibility-helper";
 const PAIRING_TTL_MS = 3 * 60 * 1000;
@@ -24,20 +28,11 @@ type PendingRequest = {
 let pairingCode: string | null = null;
 let pairingExpiresAt = 0;
 let pairingAttempts = 0;
+let pairingSerial: string | null = null;
 let helperSocket: WebSocket | null = null;
 let helperConnectedAt: string | null = null;
+let helperSerial: string | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
-
-function localAddresses(): string[] {
-  const found = new Set<string>();
-  for (const addresses of Object.values(networkInterfaces())) {
-    for (const address of addresses ?? []) {
-      if (String(address.family) !== "IPv4" || address.internal || address.address.startsWith("169.254.")) continue;
-      found.add(address.address);
-    }
-  }
-  return [...found].sort();
-}
 
 function getListeningPort(): number {
   const parsed = Number(process.env.PORT ?? process.env.API_PORT ?? 3000);
@@ -85,6 +80,7 @@ function clearPairing(): void {
   pairingCode = null;
   pairingExpiresAt = 0;
   pairingAttempts = 0;
+  pairingSerial = null;
 }
 
 export function registerAccessibilityHelper(server: Server, app: Express): void {
@@ -96,26 +92,70 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
       ok: true,
       connected: !!helperSocket && helperSocket.readyState === WebSocket.OPEN,
       connectedAt: helperConnectedAt,
+      serial: helperSerial,
       pairingActive: !!pairingCode,
-      addresses: localAddresses(),
       port: getListeningPort(),
     });
   });
 
-  app.post("/api/mobile/accessibility-helper/pairing", (_req: Request, res: Response) => {
+  app.post("/api/mobile/devices/:serial/accessibility-helper/install",
+    express.raw({ type: ["application/vnd.android.package-archive", "application/octet-stream"], limit: "20mb" }),
+    async (req: Request, res: Response) => {
+      const apk = req.body;
+      if (!Buffer.isBuffer(apk) || apk.length < 4 || apk.readUInt32LE(0) !== 0x04034b50) {
+        res.status(400).json({ ok: false, error: "Choose a valid Android APK file." });
+        return;
+      }
+
+      let tempDir: string | null = null;
+      try {
+        tempDir = await mkdtemp(join(tmpdir(), "aura-accessibility-helper-"));
+        const apkPath = join(tempDir, "aura-accessibility-helper.apk");
+        await writeFile(apkPath, apk);
+        await android.installApk(String(req.params.serial ?? ""), apkPath);
+        res.json({ ok: true });
+      } catch (error) {
+        res.status(400).json({
+          ok: false,
+          error: error instanceof Error ? error.message : "Could not install the helper over USB debugging.",
+        });
+      } finally {
+        if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
+  );
+
+  app.post("/api/mobile/accessibility-helper/pairing", async (req: Request, res: Response) => {
     if (helperSocket?.readyState === WebSocket.OPEN) {
       res.status(409).json({ ok: false, error: "The Android helper is already connected." });
+      return;
+    }
+    const serial = String((req.body as { serial?: unknown } | undefined)?.serial ?? "").trim();
+    if (!serial) {
+      res.status(400).json({ ok: false, error: "Select the USB-connected phone first." });
+      return;
+    }
+    try {
+      await android.adbReverse(serial, getListeningPort());
+    } catch (error) {
+      res.status(503).json({
+        ok: false,
+        error: error instanceof Error
+          ? `Could not create the USB debugging tunnel: ${error.message}`
+          : "Could not create the USB debugging tunnel.",
+      });
       return;
     }
     pairingCode = String(randomInt(1_000_000, 10_000_000));
     pairingExpiresAt = Date.now() + PAIRING_TTL_MS;
     pairingAttempts = 0;
+    pairingSerial = serial;
     res.json({
       ok: true,
       code: pairingCode,
       expiresAt: new Date(pairingExpiresAt).toISOString(),
-      addresses: localAddresses(),
       port: getListeningPort(),
+      serial,
     });
   });
 
@@ -170,6 +210,7 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
     }
 
     wss.handleUpgrade(request, socket, head, ws => {
+      helperSerial = pairingSerial;
       helperSocket = ws;
       helperConnectedAt = new Date().toISOString();
       clearPairing();
@@ -197,6 +238,7 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
         if (helperSocket !== ws) return;
         helperSocket = null;
         helperConnectedAt = null;
+        helperSerial = null;
         for (const [requestId, pending] of pendingRequests) {
           clearTimeout(pending.timer);
           pending.resolve({

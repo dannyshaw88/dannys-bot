@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Copy, Loader2, Radio, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, Copy, Loader2, Radio, RefreshCw, Usb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,16 +13,16 @@ import {
 interface HelperStatus {
   connected: boolean;
   connectedAt: string | null;
+  serial: string | null;
   pairingActive: boolean;
-  addresses: string[];
   port: number;
 }
 
 interface PairingDetails {
   code: string;
   expiresAt: string;
-  addresses: string[];
   port: number;
+  serial: string;
 }
 
 interface InspectionResult {
@@ -41,14 +41,15 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export function AccessibilityHelperDialog() {
+export function AccessibilityHelperDialog({ serial }: { serial: string | null }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<HelperStatus | null>(null);
   const [pairing, setPairing] = useState<PairingDetails | null>(null);
   const [inspection, setInspection] = useState<InspectionResult | null>(null);
-  const [busy, setBusy] = useState<"pair" | "inspect" | "activate" | null>(null);
+  const [busy, setBusy] = useState<"install" | "pair" | "inspect" | "activate" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const apkInput = useRef<HTMLInputElement>(null);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -68,16 +69,52 @@ export function AccessibilityHelperDialog() {
     return () => window.clearInterval(interval);
   }, [open, refreshStatus]);
 
+  useEffect(() => {
+    setPairing(null);
+    setInspection(null);
+    setError(null);
+  }, [serial]);
+
+  const installHelper = async (file: File) => {
+    if (!serial) return;
+    setBusy("install");
+    setError(null);
+    setNotice(null);
+    setInspection(null);
+    try {
+      const response = await fetch(
+        `/api/mobile/devices/${encodeURIComponent(serial)}/accessibility-helper/install`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/vnd.android.package-archive" },
+          body: file,
+        },
+      );
+      await readResponse<{ ok: true }>(response);
+      setNotice("Helper APK installed on this phone over USB debugging.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not install the helper APK.");
+    } finally {
+      setBusy(null);
+      if (apkInput.current) apkInput.current.value = "";
+    }
+  };
+
   const createPairing = async () => {
+    if (!serial) return;
     setBusy("pair");
     setError(null);
     setNotice(null);
     setInspection(null);
     try {
-      const response = await fetch("/api/mobile/accessibility-helper/pairing", { method: "POST" });
+      const response = await fetch("/api/mobile/accessibility-helper/pairing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial }),
+      });
       const next = await readResponse<PairingDetails>(response);
       setPairing(next);
-      setNotice("Enter one of these PC addresses and the code in Aura Accessibility Helper on the phone.");
+      setNotice("Enter the USB tunnel address and code in Aura Accessibility Helper on the phone.");
       await refreshStatus();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create a pairing code.");
@@ -128,10 +165,11 @@ export function AccessibilityHelperDialog() {
     }
   };
 
-  const addresses = pairing?.addresses ?? status?.addresses ?? [];
   const port = pairing?.port ?? status?.port ?? 3000;
   const pairingExpired = pairing ? Date.parse(pairing.expiresAt) <= Date.now() : false;
-  const showActivation = Boolean(inspection?.continueFound && status?.connected);
+  const connectedToThisPhone = Boolean(status?.connected && status.serial === serial);
+  const connectedToAnotherPhone = Boolean(status?.connected && status.serial !== serial);
+  const showActivation = Boolean(inspection?.continueFound && connectedToThisPhone);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -145,47 +183,62 @@ export function AccessibilityHelperDialog() {
         <DialogHeader>
           <DialogTitle>Android accessibility helper</DialogTitle>
           <DialogDescription>
-            Connect a phone over Wi-Fi, without USB debugging or ADB. The helper reads accessible control labels only when you request a check.
+            USB debugging installs the helper and carries its connection. The Continue action itself uses Android Accessibility—not ADB taps.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
-            {status?.connected
-              ? <Wifi className="h-4 w-4 text-emerald-500" />
-              : <WifiOff className="h-4 w-4 text-muted-foreground" />}
-            <span>{status?.connected ? "Phone helper connected" : "Phone helper not connected"}</span>
+            <Usb className={`h-4 w-4 ${connectedToThisPhone ? "text-emerald-500" : "text-muted-foreground"}`} />
+            <span>
+              {connectedToThisPhone
+                ? "Helper connected over USB"
+                : connectedToAnotherPhone
+                  ? `Helper is connected to ${status?.serial}`
+                  : serial
+                    ? "Helper not connected"
+                    : "Open a specific Phone Farm device first"}
+            </span>
             <Button variant="ghost" size="icon" className="ml-auto h-8 w-8" onClick={() => void refreshStatus()} aria-label="Refresh helper status">
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
 
           <div className="rounded-lg border border-border p-3">
-            <h3 className="text-sm font-semibold">1. Pair the phone</h3>
+            <h3 className="text-sm font-semibold">1. Install and connect the helper</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Install Aura Accessibility Helper, enter a PC address and the temporary code, then enable its Accessibility service in Android settings. Both devices must be on the same Wi-Fi network.
+              Install the APK from your PC over USB. Open Aura Accessibility Helper, enable its service in Android Accessibility settings, then generate a code here and enter the loopback address and code in the helper app.
             </p>
-            <Button className="mt-3" variant="outline" size="sm" onClick={() => void createPairing()} disabled={busy !== null || status?.connected}>
+            <input
+              ref={apkInput}
+              type="file"
+              accept=".apk,application/vnd.android.package-archive"
+              className="hidden"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void installHelper(file);
+              }}
+            />
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => apkInput.current?.click()} disabled={!serial || busy !== null}>
+                {busy === "install" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Install helper APK over USB
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void createPairing()} disabled={!serial || busy !== null || status?.connected}>
               {busy === "pair" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               {pairing && !pairingExpired ? "Generate a new code" : "Generate pairing code"}
-            </Button>
+              </Button>
+            </div>
 
             {pairing && !pairingExpired && (
               <div className="mt-3 space-y-2 rounded-md bg-muted/40 p-3">
-                <div className="text-xs font-medium text-muted-foreground">PC addresses (choose one reachable from the phone)</div>
-                {addresses.length ? addresses.map(address => {
-                  const value = `${address}:${port}`;
-                  return (
-                    <div key={address} className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 break-all text-sm">{value}</code>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => void copyText(value)} aria-label={`Copy ${value}`}>
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  );
-                }) : (
-                  <p className="text-xs text-amber-600">No local IPv4 address was detected. Connect the PC and phone to the same Wi-Fi and try again.</p>
-                )}
+                <div className="text-xs font-medium text-muted-foreground">USB tunnel address</div>
+                <div className="flex items-center gap-2">
+                  <code className="min-w-0 flex-1 break-all text-sm">127.0.0.1:{port}</code>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => void copyText(`127.0.0.1:${port}`)} aria-label="Copy USB tunnel address">
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                </div>
                 <div className="flex items-center gap-2 pt-1">
                   <span className="text-xs text-muted-foreground">Temporary pairing code</span>
                   <code className="rounded bg-background px-2 py-1 text-base font-semibold tracking-[0.22em]">{pairing.code}</code>
@@ -206,7 +259,7 @@ export function AccessibilityHelperDialog() {
             <p className="mt-1 text-xs text-muted-foreground">
               Put Snapchat on its Create account page, then ask the helper to find the unique clickable Continue control. It checks the current screen again before any action.
             </p>
-            <Button className="mt-3" variant="outline" size="sm" onClick={() => void inspectSignup()} disabled={!status?.connected || busy !== null}>
+            <Button className="mt-3" variant="outline" size="sm" onClick={() => void inspectSignup()} disabled={!connectedToThisPhone || busy !== null}>
               {busy === "inspect" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Find Continue
             </Button>

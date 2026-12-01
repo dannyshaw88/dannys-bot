@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
         layout.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("Connect this phone to Aura Farming on the same Wi-Fi network. No USB debugging or ADB connection is used.");
+        intro.setText("Connect through the USB debugging cable. ADB only installs the helper and carries the connection; button activation uses Android Accessibility.");
         intro.setTextSize(14);
         intro.setTextColor(0xFF475569);
         intro.setPadding(0, dp(10), 0, dp(18));
@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
 
         addressInput = new EditText(this);
         addressInput.setSingleLine(true);
-        addressInput.setHint("PC address, for example 192.168.1.20:3000");
+        addressInput.setHint("USB tunnel address, for example 127.0.0.1:32987");
         addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         layout.addView(addressInput, fieldParams());
 
@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
         String address = addressInput.getText().toString().trim();
         String code = codeInput.getText().toString().trim();
         if (address.isEmpty() || !code.matches("\\d{7}")) {
-            statusView.setText("Enter the PC address and the 7-digit code shown in Aura Farming.");
+            statusView.setText("Enter the 127.0.0.1 USB tunnel address and the 7-digit code shown in Aura Farming.");
             return;
         }
 
