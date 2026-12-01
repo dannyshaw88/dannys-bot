@@ -44,7 +44,6 @@ import { AnnexBDemuxer, spsToCodecString } from "@/lib/h264Stream";
 import { ImageSettingsDialog, type ImageFilterSettings } from "@/components/tools/ImageSettingsDialog";
 import { AppCloseGestureSettings } from "@/components/mobile/AppCloseGestureSettings";
 import { FarmDeviceProxySettings } from "@/components/mobile/FarmDeviceProxyControl";
-import { AccessibilityHelperDialog } from "@/components/mobile/AccessibilityHelperDialog";
 import {
   AppCloseGestureRecorderProvider,
   useAppCloseGestureRecorder,
@@ -14179,7 +14178,6 @@ export function MobilePage() {
               )}
             </div>
           </div>
-          <AccessibilityHelperDialog serial={targetSerial} />
         </div>
 
         {/* Setup / error states — the only part of the page allowed to scroll */}

@@ -3,8 +3,8 @@ name: Snapchat sign-up control without ADB
 description: The user's requirement for the Snapchat Continue test in the Mobile tool
 ---
 
-For the Snapchat sign-up Continue test, use authorized USB debugging to install the Android Accessibility helper and connect it through `adb reverse`; do not require an IP address or pairing code. Inspect the live Snapchat `Create account` page, resolve the exact `Continue` text to its unique enabled clickable ancestor, and activate that fresh node only after a separate manual request. Never use ADB input taps or key events.
+For Snapchat signup, Android `AccessibilityNodeInfo.ACTION_CLICK` is a programmatic accessibility action, not a real touchscreen touch; Snapchat may treat it differently and block the flow. Do not present it as a substitute for a physical tap.
 
-**Why:** The user permits ADB for USB connection and installation but explicitly forbids ADB taps; actual activation must use Android Accessibility.
+**Why:** The user tested the helper and found Snapchat's temporary restriction appeared after the accessibility action, while a real on-phone tap behaved differently.
 
-**How to apply:** Require Snapchat to be foregrounded and the `Create account` marker to be present. Reject missing or ambiguous targets; do not use coordinates, keyboard events, or editable-field contents as fallbacks. State clearly when the helper cannot be installed or tested on a physical phone.
+**How to apply:** When asked about replacing a real touch, explain this limitation plainly. Do not suggest ways to evade Snapchat's automation checks; advise stopping attempts while a restriction is active.
