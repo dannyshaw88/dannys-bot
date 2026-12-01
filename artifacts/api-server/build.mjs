@@ -135,6 +135,12 @@ async function copyVendorAssets() {
     path.join(srcDir, "scrcpy-server-v3.1"),
     path.join(destDir, "scrcpy-server-v3.1"),
   );
+  const mobileScriptsDir = path.resolve(artifactDir, "dist/mobile");
+  await mkdir(mobileScriptsDir, { recursive: true });
+  await copyFile(
+    path.join(artifactDir, "src/mobile/uiautomator2SnapchatContinue.py"),
+    path.join(mobileScriptsDir, "uiautomator2SnapchatContinue.py"),
+  );
   // Ship the derived dataset's transparent source, attribution and GFDL text
   // with both API distributions and Electron's recursively copied server dist.
   await cp(

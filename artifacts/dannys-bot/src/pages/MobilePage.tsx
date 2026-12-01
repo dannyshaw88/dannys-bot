@@ -11318,6 +11318,12 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   };
 
   const [typingField, setTypingField] = useState<"username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber" | null>(null);
+  const [snapContinueTest, setSnapContinueTest] = useState<{
+    slotIdx: number;
+    busy: boolean;
+    error: boolean;
+    message: string;
+  } | null>(null);
 
   const typeAccountField = async (field: "username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber", value: string) => {
     const text = value.trim();
@@ -11355,6 +11361,37 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
       setSaveError(error?.message ?? "Typing failed");
     } finally {
       setTypingField(null);
+    }
+  };
+
+  const testSnapchatContinueWithUiautomator2 = async (slotIdx: number) => {
+    const serial = phone?.serial;
+    if (!serial) return;
+    setSnapContinueTest({ slotIdx, busy: true, error: false, message: "" });
+    try {
+      const response = await fetch(
+        `/api/mobile/devices/${encodeURIComponent(serial)}/snapchat/uiautomator2/continue`,
+        { method: "POST" },
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) {
+        throw new Error(body?.error ?? `UiAutomator2 test failed (${response.status})`);
+      }
+      setSnapContinueTest({
+        slotIdx,
+        busy: false,
+        error: false,
+        message: body.screenChanged
+          ? "UiAutomator2 tapped Continue; the screen changed."
+          : "UiAutomator2 sent one tap; the screen looked unchanged.",
+      });
+    } catch (error: any) {
+      setSnapContinueTest({
+        slotIdx,
+        busy: false,
+        error: true,
+        message: error?.message ?? "UiAutomator2 could not tap Continue.",
+      });
     }
   };
 
@@ -11803,7 +11840,30 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       onClick={() => setShowPassword(s => s.map((v, idx) => idx === i ? !v : v))}>
                       {showPassword[i] ? "Hide" : "Show"}
                     </Button>
+                    {activeAccountPlatform === "snapchat" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        title="One manual openatx UiAutomator2 tap; no ADB-tap fallback"
+                        aria-label={`Test UiAutomator2 Continue tap for Snapchat Account Slot ${platformIndex + 1}`}
+                        disabled={!phone?.serial || snapContinueTest?.busy === true}
+                        onClick={() => void testSnapchatContinueWithUiautomator2(i)}
+                      >
+                        {snapContinueTest?.busy && snapContinueTest.slotIdx === i
+                          ? "Testing…"
+                          : "Test Continue"}
+                      </Button>
+                    )}
                   </div>
+                  {activeAccountPlatform === "snapchat" && snapContinueTest?.slotIdx === i && snapContinueTest.message && (
+                    <p
+                      role={snapContinueTest.error ? "alert" : "status"}
+                      className={`max-w-[34rem] text-[11px] leading-snug ${snapContinueTest.error ? "text-destructive" : "text-muted-foreground"}`}
+                    >
+                      {snapContinueTest.message}
+                    </p>
+                  )}
                 </div>
 
                 {/* 2FA OTP Secret */}

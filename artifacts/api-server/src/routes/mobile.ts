@@ -26,6 +26,7 @@ import * as sessionRecorder from "../mobile/sessionRecorder";
 import { getDeviceLabel } from "./usb-phones";
 import { getUsbDiagnostics } from "../mobile/usbDiagnostics";
 import { registerAccessibilityHelper } from "../mobile/accessibilityHelper";
+import { tapSnapchatContinueWithUiautomator2 } from "../mobile/uiautomator2SnapchatContinue";
 import {
   mobileAutomationProcessLockOwned,
   waitForMobileAutomationProcessLock,
@@ -11105,6 +11106,26 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       }
       res.json({ ok: true, rescaled: result.rescaled, video: result.video, device: result.device, from: result.from, to: result.to });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
+  });
+
+  app.post("/api/mobile/devices/:serial/snapchat/uiautomator2/continue", async (req: Request, res: Response) => {
+    const serial = p(req, "serial");
+    try {
+      const result = await android.withInputTransaction(
+        serial,
+        () => tapSnapchatContinueWithUiautomator2(serial),
+      );
+      req.log.info(
+        { serial, method: result.method, screenChanged: result.screenChanged },
+        "[snapchat-uiautomator2] Continue test completed",
+      );
+      res.json({ ok: true, ...result });
+    } catch (error: any) {
+      const message = error?.message ?? "UiAutomator2 could not tap Continue.";
+      req.log.warn({ serial, error: message }, "[snapchat-uiautomator2] Continue test failed");
+      res.status(/Python 3\.8\+|uiautomator2 is not installed/i.test(message) ? 503 : 409)
+        .json({ ok: false, error: message });
+    }
   });
 
   // Make-a-Post operator controls. Each action resolves a fresh live
