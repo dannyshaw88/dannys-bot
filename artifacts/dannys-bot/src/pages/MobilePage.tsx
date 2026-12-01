@@ -33,10 +33,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   Smartphone, RefreshCw, CheckCircle2, AlertTriangle,
   WifiOff, Loader2, Terminal, ExternalLink, Usb,
-  ChevronLeft, ChevronRight, ChevronDown, Home, Power, Trash2, ArrowRight,
+  ChevronLeft, ChevronRight, ChevronDown, Home, Power, Trash2,
   FolderOpen, Upload, Download, Fingerprint, ArrowLeft, Copy, CardSim, RotateCcw, NotebookPen,
   Palette, Plus, X, Keyboard, Heart, BarChart3, Eye, Compass, Sparkles, Shuffle,
-  Users, Globe, BarChart2, ClipboardList, ClipboardPaste, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
+  Users, Globe, BarChart2, ClipboardList, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
 } from "lucide-react";
 import { FaInstagram, FaSnapchatGhost } from "react-icons/fa";
 
@@ -11318,9 +11318,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   };
 
   const [typingField, setTypingField] = useState<"username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber" | null>(null);
-  const [pasteFeedback, setPasteFeedback] = useState<{ field: "username" | "password"; message: string; error: boolean } | null>(null);
-  const [activatingContinueSlot, setActivatingContinueSlot] = useState<number | null>(null);
-  const [continueFeedback, setContinueFeedback] = useState<{ slotIdx: number; message: string; error: boolean } | null>(null);
 
   const typeAccountField = async (field: "username" | "password" | "totpSecret" | "emailAddress" | "emailPassword" | "phoneNumber", value: string) => {
     const text = value.trim();
@@ -11358,81 +11355,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
       setSaveError(error?.message ?? "Typing failed");
     } finally {
       setTypingField(null);
-    }
-  };
-
-  const pasteAccountField = async (field: "username" | "password", value: string) => {
-    if (!phone?.serial) return;
-    if (value.length === 0) {
-      setPasteFeedback({ field, message: `${field === "username" ? "Username" : "Password"} is empty`, error: true });
-      return;
-    }
-    setTypingField(field);
-    setPasteFeedback({ field, message: "Pasting…", error: false });
-    setSaveError(null);
-    try {
-      const response = await fetch(`/api/mobile/devices/${encodeURIComponent(phone.serial)}/input/clipboard-paste`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: value, method: "paste-key" }),
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        const message = body?.error ?? `Paste failed (${response.status})`;
-        setPasteFeedback({ field, message, error: true });
-        setSaveError(message);
-      } else {
-        setSaveError(null);
-        setPasteFeedback({
-          field,
-          message: body?.clipboardVerified ? "Clipboard verified · Paste sent" : "Paste command sent",
-          error: false,
-        });
-      }
-    } catch (error: any) {
-      const message = error?.message ?? "Paste failed";
-      setPasteFeedback({ field, message, error: true });
-      setSaveError(message);
-    } finally {
-      setTypingField(null);
-    }
-  };
-
-  const activateSnapchatContinue = async (slotIdx: number) => {
-    if (!phone?.serial) return;
-    setActivatingContinueSlot(slotIdx);
-    setContinueFeedback({ slotIdx, message: "Checking Continue node…", error: false });
-    try {
-      const response = await fetch(`/api/mobile/devices/${encodeURIComponent(phone.serial)}/snapchat/activate-continue`, {
-        method: "POST",
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        setContinueFeedback({
-          slotIdx,
-          message: body?.error ?? `Continue test failed (${response.status})`,
-          error: true,
-        });
-      } else {
-        const keySequence = body?.tabsSent
-          ? `Tab × ${body.tabsSent} + Enter`
-          : "Enter";
-        setContinueFeedback({
-          slotIdx,
-          message: body?.screenAdvanced
-            ? `${keySequence} sent · screen advanced · no touch tap`
-            : `${keySequence} sent · screen did not visibly advance · no touch tap`,
-          error: false,
-        });
-      }
-    } catch (error: any) {
-      setContinueFeedback({
-        slotIdx,
-        message: error?.message ?? "Continue test failed",
-        error: true,
-      });
-    } finally {
-      setActivatingContinueSlot(null);
     }
   };
 
@@ -11845,14 +11767,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
                       {typingField === "username" ? "…" : <Keyboard className="w-3 h-3" aria-hidden="true" />}
                     </Button>
-                    <Button type="button" variant="ghost" size="sm"
-                      title="Paste username into the focused phone field"
-                      aria-label="Paste username into the focused phone field"
-                      disabled={typingField !== null || !phone?.serial}
-                      onClick={() => void pasteAccountField("username", slot.username)}
-                      className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
-                      <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
-                    </Button>
                   </Label>
                   <Input
                     value={slot.username}
@@ -11861,11 +11775,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                     autoComplete="off"
                     className="w-[20ch]"
                   />
-                  {pasteFeedback?.field === "username" && (
-                    <span className={`block max-w-[24ch] text-[10px] ${pasteFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
-                      {pasteFeedback.message}
-                    </span>
-                  )}
                 </div>
 
                 {/* Password */}
@@ -11880,26 +11789,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
                       {typingField === "password" ? "…" : <Keyboard className="w-3 h-3" aria-hidden="true" />}
                     </Button>
-                    <Button type="button" variant="ghost" size="sm"
-                      title="Paste password into the focused phone field"
-                      aria-label="Paste password into the focused phone field"
-                      disabled={typingField !== null || !phone?.serial}
-                      onClick={() => void pasteAccountField("password", slot.password)}
-                      className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
-                      <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
-                    </Button>
-                    {activeAccountPlatform === "snapchat" && (
-                      <Button type="button" variant="ghost" size="sm"
-                        title="Test Snapchat Continue with Tab + Enter (no ADB tap)"
-                        aria-label="Test Snapchat Continue with Tab and Enter without an ADB tap"
-                        disabled={typingField !== null || activatingContinueSlot !== null || !phone?.serial}
-                        onClick={() => void activateSnapchatContinue(i)}
-                        className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
-                        {activatingContinueSlot === i
-                          ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                          : <ArrowRight className="w-3 h-3" aria-hidden="true" />}
-                      </Button>
-                    )}
                   </Label>
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -11915,16 +11804,6 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                       {showPassword[i] ? "Hide" : "Show"}
                     </Button>
                   </div>
-                  {pasteFeedback?.field === "password" && (
-                    <span className={`block max-w-[24ch] text-[10px] ${pasteFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
-                      {pasteFeedback.message}
-                    </span>
-                  )}
-                  {continueFeedback?.slotIdx === i && (
-                    <span role={continueFeedback.error ? "alert" : "status"} className={`block max-w-[36ch] text-[10px] ${continueFeedback.error ? "text-destructive" : "text-muted-foreground"}`}>
-                      {continueFeedback.message}
-                    </span>
-                  )}
                 </div>
 
                 {/* 2FA OTP Secret */}

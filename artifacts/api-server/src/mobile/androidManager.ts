@@ -5022,14 +5022,8 @@ function escapeForAdbInput(s: string): string {
 // otherwise the client sees "200 OK" for a tap that did nothing on-device,
 // which is exactly the "clicks do nothing, no error anywhere" symptom this
 // is fixing.
-async function runInputShell(
-  serial: string,
-  args: string[],
-  label: string,
-  tapId?: string,
-  deviceInputGateHeld = false,
-): Promise<void> {
-  const operation = async () => {
+async function runInputShell(serial: string, args: string[], label: string, tapId?: string): Promise<void> {
+  return runWithDeviceInputGate(serial, async () => {
     const tools = detectToolset();
     const adb = requireTool(tools.adb, "adb");
     const inputStartedAt = Date.now();
@@ -5074,8 +5068,7 @@ async function runInputShell(
         `adb shell input ${label} failed${detail ? `: ${detail}` : ""}`,
       );
     }
-  };
-  return deviceInputGateHeld ? operation() : runWithDeviceInputGate(serial, operation);
+  });
 }
 
 type CalibratedTapBatchItem = { x: number; y: number; pauseMs: number; key: string };
@@ -5608,118 +5601,6 @@ export async function keyevent(serial: string, code: string | number): Promise<v
     throw new Error(`Denied destructive key event: ${code}`);
   }
   await runInputShell(serial, ["keyevent", String(code)], "keyevent");
-}
-
-/**
- * Test keyboard focus navigation on Snapchat's sign-up Continue button.
- * This deliberately sends Tab/Enter key events only: it never dispatches a
- * touchscreen tap. Each Tab is followed by a fresh UIAutomator read, and
- * Enter is sent only after the exact Continue action owner has keyboard focus.
- */
-export async function activateSnapchatContinueWithKeyboard(
-  serial: string,
-): Promise<{ tabsSent: number; screenAdvanced: boolean }> {
-  return runWithDeviceInputGate(serial, async () => {
-    const snapchatPackage = "com.snapchat.android";
-    const maxTabEvents = 8;
-    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-    const sendKey = (key: "KEYCODE_TAB" | "KEYCODE_ENTER") =>
-      runInputShell(serial, ["keyevent", key], "keyevent", undefined, true);
-
-    const readTarget = async () => {
-      const nodes = _liveActionNodes(await dumpUi(serial));
-      const labels = nodes
-        .map((node, index) => ({ node, index }))
-        .filter(({ node }) =>
-          node.packageName === snapchatPackage &&
-          node.text.trim() === "Continue",
-        );
-      if (labels.length !== 1) {
-        throw new Error(
-          labels.length === 0
-            ? "Snapchat's Continue node is not visible; no key was sent."
-            : "More than one Snapchat Continue node is visible; no key was sent.",
-        );
-      }
-
-      const label = labels[0];
-      const ownerIndex = label.node.actionOwnerIndex;
-      if (ownerIndex == null) {
-        throw new Error("Continue has no clickable accessibility parent; no key was sent.");
-      }
-      const owner = nodes[ownerIndex];
-      if (
-        owner.packageName !== snapchatPackage ||
-        !owner.clickable ||
-        !owner.enabled ||
-        !owner.focusable
-      ) {
-        throw new Error("Continue's accessibility parent is not enabled and focusable; no key was sent.");
-      }
-
-      const focused = nodes
-        .map((node, index) => ({ node, index }))
-        .filter(({ node }) => node.packageName === snapchatPackage && node.focused);
-      return { nodes, label, owner, ownerIndex, focused };
-    };
-
-    const targetIsFocused = (target: Awaited<ReturnType<typeof readTarget>>) =>
-      target.owner.focused ||
-      target.focused.some(({ node }) => node.actionOwnerIndex === target.ownerIndex);
-    const focusSignature = (node: LiveActionNode) =>
-      `${node.packageName}|${node.className}|${node.resourceId}|${node.x1},${node.y1},${node.x2},${node.y2}`;
-
-    let target = await readTarget();
-    const initialStep = target.nodes.find(node =>
-      node.packageName === snapchatPackage && /^Step \d+ of \d+$/i.test(node.text.trim()),
-    )?.text.trim() ?? null;
-    let tabsSent = 0;
-
-    if (!targetIsFocused(target)) {
-      if (target.focused.length !== 1) {
-        throw new Error("Snapchat does not expose one clear keyboard-focused node; no key was sent.");
-      }
-      let currentFocus = target.focused[0].node;
-      const visited = new Set([focusSignature(currentFocus)]);
-
-      while (tabsSent < maxTabEvents && !targetIsFocused(target)) {
-        await sendKey("KEYCODE_TAB");
-        tabsSent++;
-        await wait(120);
-        target = await readTarget();
-        if (targetIsFocused(target)) break;
-        if (target.focused.length !== 1) {
-          throw new Error("Keyboard focus became unclear; Enter was not sent and no tap was attempted.");
-        }
-
-        currentFocus = target.focused[0].node;
-        const signature = focusSignature(currentFocus);
-        if (visited.has(signature)) {
-          throw new Error("Tab focus cycled before reaching Continue; Enter was not sent and no tap was attempted.");
-        }
-        visited.add(signature);
-      }
-    }
-
-    if (!targetIsFocused(target)) {
-      throw new Error("Tab did not focus Continue; Enter was not sent and no tap was attempted.");
-    }
-
-    await sendKey("KEYCODE_ENTER");
-    await wait(700);
-    const afterNodes = _liveActionNodes(await dumpUi(serial));
-    const afterStep = afterNodes.find(node =>
-      node.packageName === snapchatPackage && /^Step \d+ of \d+$/i.test(node.text.trim()),
-    )?.text.trim() ?? null;
-    const continueStillVisible = afterNodes.some(node =>
-      node.packageName === snapchatPackage && node.text.trim() === "Continue",
-    );
-    const screenAdvanced = initialStep != null
-      ? afterStep !== initialStep
-      : !continueStillVisible;
-
-    return { tabsSent, screenAdvanced };
-  });
 }
 
 /**
@@ -6947,13 +6828,10 @@ type LiveActionNode = {
   contentDesc: string;
   text: string;
   className: string;
-  packageName: string;
   width: number;
   height: number;
   clickable: boolean;
   enabled: boolean;
-  focusable: boolean;
-  focused: boolean;
   /** Index into the parsed UIAutomator tree; -1 denotes the XML root. */
   parentIndex: number;
   /** A semantic icon can be non-clickable while this ancestor owns its action. */
@@ -6994,13 +6872,10 @@ function _liveActionNodes(xml: string): LiveActionNode[] {
       contentDesc: attrs.match(/content-desc="([^"]*)"/i)?.[1] ?? "",
       text: attrs.match(/\btext="([^"]*)"/i)?.[1] ?? "",
       className: attrs.match(/\bclass="([^"]*)"/i)?.[1] ?? "",
-      packageName: attrs.match(/\bpackage="([^"]*)"/i)?.[1] ?? "",
       width: x2 - x1,
       height: y2 - y1,
       clickable: /\bclickable="true"/i.test(attrs),
       enabled: !/\benabled="false"/i.test(attrs),
-      focusable: /\bfocusable="true"/i.test(attrs),
-      focused: /\bfocused="true"/i.test(attrs),
       parentIndex: openAncestors.length ? openAncestors[openAncestors.length - 1] : -1,
       actionOwnerIndex: null,
     });
