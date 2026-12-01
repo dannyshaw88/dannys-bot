@@ -1,4 +1,4 @@
-import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import * as android from "./androidManager";
 
 const ACCESSIBILITY_HELPER_PATH = "/api/mobile/accessibility-helper";
-const PAIRING_TTL_MS = 3 * 60 * 1000;
+const ACCESSIBILITY_HELPER_DEVICE_PORT = 32988;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 type HelperResponse = {
@@ -25,10 +25,6 @@ type PendingRequest = {
   timer: NodeJS.Timeout;
 };
 
-let pairingCode: string | null = null;
-let pairingExpiresAt = 0;
-let pairingAttempts = 0;
-let pairingSerial: string | null = null;
 let helperSocket: WebSocket | null = null;
 let helperConnectedAt: string | null = null;
 let helperSerial: string | null = null;
@@ -37,15 +33,6 @@ const pendingRequests = new Map<string, PendingRequest>();
 function getListeningPort(): number {
   const parsed = Number(process.env.PORT ?? process.env.API_PORT ?? 3000);
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 3000;
-}
-
-function safeCodeMatch(candidate: string): boolean {
-  if (!pairingCode || candidate.length !== pairingCode.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(pairingCode), Buffer.from(candidate));
-  } catch {
-    return false;
-  }
 }
 
 function sendRequest(type: "inspectSnapchatSignup" | "activateSnapchatContinue"): Promise<HelperResponse> {
@@ -76,25 +63,16 @@ function sendRequest(type: "inspectSnapchatSignup" | "activateSnapchatContinue")
   });
 }
 
-function clearPairing(): void {
-  pairingCode = null;
-  pairingExpiresAt = 0;
-  pairingAttempts = 0;
-  pairingSerial = null;
-}
-
 export function registerAccessibilityHelper(server: Server, app: Express): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
   app.get("/api/mobile/accessibility-helper/status", (_req: Request, res: Response) => {
-    if (pairingCode && Date.now() >= pairingExpiresAt) clearPairing();
     res.json({
       ok: true,
       connected: !!helperSocket && helperSocket.readyState === WebSocket.OPEN,
       connectedAt: helperConnectedAt,
       serial: helperSerial,
-      pairingActive: !!pairingCode,
-      port: getListeningPort(),
+      usbTunnelReady: !!helperSerial,
     });
   });
 
@@ -125,19 +103,29 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
     },
   );
 
-  app.post("/api/mobile/accessibility-helper/pairing", async (req: Request, res: Response) => {
-    if (helperSocket?.readyState === WebSocket.OPEN) {
-      res.status(409).json({ ok: false, error: "The Android helper is already connected." });
-      return;
-    }
+  app.post("/api/mobile/accessibility-helper/connect", async (req: Request, res: Response) => {
     const serial = String((req.body as { serial?: unknown } | undefined)?.serial ?? "").trim();
     if (!serial) {
       res.status(400).json({ ok: false, error: "Select the USB-connected phone first." });
       return;
     }
+    if (helperSocket?.readyState === WebSocket.OPEN && helperSerial !== serial) {
+      res.status(409).json({ ok: false, error: "The Android helper is already connected." });
+      return;
+    }
+    if (helperSocket?.readyState === WebSocket.OPEN && helperSerial === serial) {
+      res.json({ ok: true, serial, connected: true });
+      return;
+    }
+    const previousSerial = helperSerial;
+    helperSerial = serial;
     try {
-      await android.adbReverse(serial, getListeningPort());
+      await android.adbReverse(serial, ACCESSIBILITY_HELPER_DEVICE_PORT, getListeningPort());
+      if (previousSerial && previousSerial !== serial) {
+        await android.adbReverseRemove(previousSerial, ACCESSIBILITY_HELPER_DEVICE_PORT);
+      }
     } catch (error) {
+      helperSerial = previousSerial;
       res.status(503).json({
         ok: false,
         error: error instanceof Error
@@ -146,17 +134,45 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
       });
       return;
     }
-    pairingCode = String(randomInt(1_000_000, 10_000_000));
-    pairingExpiresAt = Date.now() + PAIRING_TTL_MS;
-    pairingAttempts = 0;
-    pairingSerial = serial;
-    res.json({
-      ok: true,
-      code: pairingCode,
-      expiresAt: new Date(pairingExpiresAt).toISOString(),
-      port: getListeningPort(),
-      serial,
-    });
+    res.json({ ok: true, serial, connected: false });
+  });
+
+  app.post("/api/mobile/accessibility-helper/disconnect", async (req: Request, res: Response) => {
+    const serial = String((req.body as { serial?: unknown } | undefined)?.serial ?? "").trim();
+    if (!serial) {
+      res.status(400).json({ ok: false, error: "Select the USB-connected phone first." });
+      return;
+    }
+    if (helperSerial && helperSerial !== serial) {
+      res.status(409).json({ ok: false, error: "The selected phone does not own the active helper connection." });
+      return;
+    }
+
+    const socket = helperSocket;
+    helperSocket = null;
+    helperConnectedAt = null;
+    helperSerial = null;
+    for (const [requestId, pending] of pendingRequests) {
+      clearTimeout(pending.timer);
+      pending.resolve({
+        type: "inspectionResult",
+        requestId,
+        ok: false,
+        error: "The USB helper connection was disconnected.",
+      });
+    }
+    pendingRequests.clear();
+
+    try {
+      await android.adbReverseRemove(serial, ACCESSIBILITY_HELPER_DEVICE_PORT);
+      socket?.close(1000, "USB helper disconnected");
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: error instanceof Error ? error.message : "Could not remove the USB tunnel.",
+      });
+    }
   });
 
   app.post("/api/mobile/accessibility-helper/inspect-snapchat-signup", async (_req: Request, res: Response) => {
@@ -195,12 +211,13 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
     if (url.pathname !== ACCESSIBILITY_HELPER_PATH) return;
     (socket as any).__wsHandled = true;
 
-    const candidate = url.searchParams.get("code") ?? "";
-    if (!pairingCode || Date.now() >= pairingExpiresAt || pairingAttempts >= 5 || !safeCodeMatch(candidate)) {
-      pairingAttempts += 1;
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    const remoteAddress = request.socket.remoteAddress ?? "";
+    const isLoopback = remoteAddress === "127.0.0.1"
+      || remoteAddress === "::1"
+      || remoteAddress === "::ffff:127.0.0.1";
+    if (!helperSerial || !isLoopback) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
-      if (pairingAttempts >= 5) clearPairing();
       return;
     }
     if (helperSocket?.readyState === WebSocket.OPEN) {
@@ -210,11 +227,8 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
     }
 
     wss.handleUpgrade(request, socket, head, ws => {
-      helperSerial = pairingSerial;
       helperSocket = ws;
       helperConnectedAt = new Date().toISOString();
-      clearPairing();
-      ws.send(JSON.stringify({ type: "paired" }));
       ws.on("message", raw => {
         const payload = raw.toString();
         if (Buffer.byteLength(payload) > 16 * 1024) {
@@ -238,7 +252,6 @@ export function registerAccessibilityHelper(server: Server, app: Express): void 
         if (helperSocket !== ws) return;
         helperSocket = null;
         helperConnectedAt = null;
-        helperSerial = null;
         for (const [requestId, pending] of pendingRequests) {
           clearTimeout(pending.timer);
           pending.resolve({

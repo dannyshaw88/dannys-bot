@@ -27,6 +27,7 @@ import okhttp3.WebSocketListener;
 public final class HelperAccessibilityService extends AccessibilityService {
     private static final String PREFS = "aura_accessibility_helper";
     private static final String SNAPCHAT_PACKAGE = "com.snapchat.android";
+    private static final int USB_TUNNEL_PORT = 32988;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static HelperAccessibilityService activeInstance;
 
@@ -37,11 +38,11 @@ public final class HelperAccessibilityService extends AccessibilityService {
             .build();
     private WebSocket socket;
     private int reconnectCount = 0;
-    private final Runnable reconnectTask = this::connectSavedPairing;
+    private final Runnable reconnectTask = this::connectUsbTunnel;
 
     public static void reconnectFromActivity() {
         HelperAccessibilityService current = activeInstance;
-        if (current != null) current.connectSavedPairing();
+        if (current != null) current.connectUsbTunnel();
     }
 
     @Override public void onServiceConnected() {
@@ -53,7 +54,7 @@ public final class HelperAccessibilityService extends AccessibilityService {
                     | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             setServiceInfo(info);
         }
-        connectSavedPairing();
+        connectUsbTunnel();
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -75,33 +76,17 @@ public final class HelperAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
-    private void connectSavedPairing() {
+    private void connectUsbTunnel() {
         if (socket != null) {
             socket.cancel();
             socket = null;
         }
-        var prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String address = prefs.getString("address", "").trim();
-        String code = prefs.getString("code", "").trim();
-        if (address.isEmpty() || !code.matches("\\d{7}")) {
-            setConnected(false);
-            return;
-        }
-
         try {
-            Uri base = Uri.parse(address.contains("://") ? address : "ws://" + address);
-            String host = base.getHost();
-            int port = base.getPort() > 0 ? base.getPort() : 3000;
-            if (host == null || host.isEmpty() || port < 1 || port > 65535) {
-                setConnected(false);
-                return;
-            }
             String path = "/api/mobile/accessibility-helper";
             String url = new Uri.Builder()
                     .scheme("ws")
-                    .encodedAuthority(host + ":" + port)
+                    .encodedAuthority("127.0.0.1:" + USB_TUNNEL_PORT)
                     .encodedPath(path)
-                    .appendQueryParameter("code", code)
                     .build()
                     .toString();
             Request request = new Request.Builder().url(url).build();
@@ -134,9 +119,9 @@ public final class HelperAccessibilityService extends AccessibilityService {
 
     private void scheduleReconnect() {
         setConnected(false);
-        if (reconnectCount++ >= 12) return;
+        reconnectCount = Math.min(reconnectCount + 1, 20);
         MAIN.removeCallbacks(reconnectTask);
-        MAIN.postDelayed(reconnectTask, Math.min(10_000, 1_000L + reconnectCount * 500L));
+        MAIN.postDelayed(reconnectTask, Math.min(10_000, 1_000L * reconnectCount));
     }
 
     private void handleCommand(WebSocket webSocket, String raw) {

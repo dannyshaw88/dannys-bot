@@ -30,8 +30,9 @@ The APK is written to
 `app/build/outputs/apk/debug/app-debug.apk`. In Phone Farm, select the USB
 phone, choose **Accessibility helper → Install helper APK over USB**, and
 select this file. Enable the service in Android's Accessibility settings.
-Generate a pairing code in Aura Farming, then enter `127.0.0.1:<port>` and the
-code in the helper app.
+Generate a pairing code in Aura Farming, then enter only that code in the
+helper app. The helper uses a fixed loopback port; no PC IP address or shared
+Wi-Fi network is needed.
 
 The phone does not need to share a Wi-Fi network with the PC for this
 connection. The one-use pairing code protects the WebSocket connection routed

@@ -3,26 +3,19 @@ package com.aura.farm.accessibility;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.InputType;
-import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
     private static final String PREFS = "aura_accessibility_helper";
-    private EditText addressInput;
-    private EditText codeInput;
     private TextView statusView;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         buildUi();
-        loadSavedValues();
     }
 
     @Override protected void onResume() {
@@ -45,28 +38,11 @@ public final class MainActivity extends Activity {
         layout.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("Connect through the USB debugging cable. ADB only installs the helper and carries the connection; button activation uses Android Accessibility.");
+        intro.setText("Connect this phone to the PC with its already-authorized USB debugging cable. In Aura Farming, choose Connect over USB. No IP address or pairing code is needed. Continue is activated with Android Accessibility, not an ADB tap.");
         intro.setTextSize(14);
         intro.setTextColor(0xFF475569);
         intro.setPadding(0, dp(10), 0, dp(18));
         layout.addView(intro);
-
-        addressInput = new EditText(this);
-        addressInput.setSingleLine(true);
-        addressInput.setHint("USB tunnel address, for example 127.0.0.1:32987");
-        addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        layout.addView(addressInput, fieldParams());
-
-        codeInput = new EditText(this);
-        codeInput.setSingleLine(true);
-        codeInput.setHint("7-digit pairing code");
-        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        layout.addView(codeInput, fieldParams());
-
-        Button connect = new Button(this);
-        connect.setText("Save and connect");
-        connect.setOnClickListener(v -> saveAndConnect());
-        layout.addView(connect, buttonParams());
 
         Button permission = new Button(this);
         permission.setText("Open Accessibility settings");
@@ -83,46 +59,11 @@ public final class MainActivity extends Activity {
         setContentView(layout);
     }
 
-    private LinearLayout.LayoutParams fieldParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(10);
-        return params;
-    }
-
     private LinearLayout.LayoutParams buttonParams() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(6);
         return params;
-    }
-
-    private void loadSavedValues() {
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        addressInput.setText(prefs.getString("address", ""));
-        codeInput.setText(prefs.getString("code", ""));
-    }
-
-    private void saveAndConnect() {
-        String address = addressInput.getText().toString().trim();
-        String code = codeInput.getText().toString().trim();
-        if (address.isEmpty() || !code.matches("\\d{7}")) {
-            statusView.setText("Enter the 127.0.0.1 USB tunnel address and the 7-digit code shown in Aura Farming.");
-            return;
-        }
-
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("address", address)
-                .putString("code", code)
-                .apply();
-
-        if (isAccessibilityEnabled()) {
-            HelperAccessibilityService.reconnectFromActivity();
-            statusView.setText("Connection requested. Return to Aura Farming to check status.");
-        } else {
-            statusView.setText("Enable Aura Accessibility Helper in the next screen, then return here.");
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        }
     }
 
     private boolean isAccessibilityEnabled() {
@@ -139,9 +80,9 @@ public final class MainActivity extends Activity {
         boolean connected = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean("connected", false);
         statusView.setText(connected
-                ? "Connected to Aura Farming."
+                ? "Connected to Aura Farming over USB."
                 : enabled
-                    ? "Accessibility is enabled. Save and connect when the PC pairing code is ready."
+                    ? "Accessibility is enabled. In Aura Farming, press Connect over USB for this phone."
                     : "Accessibility permission is not enabled.");
     }
 

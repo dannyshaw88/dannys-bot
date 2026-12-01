@@ -15,13 +15,11 @@ interface HelperStatus {
   connectedAt: string | null;
   serial: string | null;
   pairingActive: boolean;
-  port: number;
 }
 
 interface PairingDetails {
   code: string;
   expiresAt: string;
-  port: number;
   serial: string;
 }
 
@@ -114,7 +112,7 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
       });
       const next = await readResponse<PairingDetails>(response);
       setPairing(next);
-      setNotice("Enter the USB tunnel address and code in Aura Accessibility Helper on the phone.");
+      setNotice("Enter this temporary code in Aura Accessibility Helper on the phone. The USB connection is automatic.");
       await refreshStatus();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create a pairing code.");
@@ -165,7 +163,6 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
     }
   };
 
-  const port = pairing?.port ?? status?.port ?? 3000;
   const pairingExpired = pairing ? Date.parse(pairing.expiresAt) <= Date.now() : false;
   const connectedToThisPhone = Boolean(status?.connected && status.serial === serial);
   const connectedToAnotherPhone = Boolean(status?.connected && status.serial !== serial);
@@ -207,7 +204,7 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
           <div className="rounded-lg border border-border p-3">
             <h3 className="text-sm font-semibold">1. Install and connect the helper</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Install the APK from your PC over USB. Open Aura Accessibility Helper, enable its service in Android Accessibility settings, then generate a code here and enter the loopback address and code in the helper app.
+              Install the APK from your PC over USB. Open Aura Accessibility Helper and enable its service in Android Accessibility settings. Generate a code here and enter only that code in the helper app—no IP address is needed.
             </p>
             <input
               ref={apkInput}
@@ -232,15 +229,8 @@ export function AccessibilityHelperDialog({ serial }: { serial: string | null })
 
             {pairing && !pairingExpired && (
               <div className="mt-3 space-y-2 rounded-md bg-muted/40 p-3">
-                <div className="text-xs font-medium text-muted-foreground">USB tunnel address</div>
-                <div className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 break-all text-sm">127.0.0.1:{port}</code>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => void copyText(`127.0.0.1:${port}`)} aria-label="Copy USB tunnel address">
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                </div>
                 <div className="flex items-center gap-2 pt-1">
-                  <span className="text-xs text-muted-foreground">Temporary pairing code</span>
+                  <span className="text-xs text-muted-foreground">USB pairing code</span>
                   <code className="rounded bg-background px-2 py-1 text-base font-semibold tracking-[0.22em]">{pairing.code}</code>
                   <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void copyText(pairing.code)} aria-label="Copy pairing code">
                     <Copy className="h-4 w-4" />

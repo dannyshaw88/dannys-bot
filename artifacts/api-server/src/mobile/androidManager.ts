@@ -620,10 +620,10 @@ export async function getAvdInfo(): Promise<AvdInfo[]> {
  * Makes Android's localhost:PORT tunnel through ADB to the host's localhost:PORT.
  * This is how the proxy relay is reached without any Windows Firewall rules.
  */
-export async function adbReverse(serial: string, port: number): Promise<void> {
+export async function adbReverse(serial: string, port: number, hostPort = port): Promise<void> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
-  await runAdbStrict(adb, ["-s", serial, "reverse", `tcp:${port}`, `tcp:${port}`], 8000);
+  await runAdbStrict(adb, ["-s", serial, "reverse", `tcp:${port}`, `tcp:${hostPort}`], 8000);
 }
 
 /**
