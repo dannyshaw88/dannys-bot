@@ -27,7 +27,7 @@
 - [Mobile tab explicit power-on](mobile-tab-explicit-power-on.md) — phone mirror stream must only start on Power button press or automation toggle, never on tab mount alone
 - [Automation-cycle real-phone lifecycle](automation-cycle-lifecycle.md) — cycle power, Instagram, tools, close, and lock; do not toggle airplane mode during HST closing
 - [GitHub Actions Windows installer duplication](github-actions-windows-installer-duplication.md) — build-windows-installer.yml is canonical; keep deprecated stubs inert
-- [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — merge unrelated history; never force-push or track cookies, databases, or device tools
+- [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — preserve remote history and runtime-state safety; the user handles every GitHub push
 - [Instagram Stories safety pointers](instagram-stories-safety.md) — consult the detailed notes for viewer timing/exits, action identity, dialog handling, tray markers, and composers
 - [Retired Story publisher](standalone-post-story-settings.md) — preserve legacy settings, but keep the unused publisher out of UI, Copy Settings, and automation dispatch
 - [HST toggle self-echo](hst-toggle-self-echo.md) — mark locally accepted toggles before same-window broadcast so the originating runtime does not replay its own immediate ON
