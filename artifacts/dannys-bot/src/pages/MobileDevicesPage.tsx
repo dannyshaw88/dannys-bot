@@ -35,6 +35,7 @@ interface FarmDevice {
   manufacturer:   string;
   androidVersion: string;
   addedAt:        string;
+  wifiTransportSerial?: string | null;
 }
 
 type PlatformSlotCounts = { instagram: number; snapchat: number };
@@ -60,6 +61,7 @@ interface UsbPhone {
   marketName?:     string;
   manufacturer?:   string;
   androidVersion?: string;
+  transport?:       "usb" | "wifi";
 }
 
 
@@ -908,11 +910,15 @@ async function registerDevice(phone: UsbPhone): Promise<FarmDevice> {
 // ─── Add Device Panel ─────────────────────────────────────────────────────────
 
 function AddDevicePanel({
+  registeredDevices,
   registeredSerials,
+  onWifiChanged,
   onAdded,
   onCancel,
 }: {
+  registeredDevices: FarmDevice[];
   registeredSerials: Set<string>;
+  onWifiChanged: () => Promise<void>;
   onAdded: (device: FarmDevice) => void;
   onCancel: () => void;
 }) {
@@ -923,6 +929,19 @@ function AddDevicePanel({
   const [adding,  setAdding]  = useState<string | null>(null);
   const [installingAdb, setInstallingAdb] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
+  const [wifiFarmSerial, setWifiFarmSerial] = useState("");
+  const [wifiHost, setWifiHost] = useState("");
+  const [wifiPairPort, setWifiPairPort] = useState("");
+  const [wifiConnectPort, setWifiConnectPort] = useState("");
+  const [wifiPairingCode, setWifiPairingCode] = useState("");
+  const [pairingWifi, setPairingWifi] = useState(false);
+  const [wifiNotice, setWifiNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!wifiFarmSerial || !registeredDevices.some(device => device.serial === wifiFarmSerial)) {
+      setWifiFarmSerial(registeredDevices[0]?.serial ?? "");
+    }
+  }, [registeredDevices, wifiFarmSerial]);
 
   const refresh = useCallback(async () => {
     try {
@@ -972,6 +991,57 @@ function AddDevicePanel({
     }
   };
 
+  const pairWifiDevice = async () => {
+    setPairingWifi(true);
+    setError(null);
+    setWifiNotice(null);
+    try {
+      const response = await fetch("/api/mobile/wifi-adb/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          farmSerial: wifiFarmSerial,
+          host: wifiHost,
+          pairPort: wifiPairPort,
+          connectPort: wifiConnectPort,
+          pairingCode: wifiPairingCode,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error ?? "Wi-Fi ADB pairing failed");
+      }
+      const label = registeredDevices.find(device => device.serial === wifiFarmSerial)?.displayName || wifiFarmSerial;
+      setWifiPairingCode("");
+      setWifiNotice(`Wi-Fi ADB is connected to ${label}. You can now unplug its USB cable; the existing Phone Farm slot is preserved.`);
+      await Promise.all([refresh(), onWifiChanged()]);
+    } catch (e: any) {
+      setError(e?.message ?? "Wi-Fi ADB pairing failed");
+    } finally {
+      setPairingWifi(false);
+    }
+  };
+
+  const useUsbForDevice = async (serial: string) => {
+    setPairingWifi(true);
+    setError(null);
+    setWifiNotice(null);
+    try {
+      const response = await fetch(`/api/mobile/wifi-adb/${encodeURIComponent(serial)}`, { method: "DELETE" });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error ?? "Could not switch the device back to USB");
+      }
+      const label = registeredDevices.find(device => device.serial === serial)?.displayName || serial;
+      setWifiNotice(`Wi-Fi routing removed for ${label}. Reconnect it by USB to use the cable again.`);
+      await Promise.all([refresh(), onWifiChanged()]);
+    } catch (e: any) {
+      setError(e?.message ?? "Could not switch the device back to USB");
+    } finally {
+      setPairingWifi(false);
+    }
+  };
+
   const available = phones.filter(p => p.state === "device");
   const blocked   = phones.filter(p => p.state !== "device");
 
@@ -994,6 +1064,11 @@ function AddDevicePanel({
       {error && (
         <div className="w-full bg-destructive/10 border border-destructive/30 rounded-xl px-4 py-2 text-xs text-destructive">
           {error}
+        </div>
+      )}
+      {wifiNotice && (
+        <div className="w-full bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          {wifiNotice}
         </div>
       )}
 
@@ -1105,11 +1180,128 @@ function AddDevicePanel({
         </div>
       )}
 
+      <details className="w-full rounded-xl border border-sky-500/25 bg-sky-500/5">
+        <summary className="cursor-pointer list-none px-3 py-2.5 flex items-center gap-2 text-xs font-semibold text-foreground">
+          <Wifi className="w-4 h-4 text-sky-500" />
+          Pair an existing device over Wi-Fi
+        </summary>
+        <div className="px-3 pb-3 space-y-2.5">
+          <p className="text-[10px] leading-relaxed text-muted-foreground">
+            On Android 11+, open Developer options → Wireless debugging → Pair device with pairing code.
+            Keep the phone and PC on the same private Wi-Fi network.
+          </p>
+          {registeredDevices.length === 0 ? (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[10px] leading-relaxed text-amber-700 dark:text-amber-300">
+              Register this phone over USB once first. Pairing to its existing slot keeps its Snapchat accounts and settings in place.
+            </p>
+          ) : (
+            <>
+              <label className="block space-y-1">
+                <span className="text-[10px] text-muted-foreground">Keep this Phone Farm slot</span>
+                <select
+                  value={wifiFarmSerial}
+                  onChange={event => setWifiFarmSerial(event.target.value)}
+                  disabled={pairingWifi}
+                  className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                >
+                  {registeredDevices.map(device => (
+                    <option key={device.serial} value={device.serial}>
+                      Slot {device.slotIndex}: {device.displayName || device.serial}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Phone IP address</span>
+                  <input
+                    value={wifiHost}
+                    onChange={event => setWifiHost(event.target.value)}
+                    placeholder="192.168.1.25"
+                    autoComplete="off"
+                    disabled={pairingWifi}
+                    className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Pairing port</span>
+                  <input
+                    value={wifiPairPort}
+                    onChange={event => setWifiPairPort(event.target.value)}
+                    placeholder="Shown on phone"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    disabled={pairingWifi}
+                    className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Pairing code</span>
+                  <input
+                    value={wifiPairingCode}
+                    onChange={event => setWifiPairingCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="6 digits"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    disabled={pairingWifi}
+                    className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Debugging port</span>
+                  <input
+                    value={wifiConnectPort}
+                    onChange={event => setWifiConnectPort(event.target.value)}
+                    placeholder="Shown on main screen"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    disabled={pairingWifi}
+                    className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  />
+                </label>
+              </div>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                Pairing and debugging ports are different. Use the pairing port and code from the pop-up, then the port shown on the Wireless debugging screen.
+              </p>
+              <button
+                type="button"
+                onClick={() => void pairWifiDevice()}
+                disabled={pairingWifi || !wifiFarmSerial || !wifiHost || !wifiPairPort || !wifiConnectPort || wifiPairingCode.length !== 6}
+                className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {pairingWifi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                {pairingWifi ? "Pairing and checking phone…" : "Pair and switch this slot to Wi-Fi"}
+              </button>
+              {registeredDevices.some(device => device.wifiTransportSerial) && (
+                <div className="space-y-1 border-t border-border/60 pt-2">
+                  <p className="text-[10px] font-semibold text-muted-foreground">Saved Wi-Fi routes</p>
+                  {registeredDevices.filter(device => device.wifiTransportSerial).map(device => (
+                    <div key={device.serial} className="flex items-center gap-2 text-[10px]">
+                      <span className="min-w-0 flex-1 truncate text-foreground">
+                        Slot {device.slotIndex}: {device.displayName || device.serial}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void useUsbForDevice(device.serial)}
+                        disabled={pairingWifi}
+                        className="shrink-0 rounded border border-border px-2 py-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      >
+                        Use USB
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </details>
+
       {/* Setup reminder */}
       <div className="w-full mt-auto bg-muted/40 border border-border/50 rounded-xl p-3 space-y-1.5">
         <p className="text-[10px] font-semibold text-muted-foreground">Phone not showing up?</p>
         <p className="text-[10px] text-muted-foreground leading-relaxed">
-          Enable <strong className="text-foreground">USB Debugging</strong> in Settings → Developer Options, then allow the debug dialog on the phone.
+          Enable <strong className="text-foreground">USB Debugging</strong> in Settings → Developer Options, then allow the debug dialog. For Wi-Fi testing, use the pairing panel above.
         </p>
       </div>
     </div>
@@ -1361,7 +1553,9 @@ function DeviceCard({
             {online ? (
               <>
                 <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />
-                <span className={`${compact ? "text-[10px]" : "text-sm"} text-muted-foreground`}>Connected</span>
+                <span className={`${compact ? "text-[10px]" : "text-sm"} text-muted-foreground`}>
+                  {phone?.transport === "wifi" ? "Connected · Wi-Fi" : "Connected"}
+                </span>
               </>
             ) : (
               <>
@@ -1456,7 +1650,7 @@ function AddDeviceCard({ onClick }: { onClick: () => void }) {
         <p className="text-sm font-semibold text-muted-foreground group-hover:text-foreground transition-colors">
           Add Device
         </p>
-        <p className="text-[10px] text-muted-foreground/60 mt-0.5">Connect via USB</p>
+        <p className="text-[10px] text-muted-foreground/60 mt-0.5">Connect via USB or Wi-Fi</p>
       </div>
     </button>
   );
@@ -1853,7 +2047,9 @@ export function MobileDevicesPage() {
             {showingAddPanel && (
               <div className="fixed right-6 top-[4.5rem] z-50 h-[calc(100vh-6rem)] w-[360px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl shadow-black/30">
                 <AddDevicePanel
+                  registeredDevices={devices}
                   registeredSerials={registeredSerials}
+                  onWifiChanged={refreshDevices}
                   onAdded={handleAdded}
                   onCancel={() => setAddingSlot(null)}
                 />

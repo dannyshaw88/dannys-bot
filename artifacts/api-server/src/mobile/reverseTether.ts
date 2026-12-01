@@ -1,10 +1,24 @@
-import { spawn, execFile, spawnSync } from "node:child_process";
+import { spawn as nativeSpawn, execFile as nativeExecFile, spawnSync as nativeSpawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import * as android from "./androidManager";
+import { resolveAdbTransportArgs } from "./adbTransportRegistry";
+
+const spawn: typeof nativeSpawn = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawn(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawn(command, argsOrOptions)) as typeof nativeSpawn;
+const spawnSync: typeof nativeSpawnSync = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawnSync(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawnSync(command, argsOrOptions)) as typeof nativeSpawnSync;
+const execFile: typeof nativeExecFile = ((command: any, argsOrOptions: any, optionsOrCallback?: any, callback?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeExecFile(command, resolveAdbTransportArgs(command, argsOrOptions), optionsOrCallback, callback)
+    : nativeExecFile(command, argsOrOptions, optionsOrCallback)) as typeof nativeExecFile;
 
 const execFileAsync = promisify(execFile);
 const FIRST_RELAY_PORT = 32100;

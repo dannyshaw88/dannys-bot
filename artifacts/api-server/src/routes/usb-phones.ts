@@ -1,18 +1,32 @@
 /**
- * USB Phone Detection — isolated, standalone route.
- * Does NOT import anything from the rest of the API server.
- * Single endpoint: GET /api/mobile/usb-phones
- *   Returns the list of real Android phones connected via USB cable.
- *   Emulators (serial starts with "emulator-") are filtered out.
+ * Android device discovery and Wireless debugging pairing endpoints.
+ * Emulator entries and unregistered TCP transports are excluded from the
+ * Phone Farm device picker.
  */
 
 import { Router } from "express";
-import { spawnSync } from "child_process";
+import { spawnSync as nativeSpawnSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import https from "https";
+import { isIP } from "node:net";
 import { pipeline } from "stream/promises";
+import { sqlite } from "@workspace/db";
 import { recordUsbPoll, type UsbPollDiagnostic } from "../mobile/usbDiagnostics";
+import {
+  getFarmSerialForTransport,
+  getRegisteredAdbTransport,
+  listRegisteredAdbTransports,
+  removeRegisteredAdbTransport,
+  resolveAdbTransportArgs,
+  saveRegisteredAdbTransport,
+  setActiveAdbTransport,
+} from "../mobile/adbTransportRegistry";
+
+const spawnSync: typeof nativeSpawnSync = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawnSync(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawnSync(command, argsOrOptions)) as typeof nativeSpawnSync;
 
 // Official Google-hosted platform-tools zip. No account/API key needed — this
 // is the same URL "Download SDK Platform-Tools" links to on Android's own
@@ -168,6 +182,28 @@ export interface UsbPhone {
   manufacturer?:  string;
   androidVersion?: string;
   product?:       string;
+  transport?:     "usb" | "wifi";
+}
+
+function isPrivateIpv4(host: string): boolean {
+  if (isIP(host) !== 4) return false;
+  const octets = host.split(".").map(Number);
+  return octets[0] === 10
+    || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+    || (octets[0] === 192 && octets[1] === 168);
+}
+
+function getHardwareSerial(adbPath: string, transportSerial: string): string {
+  for (const property of ["ro.serialno", "ro.boot.serialno", "ro.product.serial"]) {
+    const result = runAdbDetailed(adbPath, ["-s", transportSerial, "shell", "getprop", property]);
+    const value = result.ok ? result.stdout.trim() : "";
+    if (value && value.toLowerCase() !== "unknown") return value;
+  }
+  return "";
+}
+
+function adbMessage(result: AdbRunResult): string {
+  return (result.stdout || result.stderr || result.error || "ADB returned no details").trim().slice(0, 500);
 }
 
 // ── Core logic ────────────────────────────────────────────────────────────────
@@ -274,30 +310,37 @@ function listUsbPhones(adbPath: string, diag?: UsbPollDiagnostic): UsbPhone[] {
   // Parse "adb devices -l" output — format per line:
   //   <serial>   <state>   product:<x> model:<y> device:<z> transport_id:<n>
   const lines = out.split("\n").slice(1); // skip "List of devices attached"
+  const deviceLines = lines
+    .map(raw => raw.trim())
+    .filter(line => line && !line.startsWith("*"))
+    .map(line => ({ line, serial: line.split(/\s+/)[0] }));
+  const liveSerials = new Set(deviceLines.map(row => row.serial));
 
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    // Skip ADB daemon startup noise ("* daemon not running…", "* daemon started…")
-    if (line.startsWith("*")) continue;
+  for (const { line, serial } of deviceLines) {
 
     const parts = line.split(/\s+/);
     if (parts.length < 2) continue;
 
-    const serial = parts[0];
     const state  = parts[1];
 
-    // ── USB-only filter ──────────────────────────────────────────────────────
-    // `adb devices -l` includes a `usb:<path>` token for most real USB devices,
-    // but some Windows USB driver stacks (generic "ADB Interface" driver,
-    // certain OEM drivers) omit it even for a genuine cable connection — the
-    // token is a nice-to-have signal, not guaranteed. Rejecting on its absence
-    // caused real phones to be silently dropped. Instead, only reject entries
-    // that look like emulators or network/TCP devices (accept everything else,
-    // including a bare "usb:" token check as a bonus label, not a requirement).
     const looksLikeEmulator = serial.startsWith("emulator-");
-    const looksLikeNetwork  = /^[\w.-]+:\d+$/.test(serial); // host:port pattern (adb connect over Wi-Fi/TCP)
-    if (looksLikeEmulator || looksLikeNetwork) continue;
+    const looksLikeNetwork = /^[\w.-]+:\d+$/.test(serial);
+    if (looksLikeEmulator) continue;
+
+    const mappedFarmSerial = getFarmSerialForTransport(serial);
+    if (looksLikeNetwork && !mappedFarmSerial) continue;
+    const farmSerial = mappedFarmSerial ?? serial;
+    const registeredTransport = getRegisteredAdbTransport(farmSerial);
+    const wifiOnline = Boolean(
+      registeredTransport && liveSerials.has(registeredTransport.transportSerial),
+    );
+    const usbOnline = liveSerials.has(farmSerial);
+    if (registeredTransport) {
+      setActiveAdbTransport(farmSerial, wifiOnline ? "wifi" : usbOnline ? "usb" : "offline");
+    }
+    // Prefer the verified Wi-Fi transport when both paths are visible so the
+    // status badge reflects the transport the app will actually use.
+    if (!mappedFarmSerial && registeredTransport && wifiOnline && serial === farmSerial) continue;
 
     // Parse key:value pairs from -l suffix
     const kv: Record<string, string> = {};
@@ -307,28 +350,29 @@ function listUsbPhones(adbPath: string, diag?: UsbPollDiagnostic): UsbPhone[] {
     }
 
     const phone: UsbPhone = {
-      serial,
+      serial: farmSerial,
       state,
       model:   kv["model"]?.replace(/_/g, " ") ?? undefined,
       product: kv["product"] ?? undefined,
+      transport: mappedFarmSerial || (registeredTransport && wifiOnline) ? "wifi" : "usb",
     };
 
     // For fully connected devices, read extra props — but only once per
     // serial (cached below), not on every 3 s poll. See devicePropsCache
     // comment above for why.
     if (state === "device") {
-      seenSerials.add(serial);
-      let cached = devicePropsCache.get(serial);
+      seenSerials.add(farmSerial);
+      let cached = devicePropsCache.get(farmSerial);
       if (!cached) {
         cached = {};
-        const mfrResult = runAdbDetailed(adbPath, ["-s", serial, "shell", "getprop", "ro.product.manufacturer"]);
+        const mfrResult = runAdbDetailed(adbPath, ["-s", farmSerial, "shell", "getprop", "ro.product.manufacturer"]);
         const mfr = mfrResult.ok ? mfrResult.stdout.trim() : null;
-        if (!mfrResult.ok) diag?.probeFailures?.push({ serial, operation: "manufacturer", error: mfrResult.error ?? mfrResult.stderr ?? "ADB command failed" });
+        if (!mfrResult.ok) diag?.probeFailures?.push({ serial: farmSerial, operation: "manufacturer", error: mfrResult.error ?? mfrResult.stderr ?? "ADB command failed" });
         if (mfr) cached.manufacturer = mfr;
 
-        const verResult = runAdbDetailed(adbPath, ["-s", serial, "shell", "getprop", "ro.build.version.release"]);
+        const verResult = runAdbDetailed(adbPath, ["-s", farmSerial, "shell", "getprop", "ro.build.version.release"]);
         const ver = verResult.ok ? verResult.stdout.trim() : null;
-        if (!verResult.ok) diag?.probeFailures?.push({ serial, operation: "androidVersion", error: verResult.error ?? verResult.stderr ?? "ADB command failed" });
+        if (!verResult.ok) diag?.probeFailures?.push({ serial: farmSerial, operation: "androidVersion", error: verResult.error ?? verResult.stderr ?? "ADB command failed" });
         if (ver) cached.androidVersion = ver;
 
         // Keep the public model from `adb devices -l` in the cache too. The
@@ -339,26 +383,26 @@ function listUsbPhones(adbPath: string, diag?: UsbPollDiagnostic): UsbPhone[] {
           cached.model = phone.model;
         } else {
           // If model wasn't in the -l output, try getprop.
-          const mdlResult = runAdbDetailed(adbPath, ["-s", serial, "shell", "getprop", "ro.product.model"]);
+          const mdlResult = runAdbDetailed(adbPath, ["-s", farmSerial, "shell", "getprop", "ro.product.model"]);
           const mdl = mdlResult.ok ? mdlResult.stdout.trim() : null;
-          if (!mdlResult.ok) diag?.probeFailures?.push({ serial, operation: "model", error: mdlResult.error ?? mdlResult.stderr ?? "ADB command failed" });
+          if (!mdlResult.ok) diag?.probeFailures?.push({ serial: farmSerial, operation: "model", error: mdlResult.error ?? mdlResult.stderr ?? "ADB command failed" });
           if (mdl) cached.model = mdl;
         }
 
         // Marketing/human-readable name (e.g. "Redmi Note 12" vs raw "23076RN8DY")
-        const mktResult = runAdbDetailed(adbPath, ["-s", serial, "shell", "getprop", "ro.product.marketname"]);
+        const mktResult = runAdbDetailed(adbPath, ["-s", farmSerial, "shell", "getprop", "ro.product.marketname"]);
         const mkt = mktResult.ok ? mktResult.stdout.trim() : null;
-        if (!mktResult.ok) diag?.probeFailures?.push({ serial, operation: "marketName", error: mktResult.error ?? mktResult.stderr ?? "ADB command failed" });
+        if (!mktResult.ok) diag?.probeFailures?.push({ serial: farmSerial, operation: "marketName", error: mktResult.error ?? mktResult.stderr ?? "ADB command failed" });
         if (mkt && mkt.trim()) {
           cached.marketName = mkt.trim();
         } else {
-          const mkt2Result = runAdbDetailed(adbPath, ["-s", serial, "shell", "getprop", "ro.product.vendor.marketname"]);
+          const mkt2Result = runAdbDetailed(adbPath, ["-s", farmSerial, "shell", "getprop", "ro.product.vendor.marketname"]);
           const mkt2 = mkt2Result.ok ? mkt2Result.stdout.trim() : null;
-          if (!mkt2Result.ok) diag?.probeFailures?.push({ serial, operation: "vendorMarketName", error: mkt2Result.error ?? mkt2Result.stderr ?? "ADB command failed" });
+          if (!mkt2Result.ok) diag?.probeFailures?.push({ serial: farmSerial, operation: "vendorMarketName", error: mkt2Result.error ?? mkt2Result.stderr ?? "ADB command failed" });
           if (mkt2 && mkt2.trim()) cached.marketName = mkt2.trim();
         }
 
-        devicePropsCache.set(serial, cached);
+        devicePropsCache.set(farmSerial, cached);
       }
       if (cached.manufacturer) phone.manufacturer = cached.manufacturer;
       if (cached.androidVersion) phone.androidVersion = cached.androidVersion;
@@ -369,11 +413,21 @@ function listUsbPhones(adbPath: string, diag?: UsbPollDiagnostic): UsbPhone[] {
     phones.push(phone);
   }
 
+  for (const transport of listRegisteredAdbTransports()) {
+    if (phones.some(phone => phone.serial === transport.farmSerial)) continue;
+    setActiveAdbTransport(transport.farmSerial, "offline");
+    phones.push({
+      serial: transport.farmSerial,
+      state: "offline",
+      transport: "wifi",
+    });
+  }
+
   // Drop cached props for any serial that's no longer in this listing at
   // all (fully unplugged, not just briefly "unauthorized") so a different
   // phone reusing the same serial slot — or the same phone reconnecting
   // after a factory reset — re-reads fresh props instead of stale ones.
-  const currentSerials = new Set(phones.map(p => p.serial));
+  const currentSerials = new Set(phones.filter(phone => phone.state !== "offline").map(p => p.serial));
   for (const s of seenSerials) {
     if (!currentSerials.has(s)) { devicePropsCache.delete(s); seenSerials.delete(s); }
   }
@@ -447,6 +501,142 @@ router.get("/mobile/usb-phones", (_req, res) => {
     rawOutput: adbPath ? diag.rawOutput : null,
     checkedAt: new Date().toISOString(),
   });
+});
+
+/**
+ * Pair a phone's Android 11+ Wireless debugging endpoint and bind it to an
+ * existing Phone Farm serial. The physical serial remains the app identity;
+ * all ADB commands are redirected to the saved network transport after the
+ * caller verifies that both transports report the same hardware serial.
+ */
+router.post("/mobile/wifi-adb/pair", (req, res) => {
+  const host = typeof req.body?.host === "string" ? req.body.host.trim() : "";
+  const pairPort = Number(req.body?.pairPort);
+  const connectPort = Number(req.body?.connectPort);
+  const pairingCode = typeof req.body?.pairingCode === "string" ? req.body.pairingCode.trim() : "";
+  const farmSerial = typeof req.body?.farmSerial === "string" ? req.body.farmSerial.trim() : "";
+
+  if (!isPrivateIpv4(host)) {
+    res.status(400).json({ ok: false, error: "Enter the phone's private IPv4 address on your local Wi-Fi." });
+    return;
+  }
+  if (![pairPort, connectPort].every(port => Number.isInteger(port) && port >= 1 && port <= 65535)) {
+    res.status(400).json({ ok: false, error: "Both Android Wireless debugging ports must be between 1 and 65535." });
+    return;
+  }
+  if (!/^\d{6}$/.test(pairingCode)) {
+    res.status(400).json({ ok: false, error: "The Android pairing code must contain six digits." });
+    return;
+  }
+  if (!farmSerial || farmSerial.length > 200) {
+    res.status(400).json({ ok: false, error: "Choose an existing Phone Farm device to keep its slot and settings." });
+    return;
+  }
+
+  const registered = sqlite.prepare(
+    "SELECT serial FROM phone_farm_devices WHERE serial = ?",
+  ).get(farmSerial) as { serial: string } | undefined;
+  if (!registered) {
+    res.status(404).json({ ok: false, error: "That Phone Farm device is no longer registered. Refresh and choose it again." });
+    return;
+  }
+
+  const adbPath = findAdb();
+  if (!adbPath) {
+    res.status(503).json({ ok: false, error: "ADB is not installed. Set up ADB from the Add Device panel first." });
+    return;
+  }
+
+  const networkSerial = `${host}:${connectPort}`;
+  const currentOwnerRow = sqlite.prepare(
+    "SELECT farm_serial FROM phone_farm_device_transports WHERE transport_serial = ?",
+  ).get(networkSerial) as { farm_serial: string } | undefined;
+  const currentOwner = currentOwnerRow?.farm_serial ?? null;
+  if (currentOwner && currentOwner !== farmSerial) {
+    res.status(409).json({
+      ok: false,
+      error: "That Wi-Fi ADB address is already assigned to another Phone Farm slot.",
+    });
+    return;
+  }
+  const pair = runAdbDetailed(adbPath, ["pair", `${host}:${pairPort}`, pairingCode]);
+  if (!pair.ok || !/paired|success/i.test(pair.stdout)) {
+    res.status(400).json({
+      ok: false,
+      error: `Android pairing failed: ${adbMessage(pair)}`,
+    });
+    return;
+  }
+
+  const connect = runAdbDetailed(adbPath, ["connect", networkSerial]);
+  if (!connect.ok || !/connected|already connected/i.test(connect.stdout)) {
+    res.status(400).json({
+      ok: false,
+      error: `Pairing succeeded, but the debugging connection failed: ${adbMessage(connect)}`,
+    });
+    return;
+  }
+
+  const wifiHardwareSerial = getHardwareSerial(adbPath, networkSerial);
+  const savedTransport = getRegisteredAdbTransport(farmSerial);
+  const usbDevices = runAdbDetailed(adbPath, ["devices"]);
+  const usbIsCurrentlyConnected = usbDevices.ok && usbDevices.stdout
+    .split(/\r?\n/)
+    .some(line => line.trim().split(/\s+/)[0] === farmSerial);
+  const usbHardwareSerial = usbIsCurrentlyConnected
+    ? getHardwareSerial(adbPath, farmSerial)
+    : "";
+  const expectedHardwareSerial = usbHardwareSerial || savedTransport?.hardwareSerial || farmSerial;
+
+  if (!wifiHardwareSerial || wifiHardwareSerial.toLowerCase() !== expectedHardwareSerial.toLowerCase()) {
+    if (!currentOwner) runAdbDetailed(adbPath, ["disconnect", networkSerial]);
+    res.status(409).json({
+      ok: false,
+      error: wifiHardwareSerial
+        ? "This Wi-Fi connection belongs to a different phone. No Phone Farm slot was changed."
+        : "Could not verify this phone's hardware identity. Keep the phone connected by USB for this check, then pair again.",
+    });
+    return;
+  }
+
+  try {
+    saveRegisteredAdbTransport({
+      farmSerial,
+      transportSerial: networkSerial,
+      hardwareSerial: wifiHardwareSerial,
+    });
+    if (savedTransport && savedTransport.transportSerial !== networkSerial) {
+      runAdbDetailed(adbPath, ["disconnect", savedTransport.transportSerial]);
+    }
+    setActiveAdbTransport(farmSerial, "wifi");
+    res.json({
+      ok: true,
+      farmSerial,
+      transport: "wifi",
+      device: { serial: farmSerial, state: "device", transport: "wifi" },
+    });
+  } catch (error: any) {
+    const ownerAfterFailure = sqlite.prepare(
+      "SELECT farm_serial FROM phone_farm_device_transports WHERE transport_serial = ?",
+    ).get(networkSerial) as { farm_serial: string } | undefined;
+    if (!ownerAfterFailure || ownerAfterFailure.farm_serial === farmSerial) {
+      runAdbDetailed(adbPath, ["disconnect", networkSerial]);
+    }
+    res.status(500).json({
+      ok: false,
+      error: `The phone connected, but its Wi-Fi route could not be saved: ${error?.message ?? "database error"}`,
+    });
+  }
+});
+
+router.delete("/mobile/wifi-adb/:farmSerial", (req, res) => {
+  const farmSerial = typeof req.params.farmSerial === "string" ? req.params.farmSerial : "";
+  const removed = removeRegisteredAdbTransport(farmSerial);
+  if (removed) {
+    const adbPath = findAdb();
+    if (adbPath) runAdbDetailed(adbPath, ["disconnect", removed.transportSerial]);
+  }
+  res.json({ ok: true, removed: Boolean(removed) });
 });
 
 /**

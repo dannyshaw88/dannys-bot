@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { spawn, execFile } from "child_process";
+import { spawn as nativeSpawn, execFile as nativeExecFile } from "child_process";
 import { promisify } from "util";
 import { z } from "zod/v4";
 import fs from "fs";
@@ -12,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 import * as android from "../mobile/androidManager";
 import { getDebugScreenshotFolderName } from "../mobile/debugScreenshotPaths";
+import { getRegisteredAdbTransport, resolveAdbTransportArgs } from "../mobile/adbTransportRegistry";
 import {
   clearSnapchatReplyHistory,
   exportAllSnapchatReplyHistory,
@@ -423,6 +424,14 @@ function findLiveMalesOnlyMatch(
   return findMalesOnlyMatch(username, accountName, bio, allowedNames);
 }
 
+const spawn: typeof nativeSpawn = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawn(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawn(command, argsOrOptions)) as typeof nativeSpawn;
+const execFile: typeof nativeExecFile = ((command: any, argsOrOptions: any, optionsOrCallback?: any, callback?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeExecFile(command, resolveAdbTransportArgs(command, argsOrOptions), optionsOrCallback, callback)
+    : nativeExecFile(command, argsOrOptions, optionsOrCallback)) as typeof nativeExecFile;
 const execFileP = promisify(execFile);
 
 // ── Battery charging-control scheduler ────────────────────────────────────
@@ -1560,7 +1569,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
       logger.info({ serial, devicesOutput }, "[mobile-ws] adb devices output at connection time");
-      const deviceLine = devicesOutput.split("\n").find(l => l.startsWith(serial));
+      const adbSerial = getRegisteredAdbTransport(serial)?.transportSerial ?? serial;
+      const deviceLine = devicesOutput.split("\n").find(l => l.startsWith(adbSerial));
       if (!deviceLine) {
         logger.warn({ serial, devicesOutput }, "[mobile-ws] serial not found in adb devices — closing");
         ws.send(JSON.stringify({ error: `Device ${serial} not found in adb devices list` }));
@@ -1907,7 +1917,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
       logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: adb devices check done");
-      const deviceLine = (deviceCheck.stdout ?? "").split("\n").find(l => l.startsWith(serial));
+      const adbSerial = getRegisteredAdbTransport(serial)?.transportSerial ?? serial;
+      const deviceLine = (deviceCheck.stdout ?? "").split("\n").find(l => l.startsWith(adbSerial));
       if (!deviceLine || deviceLine.split("\t")[1]?.trim() !== "device") {
         mirrorDiagnostic(serial, "ADB reports device not ready", {
           elapsedMs: elapsed(),

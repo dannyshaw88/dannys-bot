@@ -1,4 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync as nativeSpawnSync } from "node:child_process";
+import { resolveAdbTransportArgs } from "../../adbTransportRegistry";
+
+const spawnSync: typeof nativeSpawnSync = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawnSync(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawnSync(command, argsOrOptions)) as typeof nativeSpawnSync;
 
 export interface AppSwitchOperationContext {
   android: {

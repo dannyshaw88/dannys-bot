@@ -40,7 +40,7 @@
  *      [4-byte height] once, then a continuous raw H.264 Annex-B stream.
  *   6. Control socket: write-only binary messages (touch/key injection).
  */
-import { spawn, spawnSync, ChildProcess } from "child_process";
+import { spawn as nativeSpawn, spawnSync as nativeSpawnSync, ChildProcess } from "child_process";
 import * as net from "net";
 import * as path from "path";
 import * as fs from "fs";
@@ -48,6 +48,16 @@ import * as crypto from "crypto";
 import { fileURLToPath } from "url";
 import { detectToolset, requireTool } from "./androidManager";
 import { logger } from "../lib/logger";
+import { resolveAdbTransportArgs } from "./adbTransportRegistry";
+
+const spawn: typeof nativeSpawn = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawn(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawn(command, argsOrOptions)) as typeof nativeSpawn;
+const spawnSync: typeof nativeSpawnSync = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawnSync(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawnSync(command, argsOrOptions)) as typeof nativeSpawnSync;
 
 const SCRCPY_VERSION = "3.1";
 const DEVICE_JAR_PATH = "/data/local/tmp/scrcpy-server.jar";

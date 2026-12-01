@@ -1,4 +1,4 @@
-import { spawn, spawnSync, execFile, ChildProcess } from "child_process";
+import { spawn as nativeSpawn, spawnSync as nativeSpawnSync, execFile as nativeExecFile, ChildProcess } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import fs from "fs";
@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { logger } from "../lib/logger";
 import { beginStartupPhase } from "../diagnostics/startupTiming";
+import { resolveAdbTransportArgs } from "./adbTransportRegistry";
 import * as recorder from "./sessionRecorder";
 import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
 import {
@@ -18,6 +19,18 @@ import {
   reserveWhatsAppPhoneNumber,
 } from "./whatsappContactNumberIndex";
 
+const spawn: typeof nativeSpawn = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawn(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawn(command, argsOrOptions)) as typeof nativeSpawn;
+const spawnSync: typeof nativeSpawnSync = ((command: any, argsOrOptions: any, options?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeSpawnSync(command, resolveAdbTransportArgs(command, argsOrOptions), options)
+    : nativeSpawnSync(command, argsOrOptions)) as typeof nativeSpawnSync;
+const execFile: typeof nativeExecFile = ((command: any, argsOrOptions: any, optionsOrCallback?: any, callback?: any) =>
+  Array.isArray(argsOrOptions)
+    ? nativeExecFile(command, resolveAdbTransportArgs(command, argsOrOptions), optionsOrCallback, callback)
+    : nativeExecFile(command, argsOrOptions, optionsOrCallback)) as typeof nativeExecFile;
 const execFileP = promisify(execFile);
 const whatsappPhonebookCache = new Map<string, {
   loadedAt: number;

@@ -25,6 +25,7 @@ interface FarmDevice {
   manufacturer:   string;
   androidVersion: string;
   addedAt:        string;
+  wifiTransportSerial?: string | null;
 }
 
 function rowToDevice(row: any): FarmDevice {
@@ -36,6 +37,7 @@ function rowToDevice(row: any): FarmDevice {
     manufacturer:   row.manufacturer ?? "",
     androidVersion: row.android_version ?? "",
     addedAt:        row.added_at,
+    wifiTransportSerial: row.wifi_transport_serial ?? null,
   };
 }
 
@@ -45,7 +47,12 @@ function rowToDevice(row: any): FarmDevice {
  */
 router.get("/mobile/farm-devices", (_req, res) => {
   const rows = sqlite
-    .prepare("SELECT * FROM phone_farm_devices ORDER BY slot_index ASC")
+    .prepare(
+      `SELECT d.*, t.transport_serial AS wifi_transport_serial
+         FROM phone_farm_devices d
+         LEFT JOIN phone_farm_device_transports t ON t.farm_serial = d.serial
+        ORDER BY d.slot_index ASC`,
+    )
     .all();
   if (rows.length === 0) {
     console.warn("[device-watchdog] farm-devices database query returned zero registered devices");

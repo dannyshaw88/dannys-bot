@@ -291,6 +291,14 @@ sqlite.exec(`
     android_version TEXT NOT NULL DEFAULT '',
     added_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS phone_farm_device_transports (
+    farm_serial TEXT PRIMARY KEY REFERENCES phone_farm_devices(serial) ON DELETE CASCADE,
+    transport_serial TEXT NOT NULL UNIQUE,
+    hardware_serial TEXT NOT NULL DEFAULT '',
+    transport_type TEXT NOT NULL DEFAULT 'wifi',
+    updated_at TEXT NOT NULL
+  );
 `);
 
 try {
