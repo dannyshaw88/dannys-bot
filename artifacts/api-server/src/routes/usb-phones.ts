@@ -206,6 +206,105 @@ function adbMessage(result: AdbRunResult): string {
   return (result.stdout || result.stderr || result.error || "ADB returned no details").trim().slice(0, 500);
 }
 
+type WifiConnectResult =
+  | { ok: true; status: 200; body: Record<string, unknown> }
+  | { ok: false; status: number; retryWithoutPair: boolean; body: Record<string, unknown> };
+
+function connectAndRegisterWifiTransport(
+  adbPath: string,
+  farmSerial: string,
+  host: string,
+  connectPort: number,
+): WifiConnectResult {
+  const networkSerial = `${host}:${connectPort}`;
+  const currentOwnerRow = sqlite.prepare(
+    "SELECT farm_serial FROM phone_farm_device_transports WHERE transport_serial = ?",
+  ).get(networkSerial) as { farm_serial: string } | undefined;
+  const currentOwner = currentOwnerRow?.farm_serial ?? null;
+  if (currentOwner && currentOwner !== farmSerial) {
+    return {
+      ok: false,
+      status: 409,
+      retryWithoutPair: false,
+      body: { ok: false, error: "That Wi-Fi ADB address is already assigned to another Phone Farm slot." },
+    };
+  }
+
+  const connect = runAdbDetailed(adbPath, ["connect", networkSerial]);
+  if (!connect.ok || !/connected|already connected/i.test(connect.stdout)) {
+    return {
+      ok: false,
+      status: 400,
+      retryWithoutPair: true,
+      body: { ok: false, error: `The debugging connection failed: ${adbMessage(connect)}` },
+    };
+  }
+
+  const wifiHardwareSerial = getHardwareSerial(adbPath, networkSerial);
+  const savedTransport = getRegisteredAdbTransport(farmSerial);
+  const usbDevices = runAdbDetailed(adbPath, ["devices"]);
+  const usbIsCurrentlyConnected = usbDevices.ok && usbDevices.stdout
+    .split(/\r?\n/)
+    .some(line => line.trim().split(/\s+/)[0] === farmSerial);
+  const usbHardwareSerial = usbIsCurrentlyConnected
+    ? getHardwareSerial(adbPath, farmSerial)
+    : "";
+  const expectedHardwareSerial = usbHardwareSerial || savedTransport?.hardwareSerial || farmSerial;
+
+  if (!wifiHardwareSerial || wifiHardwareSerial.toLowerCase() !== expectedHardwareSerial.toLowerCase()) {
+    if (!currentOwner) runAdbDetailed(adbPath, ["disconnect", networkSerial]);
+    return {
+      ok: false,
+      status: 409,
+      retryWithoutPair: false,
+      body: {
+        ok: false,
+        error: wifiHardwareSerial
+          ? "This Wi-Fi connection belongs to a different phone. No Phone Farm slot was changed."
+          : "Could not verify this phone's hardware identity. Keep the phone connected by USB for this check, then pair again.",
+      },
+    };
+  }
+
+  try {
+    saveRegisteredAdbTransport({
+      farmSerial,
+      transportSerial: networkSerial,
+      hardwareSerial: wifiHardwareSerial,
+    });
+    if (savedTransport && savedTransport.transportSerial !== networkSerial) {
+      runAdbDetailed(adbPath, ["disconnect", savedTransport.transportSerial]);
+    }
+    setActiveAdbTransport(farmSerial, "wifi");
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        ok: true,
+        farmSerial,
+        transport: "wifi",
+        device: { serial: farmSerial, state: "device", transport: "wifi" },
+      },
+    };
+  } catch (error: any) {
+    const ownerAfterFailure = sqlite.prepare(
+      "SELECT farm_serial FROM phone_farm_device_transports WHERE transport_serial = ?",
+    ).get(networkSerial) as { farm_serial: string } | undefined;
+    if (!ownerAfterFailure || ownerAfterFailure.farm_serial === farmSerial) {
+      runAdbDetailed(adbPath, ["disconnect", networkSerial]);
+    }
+    return {
+      ok: false,
+      status: 500,
+      retryWithoutPair: false,
+      body: {
+        ok: false,
+        error: `The phone connected, but its Wi-Fi route could not be saved: ${error?.message ?? "database error"}`,
+      },
+    };
+  }
+}
+
 // ── Core logic ────────────────────────────────────────────────────────────────
 
 // Device props (manufacturer/model/Android version) never change for a given
@@ -568,65 +667,49 @@ router.post("/mobile/wifi-adb/pair", (req, res) => {
     return;
   }
 
-  const connect = runAdbDetailed(adbPath, ["connect", networkSerial]);
-  if (!connect.ok || !/connected|already connected/i.test(connect.stdout)) {
-    res.status(400).json({
-      ok: false,
-      error: `Pairing succeeded, but the debugging connection failed: ${adbMessage(connect)}`,
+  const result = connectAndRegisterWifiTransport(adbPath, farmSerial, host, connectPort);
+  if (!result.ok) {
+    res.status(result.status).json({
+      ...result.body,
+      pairSucceeded: result.retryWithoutPair,
     });
     return;
   }
+  res.json(result.body);
+});
 
-  const wifiHardwareSerial = getHardwareSerial(adbPath, networkSerial);
-  const savedTransport = getRegisteredAdbTransport(farmSerial);
-  const usbDevices = runAdbDetailed(adbPath, ["devices"]);
-  const usbIsCurrentlyConnected = usbDevices.ok && usbDevices.stdout
-    .split(/\r?\n/)
-    .some(line => line.trim().split(/\s+/)[0] === farmSerial);
-  const usbHardwareSerial = usbIsCurrentlyConnected
-    ? getHardwareSerial(adbPath, farmSerial)
-    : "";
-  const expectedHardwareSerial = usbHardwareSerial || savedTransport?.hardwareSerial || farmSerial;
+router.post("/mobile/wifi-adb/connect", (req, res) => {
+  const host = typeof req.body?.host === "string" ? req.body.host.trim() : "";
+  const connectPort = Number(req.body?.connectPort);
+  const farmSerial = typeof req.body?.farmSerial === "string" ? req.body.farmSerial.trim() : "";
 
-  if (!wifiHardwareSerial || wifiHardwareSerial.toLowerCase() !== expectedHardwareSerial.toLowerCase()) {
-    if (!currentOwner) runAdbDetailed(adbPath, ["disconnect", networkSerial]);
-    res.status(409).json({
-      ok: false,
-      error: wifiHardwareSerial
-        ? "This Wi-Fi connection belongs to a different phone. No Phone Farm slot was changed."
-        : "Could not verify this phone's hardware identity. Keep the phone connected by USB for this check, then pair again.",
-    });
+  if (!isPrivateIpv4(host)) {
+    res.status(400).json({ ok: false, error: "Enter the phone's private IPv4 address on your local Wi-Fi." });
+    return;
+  }
+  if (!Number.isInteger(connectPort) || connectPort < 1 || connectPort > 65535) {
+    res.status(400).json({ ok: false, error: "The Android debugging port must be between 1 and 65535." });
+    return;
+  }
+  if (!farmSerial || farmSerial.length > 200) {
+    res.status(400).json({ ok: false, error: "Choose an existing Phone Farm device to keep its slot and settings." });
+    return;
+  }
+  const registered = sqlite.prepare(
+    "SELECT serial FROM phone_farm_devices WHERE serial = ?",
+  ).get(farmSerial) as { serial: string } | undefined;
+  if (!registered) {
+    res.status(404).json({ ok: false, error: "That Phone Farm device is no longer registered. Refresh and choose it again." });
+    return;
+  }
+  const adbPath = findAdb();
+  if (!adbPath) {
+    res.status(503).json({ ok: false, error: "ADB is not installed. Set up ADB from the Add Device panel first." });
     return;
   }
 
-  try {
-    saveRegisteredAdbTransport({
-      farmSerial,
-      transportSerial: networkSerial,
-      hardwareSerial: wifiHardwareSerial,
-    });
-    if (savedTransport && savedTransport.transportSerial !== networkSerial) {
-      runAdbDetailed(adbPath, ["disconnect", savedTransport.transportSerial]);
-    }
-    setActiveAdbTransport(farmSerial, "wifi");
-    res.json({
-      ok: true,
-      farmSerial,
-      transport: "wifi",
-      device: { serial: farmSerial, state: "device", transport: "wifi" },
-    });
-  } catch (error: any) {
-    const ownerAfterFailure = sqlite.prepare(
-      "SELECT farm_serial FROM phone_farm_device_transports WHERE transport_serial = ?",
-    ).get(networkSerial) as { farm_serial: string } | undefined;
-    if (!ownerAfterFailure || ownerAfterFailure.farm_serial === farmSerial) {
-      runAdbDetailed(adbPath, ["disconnect", networkSerial]);
-    }
-    res.status(500).json({
-      ok: false,
-      error: `The phone connected, but its Wi-Fi route could not be saved: ${error?.message ?? "database error"}`,
-    });
-  }
+  const result = connectAndRegisterWifiTransport(adbPath, farmSerial, host, connectPort);
+  res.status(result.status).json(result.body);
 });
 
 router.delete("/mobile/wifi-adb/:farmSerial", (req, res) => {

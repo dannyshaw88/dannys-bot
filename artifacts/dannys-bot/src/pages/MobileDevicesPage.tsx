@@ -935,6 +935,7 @@ function AddDevicePanel({
   const [wifiConnectPort, setWifiConnectPort] = useState("");
   const [wifiPairingCode, setWifiPairingCode] = useState("");
   const [pairingWifi, setPairingWifi] = useState(false);
+  const [wifiNeedsConnectionRetry, setWifiNeedsConnectionRetry] = useState(false);
   const [wifiNotice, setWifiNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -995,6 +996,7 @@ function AddDevicePanel({
     setPairingWifi(true);
     setError(null);
     setWifiNotice(null);
+    setWifiNeedsConnectionRetry(false);
     try {
       const response = await fetch("/api/mobile/wifi-adb/pair", {
         method: "POST",
@@ -1009,14 +1011,46 @@ function AddDevicePanel({
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.ok !== true) {
+        setWifiNeedsConnectionRetry(result?.pairSucceeded === true);
         throw new Error(result?.error ?? "Wi-Fi ADB pairing failed");
       }
       const label = registeredDevices.find(device => device.serial === wifiFarmSerial)?.displayName || wifiFarmSerial;
       setWifiPairingCode("");
+      setWifiNeedsConnectionRetry(false);
       setWifiNotice(`Wi-Fi ADB is connected to ${label}. You can now unplug its USB cable; the existing Phone Farm slot is preserved.`);
       await Promise.all([refresh(), onWifiChanged()]);
     } catch (e: any) {
       setError(e?.message ?? "Wi-Fi ADB pairing failed");
+    } finally {
+      setPairingWifi(false);
+    }
+  };
+
+  const retryWifiConnection = async () => {
+    setPairingWifi(true);
+    setError(null);
+    setWifiNotice(null);
+    try {
+      const response = await fetch("/api/mobile/wifi-adb/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          farmSerial: wifiFarmSerial,
+          host: wifiHost,
+          connectPort: wifiConnectPort,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error ?? "Wi-Fi debugging connection failed");
+      }
+      const label = registeredDevices.find(device => device.serial === wifiFarmSerial)?.displayName || wifiFarmSerial;
+      setWifiPairingCode("");
+      setWifiNeedsConnectionRetry(false);
+      setWifiNotice(`Wi-Fi ADB is connected to ${label}. You can now unplug its USB cable; the existing Phone Farm slot is preserved.`);
+      await Promise.all([refresh(), onWifiChanged()]);
+    } catch (e: any) {
+      setError(e?.message ?? "Wi-Fi debugging connection failed");
     } finally {
       setPairingWifi(false);
     }
@@ -1201,7 +1235,7 @@ function AddDevicePanel({
                 <select
                   value={wifiFarmSerial}
                   onChange={event => setWifiFarmSerial(event.target.value)}
-                  disabled={pairingWifi}
+                  disabled={pairingWifi || wifiNeedsConnectionRetry}
                   className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
                 >
                   {registeredDevices.map(device => (
@@ -1263,6 +1297,17 @@ function AddDevicePanel({
               <p className="text-[10px] leading-relaxed text-muted-foreground">
                 Pairing and debugging ports are different. Use the pairing port and code from the pop-up, then the port shown on the Wireless debugging screen.
               </p>
+              {wifiNeedsConnectionRetry && (
+                <button
+                  type="button"
+                  onClick={() => void retryWifiConnection()}
+                  disabled={pairingWifi || !wifiFarmSerial || !wifiHost || !wifiConnectPort}
+                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 text-xs font-semibold text-foreground hover:bg-sky-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {pairingWifi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                  {pairingWifi ? "Connecting…" : "Retry connection without pairing"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void pairWifiDevice()}
