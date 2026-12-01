@@ -73,7 +73,7 @@
 - [Merge regression verification](merge-regression-verification.md) — compare both merge parents and verify UI, payload, and runtime before pushing
 - [TrustScore ownership parity](trustscore-ownership-parity.md) — every slot-owned setting must be registered in both frontend and API ownership maps
 - [Mobile slot identity](mobile-slot-identity.md) — account-owned state must use persisted slotId, never the renumberable visible slot index
-- [Wi-Fi ADB transport aliases](adb-wifi-transport-identity.md) — keep the Phone Farm serial canonical and resolve changing Wi-Fi ADB addresses at command boundaries
+- [Wi-Fi ADB transport aliases](adb-wifi-transport-identity.md) — keep Farm identity canonical and test readiness through its transport resolver, not global device-list matching
 - [Device removal state boundary](device-removal-state-boundary.md) — removing a farm device must purge account-owned state before serial reuse
 - [Device restart error UX](device-restart-error-ux.md) — keep ADB restart errors nonmodal and logged; never treat an unconfirmed timeout as reboot success
 - [Account import state boundary](account-import-state-boundary.md) — additive imports preserve existing slot IDs, TrustScores, countdowns, and settings; only explicit deletion purges them

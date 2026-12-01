@@ -1914,46 +1914,45 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
 
-      let deviceCheck: { stdout?: string };
+      const registeredTransport = getRegisteredAdbTransport(serial);
+      let deviceState = "unknown";
+      let readinessStdout = "";
+      let readinessStderr = "";
+      let readinessError: string | null = null;
       try {
-        deviceCheck = await execFileP(adbPath, ["devices"], {
+        // Use the exact canonical serial used by screenrecord and the rest of
+        // the Android manager. execFileP resolves it to the saved Wi-Fi
+        // transport when this slot is paired over Wireless debugging.
+        const directState = await execFileP(adbPath, ["-s", serial, "get-state"], {
           encoding: "utf8",
           timeout: 5000,
         } as any);
+        readinessStdout = String(directState.stdout ?? "").trim();
+        readinessStderr = String(directState.stderr ?? "").trim();
+        deviceState = readinessStdout || "empty ADB response";
       } catch (error: any) {
-        logger.error({ serial, error, elapsedMs: elapsed() }, "[mobile-video] adb devices check failed");
-        mirrorDiagnostic(serial, "ADB device query failed", {
-          elapsedMs: elapsed(),
-          error: error?.message ?? String(error),
-        });
-        ws.send(JSON.stringify({ error: `Unable to query device state: ${error?.message ?? "adb failed"}` }));
-        ws.close();
-        return;
+        readinessStdout = String(error?.stdout ?? "").trim();
+        readinessStderr = String(error?.stderr ?? "").trim();
+        readinessError = error?.message ?? String(error);
+        deviceState = readinessStdout || "ADB command failed";
       }
-      logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: adb devices check done");
-      const adbSerial = getRegisteredAdbTransport(serial)?.transportSerial ?? serial;
-      let deviceLine = (deviceCheck.stdout ?? "").split("\n").find(l => l.startsWith(adbSerial));
-      let deviceState = deviceLine?.split("\t")[1]?.trim() ?? "missing from adb devices";
-      if (deviceState !== "device" && adbSerial !== serial) {
-        try {
-          const directState = await execFileP(adbPath, ["-s", adbSerial, "get-state"], {
-            encoding: "utf8",
-            timeout: 5000,
-          } as any);
-          if (String(directState.stdout ?? "").trim() === "device") {
-            deviceLine = `${adbSerial}\tdevice`;
-            deviceState = "device";
-          }
-        } catch (error: any) {
-          logger.warn({ serial, adbSerial, error, elapsedMs: elapsed() }, "[mobile-video] saved Wi-Fi transport direct readiness check failed");
-        }
-      }
-      if (!deviceLine || deviceState !== "device") {
-        mirrorDiagnostic(serial, "ADB reports device not ready", {
+      const selectedTransport = registeredTransport?.transportSerial ?? serial;
+      mirrorDiagnostic(serial, "video ADB readiness check", {
           elapsedMs: elapsed(),
+          selectedTransport,
+          transportType: registeredTransport ? "saved Wi-Fi transport" : "canonical ADB serial",
           deviceState,
+          stdout: readinessStdout,
+          stderr: readinessStderr,
+          error: readinessError,
         });
-        ws.send(JSON.stringify({ error: `Device ${serial} not found or not ready` }));
+      if (deviceState !== "device") {
+        logger.warn({ serial, selectedTransport, deviceState, readinessError }, "[mobile-video] ADB transport not ready");
+        ws.send(JSON.stringify({
+          error: readinessError
+            ? `Unable to query the saved ADB transport: ${readinessError}`
+            : `ADB transport state is "${deviceState}" — expected "device"`,
+        }));
         ws.close();
         return;
       }
