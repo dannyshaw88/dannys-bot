@@ -178,6 +178,8 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [sendDmUrl, setSendDmUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.url", "");
   const [sendDmLikesUrlEnabled, setSendDmLikesUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.likesUrlEnabled", false);
   const [sendDmLikesUrl, setSendDmLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
+  const [sendDmGroupMembersUrlEnabled, setSendDmGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
+  const [sendDmGroupMembersUrl, setSendDmGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
   const [sendDmMessageEnabled, setSendDmMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [sendDmMessage, setSendDmMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -883,9 +885,16 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       appendLog("Send DMs: open the browser connection before starting.", "fail");
       return;
     }
-    const enabledSources = [
-      ...(sendDmUrlEnabled ? [{ name: "Followers", value: sendDmUrl }] : []),
-      ...(sendDmLikesUrlEnabled ? [{ name: "Likes", value: sendDmLikesUrl }] : []),
+    const enabledSources: Array<{
+      type: "followers" | "likes" | "groupMembers";
+      name: string;
+      value: string;
+    }> = [
+      ...(sendDmUrlEnabled ? [{ type: "followers" as const, name: "Followers", value: sendDmUrl }] : []),
+      ...(sendDmLikesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: sendDmLikesUrl }] : []),
+      ...(sendDmGroupMembersUrlEnabled
+        ? [{ type: "groupMembers" as const, name: "Group Members", value: sendDmGroupMembersUrl }]
+        : []),
     ];
     if (!enabledSources.length) {
       appendLog("Send DMs: enable at least one source in Browser settings.", "fail");
@@ -943,14 +952,16 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     }
     const amount = Math.floor(amountMin + Math.random() * (amountMax - amountMin + 1));
     let savedProgress: {
-      url?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
+      url?: string; sourceType?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
     } = {};
     try {
       savedProgress = JSON.parse(sendDmProgress || "{}");
     } catch {
       savedProgress = {};
     }
-    const sameTarget = savedProgress.url === parsedUrl.href;
+    const sameTarget = savedProgress.url === parsedUrl.href &&
+      (savedProgress.sourceType === selectedSource.type ||
+        (savedProgress.sourceType === undefined && selectedSource.type !== "groupMembers"));
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter(value => typeof value === "string").slice(-5000)
       : [];
@@ -989,6 +1000,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: parsedUrl.href,
+          sourceType: selectedSource.type,
           messages: messageOptions,
           amount,
           delayMinSeconds,
@@ -1018,6 +1030,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
         : [];
       const progress = {
         url: parsedUrl.href,
+        sourceType: selectedSource.type,
         cursor: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
         messagedUrls: [...new Set([...alreadyMessagedUrls, ...newMessagedUrls])].slice(-5000),
         processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
@@ -1670,7 +1683,29 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
-                              <p className="text-xs text-muted-foreground">If both are enabled, one is selected at random for each run.</p>
+                              <div className="flex items-center gap-3">
+                                <Checkbox
+                                  id="browser-dm-group-members-url-enabled"
+                                  checked={sendDmGroupMembersUrlEnabled}
+                                  onCheckedChange={(checked) => setSendDmGroupMembersUrlEnabled(checked === true)}
+                                />
+                                <label htmlFor="browser-dm-group-members-url-enabled" className="text-sm whitespace-nowrap">
+                                  Group Members
+                                </label>
+                                <Input
+                                  type="url"
+                                  value={sendDmGroupMembersUrl}
+                                  onChange={(event) => setSendDmGroupMembersUrl(event.target.value)}
+                                  placeholder="https://www.facebook.com/groups/…/members"
+                                  disabled={!sendDmGroupMembersUrlEnabled}
+                                  aria-label="Group Members URL"
+                                  className="min-w-0 flex-1"
+                                />
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Group Members scans only users under the “New to the group” heading.
+                              </p>
+                              <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
                             </div>
                             <div className="flex items-center gap-3">
                               <Checkbox

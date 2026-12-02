@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, X } from "lucide-react";
+import { Bug, Settings, Play, Square, X, Code2, Copy, Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,10 @@ export function GoogleChromeController() {
   const isDesktopApp = typeof (window as any).electronAPI?.openBrowserWindow === "function";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorJson, setInspectorJson] = useState("");
+  const [inspectorError, setInspectorError] = useState("");
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
   const [running, setRunning] = useState(false);
 
@@ -48,6 +52,8 @@ export function GoogleChromeController() {
   const [url, setUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.url", "");
   const [likesUrlEnabled, setLikesUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.likesUrlEnabled", false);
   const [likesUrl, setLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
+  const [groupMembersUrlEnabled, setGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
+  const [groupMembersUrl, setGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [message, setMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -126,9 +132,16 @@ export function GoogleChromeController() {
       });
       return;
     }
-    const enabledSources = [
-      ...(urlEnabled ? [{ name: "Followers", value: url }] : []),
-      ...(likesUrlEnabled ? [{ name: "Likes", value: likesUrl }] : []),
+    const enabledSources: Array<{
+      type: "followers" | "likes" | "groupMembers";
+      name: string;
+      value: string;
+    }> = [
+      ...(urlEnabled ? [{ type: "followers" as const, name: "Followers", value: url }] : []),
+      ...(likesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: likesUrl }] : []),
+      ...(groupMembersUrlEnabled
+        ? [{ type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl }]
+        : []),
     ];
     if (!enabledSources.length) {
       await writeDebugLog("Run blocked: no source is enabled.", "fail");
@@ -199,10 +212,12 @@ export function GoogleChromeController() {
     }
 
     let savedProgress: {
-      url?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
+      url?: string; sourceType?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
     } = {};
     try { savedProgress = JSON.parse(progress || "{}"); } catch {}
-    const sameTarget = savedProgress.url === target.href;
+    const sameTarget = savedProgress.url === target.href &&
+      (savedProgress.sourceType === selectedSource.type ||
+        (savedProgress.sourceType === undefined && selectedSource.type !== "groupMembers"));
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
       : [];
@@ -241,6 +256,7 @@ export function GoogleChromeController() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: target.href,
+          sourceType: selectedSource.type,
           messages: messageOptions,
           amount,
           delayMinSeconds,
@@ -266,6 +282,7 @@ export function GoogleChromeController() {
         : [];
       setProgress(JSON.stringify({
         url: target.href,
+        sourceType: selectedSource.type,
         cursor: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
         messagedUrls: [...new Set([...alreadyMessagedUrls, ...sentUrls])].slice(-5000),
         processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
@@ -290,7 +307,8 @@ export function GoogleChromeController() {
       }
     }
   }, [
-    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, likesUrl, likesUrlEnabled,
+    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
+    likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     scheduleNextRun, setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
     stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
@@ -309,6 +327,44 @@ export function GoogleChromeController() {
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }, [debugEntries]);
+
+  const capturePageStructure = useCallback(async () => {
+    setInspectorLoading(true);
+    setInspectorError("");
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/inspect`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true || !data.structure) {
+        throw new Error(data.error ?? `Page inspection failed (${response.status})`);
+      }
+      setInspectorJson(JSON.stringify(data.structure, null, 2));
+    } catch (error: any) {
+      setInspectorError(error?.message ?? "The current page could not be inspected.");
+    } finally {
+      setInspectorLoading(false);
+    }
+  }, []);
+
+  const copyPageStructure = useCallback(async () => {
+    if (!inspectorJson) return;
+    try {
+      await navigator.clipboard.writeText(inspectorJson);
+      toast({ title: "Page structure copied" });
+    } catch {
+      setInspectorError("Clipboard access was blocked. Use Download JSON instead.");
+    }
+  }, [inspectorJson, toast]);
+
+  const downloadPageStructure = useCallback(() => {
+    if (!inspectorJson) return;
+    const blob = new Blob([inspectorJson], { type: "application/json;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `google-chrome-page-structure-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+  }, [inspectorJson]);
 
   const stop = useCallback(async () => {
     stopRequested.current = true;
@@ -378,6 +434,21 @@ export function GoogleChromeController() {
           aria-label="Open Google Chrome debug log"
         >
           <Bug className="h-6 w-6" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-14 w-14"
+          onClick={() => {
+            setInspectorOpen(true);
+            void capturePageStructure();
+          }}
+          disabled={running || inspectorLoading}
+          title="Inspect the current Chrome page"
+          aria-label="Inspect the current Chrome page"
+          data-testid="button-google-chrome-inspect-page"
+        >
+          <Code2 className="h-6 w-6" />
         </Button>
         <Button
           variant="ghost"
@@ -472,7 +543,27 @@ export function GoogleChromeController() {
                   aria-label="Likes URL"
                 />
               </div>
-              <p className="text-xs text-muted-foreground">If both sources are enabled, one is selected at random for each run.</p>
+              <div className="space-y-2">
+                <CheckRow
+                  id="chrome-dm-group-members-url-enabled"
+                  checked={groupMembersUrlEnabled}
+                  onCheckedChange={setGroupMembersUrlEnabled}
+                >
+                  Group Members
+                </CheckRow>
+                <Input
+                  type="url"
+                  value={groupMembersUrl}
+                  onChange={event => setGroupMembersUrl(event.target.value)}
+                  placeholder="https://www.facebook.com/groups/…/members"
+                  disabled={!groupMembersUrlEnabled}
+                  aria-label="Group Members URL"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Scans only users under the “New to the group” heading.
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
               <CheckRow id="chrome-dm-message-enabled" checked={messageEnabled} onCheckedChange={setMessageEnabled}>
                 Message to DM
               </CheckRow>
@@ -538,6 +629,47 @@ export function GoogleChromeController() {
           </div>
           <div className="flex justify-end border-t pt-3 shrink-0">
             <Button onClick={() => setSettingsOpen(false)}>Done</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={inspectorOpen} onOpenChange={setInspectorOpen}>
+        <DialogContent className="flex max-h-[88vh] max-w-5xl flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <Code2 className="h-4 w-4" />
+              Inspect current Chrome page
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            Captures visible headings, links, buttons, lists, labels, bounds, and their nearby structure.
+            Form values and scripts are omitted. Page text, titles, and URL paths may still contain private information;
+            review the dump before sharing.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => void capturePageStructure()} disabled={inspectorLoading || running}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${inspectorLoading ? "animate-spin" : ""}`} />
+              {inspectorLoading ? "Capturing…" : "Capture current page"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void copyPageStructure()} disabled={!inspectorJson || inspectorLoading}>
+              <Copy className="mr-2 h-4 w-4" />
+              Copy JSON
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={downloadPageStructure} disabled={!inspectorJson || inspectorLoading}>
+              <Download className="mr-2 h-4 w-4" />
+              Download JSON
+            </Button>
+          </div>
+          {inspectorError && <p className="text-sm text-destructive" role="alert">{inspectorError}</p>}
+          <pre
+            className="min-h-0 flex-1 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap break-words"
+            aria-label="Page structure dump"
+            data-testid="google-chrome-page-structure"
+          >
+            {inspectorJson || (inspectorLoading ? "Reading the current page…" : "No dump yet.")}
+          </pre>
+          <div className="flex justify-end border-t pt-3">
+            <Button type="button" onClick={() => setInspectorOpen(false)}>Close</Button>
           </div>
         </DialogContent>
       </Dialog>

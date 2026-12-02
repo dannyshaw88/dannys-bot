@@ -8,7 +8,8 @@ export function googleChromeDmRecipientKey(value: string): string | null {
     if (!/^https?:$/.test(url.protocol) || !/(^|\.)facebook\.com$/i.test(url.hostname)) return null;
     const id = /^\/profile\.php\/?$/i.test(url.pathname)
       ? url.searchParams.get("id")
-      : url.pathname.match(/^\/people\/[^/]+\/(\d+)\/?$/i)?.[1];
+      : url.pathname.match(/^\/people\/[^/]+\/(\d+)\/?$/i)?.[1]
+        ?? url.pathname.match(/^\/groups\/\d+\/user\/(\d+)\/?$/i)?.[1];
     return id && /^\d+$/.test(id) ? `id:${id}` : null;
   } catch { return null; }
 }

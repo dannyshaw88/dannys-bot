@@ -38,6 +38,11 @@ import {
 import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
 import {
+  inspectGoogleChromeDmGroupMembersPage,
+  scrollGoogleChromeDmGroupMembersPage,
+} from "./googleChromeDmGroupMembers";
+import { inspectGoogleChromePageStructure } from "./googleChromePageInspector";
+import {
   appendGoogleChromeDmDebugLog,
   inferGoogleChromeDmDebugKind,
   resetGoogleChromeDmDebugLog,
@@ -1143,6 +1148,18 @@ function wsWrite(ws: WebSocket | null, data: object) {
 }
 
 const sessions = new Map<number, Session>();
+
+/** Inspect the currently active tab in the standalone Google Chrome session. */
+export async function inspectGoogleChromePage(profileId: number) {
+  if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+    throw new Error("Page inspection is only available for the standalone Google Chrome browser.");
+  }
+  const session = sessions.get(profileId);
+  if (!session || session.page.isClosed()) {
+    throw new Error("Open the Google Chrome browser before inspecting a page.");
+  }
+  return session.page.evaluate(inspectGoogleChromePageStructure);
+}
 
 /**
  * Returns the geo-locale-patched API UA string for an open session, or undefined
@@ -5100,6 +5117,7 @@ async function browserApiThrottle(profileId: number): Promise<void> {
 
 type GoogleChromeDmOptions = {
   url: string;
+  sourceType?: "followers" | "likes" | "groupMembers";
   messages?: string[];
   /** Legacy clients may still send one message string. */
   message?: string;
@@ -5200,6 +5218,11 @@ export async function runGoogleChromeDm(
 
   const session = sessions.get(profileId);
   if (!session) throw new Error("Open the Google Chrome browser before starting Send DMs");
+  const sourceType = options.sourceType === "groupMembers" || options.sourceType === "likes"
+    ? options.sourceType
+    : "followers";
+  let groupSectionLocated = sourceType !== "groupMembers" ||
+    Math.max(0, Math.floor(options.startScrollPasses ?? 0)) > 0;
 
   let targetUrl: URL;
   try {
@@ -5467,7 +5490,8 @@ export async function runGoogleChromeDm(
         return id ? `id:${id}` : "";
       }
       const peopleMatch = url.pathname.match(/^\/people\/[^/]+\/(\d+)\/?$/i);
-      return peopleMatch ? `id:${peopleMatch[1]}` : "";
+      const groupMemberMatch = url.pathname.match(/^\/groups\/\d+\/user\/(\d+)\/?$/i);
+      return peopleMatch ? `id:${peopleMatch[1]}` : groupMemberMatch ? `id:${groupMemberMatch[1]}` : "";
     } catch {
       return "";
     }
@@ -5489,6 +5513,9 @@ export async function runGoogleChromeDm(
   try {
     await stopScreencast(profileId).catch(() => {});
     emit("Run started.");
+    if (sourceType === "groupMembers") {
+      emit("Group Members source selected; only the “New to the group” section will be scanned.");
+    }
     emit("Paused browser screenshots for background-safe automation.");
     if ((options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0) {
       emit(
@@ -5601,6 +5628,11 @@ export async function runGoogleChromeDm(
         ...candidate, photoUrl: photos.get(key), photoPending: pendingPhotoKeys.has(key),
       }));
     });
+    const collectGroupMembers = async () =>
+      (await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage)).members;
+    const collectSourceProfiles = sourceType === "groupMembers"
+      ? collectGroupMembers
+      : collectEligibleProfiles;
     const diagnoseFollowersPage = async () => session.page.evaluate(() => {
       const doc = (globalThis as any).document;
       const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
@@ -5667,14 +5699,70 @@ export async function runGoogleChromeDm(
         samples,
       };
     }).catch((error: any) => ({ diagnosticsError: String(error?.message ?? error).slice(0, 200) }));
+    const waitForGroupMembersSection = async (stage: string): Promise<void> => {
+      emit(
+        `${groupSectionLocated
+          ? "Looking for more visible users under"
+          : "Searching the Group Members page for"} “New to the group” (${stage}).`,
+      );
+      let stationaryChecks = 0;
+      for (let check = 0; check < 80 && !isStopped(); check++) {
+        const snapshot = await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage);
+        if (snapshot.headingVisible) groupSectionLocated = true;
+        if (groupSectionLocated && snapshot.sectionFound && snapshot.members.length > 0) {
+          log(
+            `[googleChromeDm:${profileId}] Group Members section found: ` +
+            `${snapshot.members.length} visible users from ${snapshot.matchingLinks} matching links; ` +
+            `url=${snapshot.url}`,
+            "browser",
+          );
+          return;
+        }
+
+        const movement = await session.page.evaluate(scrollGoogleChromeDmGroupMembersPage);
+        if (movement.scrolled) {
+          scrollPasses++;
+          result.scrollPasses = scrollPasses;
+          stationaryChecks = 0;
+          if (check === 0 || (check + 1) % 5 === 0) {
+            emit(
+              `Scrolling the Group Members page to find “New to the group” ` +
+              `(step ${check + 1}, ${movement.target}, ${movement.top}/${movement.maxTop}).`,
+            );
+          }
+        } else {
+          stationaryChecks++;
+        }
+
+        if (stationaryChecks >= 6) {
+          const latest = await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage);
+          if (!latest.headingFound || !latest.sectionFound || latest.members.length === 0) {
+            throw new Error(
+              "The Group Members page reached its end without a readable user in the “New to the group” section. No messages were sent.",
+            );
+          }
+          return;
+        }
+        await waitForGoogleChromeDmCheckpoint(0.8, isStopped);
+      }
+      if (!isStopped()) {
+        throw new Error(
+          "Could not find a readable “New to the group” section on the Group Members page. No messages were sent.",
+        );
+      }
+    };
     const waitForFollowerRows = async (stage: string) => {
       try {
-        return await waitForGoogleChromeDmFollowers(collectEligibleProfiles, isStopped);
+        if (sourceType === "groupMembers") await waitForGroupMembersSection(stage);
+        if (isStopped()) return [];
+        return await waitForGoogleChromeDmFollowers(collectSourceProfiles, isStopped);
       } catch (error: any) {
         if (!isStopped()) {
-          const diagnostics = await diagnoseFollowersPage();
+          const diagnostics = sourceType === "groupMembers"
+            ? await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage)
+            : await diagnoseFollowersPage();
           log(
-            `[googleChromeDm:${profileId}] Followers scan failed at ${stage}: ` +
+            `[googleChromeDm:${profileId}] ${sourceType === "groupMembers" ? "Group Members" : "Followers"} scan failed at ${stage}: ` +
             `${String(error?.message ?? error).slice(0, 300)}; page diagnostics=${JSON.stringify(diagnostics)}`,
             "googleChromeDmStatus:fail",
           );
@@ -5725,7 +5813,7 @@ export async function runGoogleChromeDm(
     };
     let scrollPasses = 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
-    let candidates = await collectEligibleProfiles();
+    let candidates = await collectSourceProfiles();
     if (startScrollPasses > 0 && !isStopped()) {
       emit(`Restoring the saved Followers position (${startScrollPasses} scrolls).`);
       for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
@@ -5747,7 +5835,7 @@ export async function runGoogleChromeDm(
         `${candidates.length} profiles are visible.`,
         "browser",
       );
-    } else if (!candidates.length && !isStopped()) {
+    } else if (!candidates.length && !isStopped() && sourceType !== "groupMembers") {
       // Search the next Followers viewport immediately instead of waiting for
       // the empty opening viewport to time out before the first scroll.
       const initialScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
@@ -6124,7 +6212,7 @@ export async function runGoogleChromeDm(
                   signature: `${nextScroll.target}:${nextScroll.top}:${nextScroll.maxTop}`,
                 };
               }
-              const visibleRows = await collectEligibleProfiles();
+              const visibleRows = await collectSourceProfiles();
               return {
                 scrolled: false,
                 signature: JSON.stringify({

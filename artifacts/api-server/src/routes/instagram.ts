@@ -62,6 +62,7 @@ import {
   browserForward,
   browserReload,
   browserSetFiles,
+  inspectGoogleChromePage,
   reserveGoogleChromeDmRun,
   releaseGoogleChromeDmRun,
   runGoogleChromeDm,
@@ -4801,6 +4802,23 @@ export async function registerInstagramRoutes(
     }
   });
 
+  app.get("/api/browser/:profileId/inspect", async (req, res): Promise<void> => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Page inspection is only available for standalone Google Chrome." });
+      return;
+    }
+    try {
+      const structure = await inspectGoogleChromePage(profileId);
+      res.json({ ok: true, structure });
+    } catch (error: any) {
+      res.status(409).json({
+        ok: false,
+        error: String(error?.message ?? "The current Chrome page could not be inspected.").slice(0, 300),
+      });
+    }
+  });
+
   app.get("/api/browser/:profileId/send-dms/debug", (req, res): void => {
     const profileId = Number(req.params.profileId);
     if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
@@ -4850,6 +4868,11 @@ export async function registerInstagramRoutes(
         ? body.messages.filter((value): value is string => typeof value === "string").slice(0, 200)
         : undefined;
       const url = typeof body.url === "string" ? body.url : "";
+      const allowedSourceTypes = new Set(["followers", "likes", "groupMembers"]);
+      const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
+      if (typeof sourceType !== "string" || !allowedSourceTypes.has(sourceType)) {
+        throw new Error("Choose a valid Google Chrome source type");
+      }
       let parsedUrl: URL;
       try {
         parsedUrl = new URL(url);
@@ -4898,6 +4921,7 @@ export async function registerInstagramRoutes(
       }
       const result = await runGoogleChromeDm(profileId, {
         url,
+        sourceType: sourceType as "followers" | "likes" | "groupMembers",
         message,
         messages,
         amount: numberOrUndefined(body.amount),
@@ -4924,7 +4948,7 @@ export async function registerInstagramRoutes(
       const message = err?.message ?? "Send DMs run failed";
       console.error(`[googleChromeDm:${profileId}] run aborted: ${message}`);
       appendGoogleChromeDmDebugLog(profileId, `Run request failed: ${String(message).slice(0, 1000)}`, "error");
-      const status = /already active|open the Google Chrome browser|valid URL|valid minimum and maximum message delay|HTTP or HTTPS|enter a message|only available|Google Chrome was not found/i.test(message)
+      const status = /already active|open the Google Chrome browser|valid URL|valid Google Chrome source type|valid minimum and maximum message delay|HTTP or HTTPS|enter a message|only available|Google Chrome was not found/i.test(message)
         ? 400
         : 500;
       res.status(status).json({ ok: false, error: message });

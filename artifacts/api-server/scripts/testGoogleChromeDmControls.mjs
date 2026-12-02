@@ -350,6 +350,7 @@ const {
     inspectGoogleChromeDmHistory: inspect } = historyModule;
   assert.equal(key("https://www.facebook.com/profile.php?id=600&sk=about#x"), "id:600");
   assert.equal(key("https://m.facebook.com/people/Someone/600/"), "id:600");
+  assert.equal(key("https://www.facebook.com/groups/123/user/600/"), "id:600");
   assert.equal(key("https://facebook.com.evil.test/profile.php?id=600"), null);
   const file = path.join(historyDirectory, "ledger-test.json");
   recordContacts(file, "1", ["https://facebook.com/profile.php?id=600"]);
@@ -881,7 +882,7 @@ assert.match(googleChromeControllerSource, /onClick=\{\(\) => void stop\(\)\}/);
 assert.doesNotMatch(googleChromeControllerSource, /disabled=\{!running && !nextRunAt\}/);
 console.log("PASS: Stop stays clickable after UI errors, cancels pending Chrome startup, and blocks duplicate windows.");
 const collectStart = browserSource.indexOf("const collectEligibleProfiles = async () => session.page.evaluate");
-const collectEnd = browserSource.indexOf("\n    const targetSends = amount;", collectStart);
+const collectEnd = browserSource.indexOf("\n    const collectGroupMembers = async () =>", collectStart);
 assert(collectStart > 0 && collectEnd > collectStart);
 const visibleNode = {
   style: { visibility: "visible", display: "block" },
