@@ -1933,15 +1933,10 @@ export function MobileDevicesPage() {
     sessionStorage.setItem("mobile_device_nav_started_at", String(started));
     sessionStorage.setItem("mobile_autopower_serial", serial);
 
-    // Device inventory can take several seconds to load before LiveCanvas
-    // opens its stream. Start the conditional wake at the same time as
-    // navigation so a short-timeout phone is awake when the mirror connects.
-    // This runs only for an explicit Farm device selection, not a tab mount.
-    void fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/standby`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ on: true }),
-    }).catch(error => console.warn("[phone-farm] pre-mirror wake request failed", error));
+    // The H.264 mirror owns screen-timeout protection and performs one
+    // verified wake before starting screenrecord. Waking here as well races
+    // the mirror's wake check and can toggle or delay the display on some
+    // devices.
     setLocation(`/mobile/farm/${encodeURIComponent(serial)}?autopower=1`);
   }, [onlineSerials, setLocation]);
 

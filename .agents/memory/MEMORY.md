@@ -21,6 +21,7 @@
 - [Check Inbox row targeting](check-inbox-row-targeting.md) — select any geometry-qualified inbox row; do not require sender/text/resource semantics before tapping and backing out
 - [API Leak Check socks5 geo](api-leak-check-socks5.md) — resolveProxyGeo uses raw TCP HTTP CONNECT (HTTP proxies only); for socks5 fall back to fetching ip-api.com through SocksProxyAgent directly
 - [Mobile mirror notes](additional-memory-pointers.md) — stream decode, wake/standby retry, Farm thumbnail cleanup, and letterbox tap scaling pointers grouped there
+- [Mirror wake ordering](mirror-wake-and-stale-status.md) — the mirror owns one lease-protected wake and starts screenrecord only after display readiness
 - [Scrcpy mirror wire protocol](scrcpy-mirror-protocol.md) — verify control-message layout against the server's decompiled ControlMessageReader
 - [UiAutomator2 input ownership](mobile-manual-vs-automated-input-parity.md) — route all manual and automated phone input through UiAutomator2; keep ADB for transport and management only
 - [Mobile tap trace diagnostics](tap-trace-diagnostics.md) — put tap ID, target, actor, caller, and reason in text; exact-input mode does not prove an operator tap

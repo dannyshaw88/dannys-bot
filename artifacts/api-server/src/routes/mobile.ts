@@ -1870,17 +1870,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   };
 
   // Mirror diagnostics go to both the per-device Debugging Log and the
-  // Windows Electron aura-farming-debug.log. Once automation is idle, omit
-  // routine stream heartbeats/restarts: a sleeping phone can return only codec
-  // headers, causing screenrecord to restart rapidly without useful new data.
+  // Windows Electron aura-farming-debug.log. Suppress routine startup chatter
+  // while idle, but preserve stalls and process exits: those contain the
+  // reason a real-device mirror is restarting or falling behind.
   const idleMirrorNoiseEvents = new Set([
     "client health",
     "screenrecord process starting",
     "screenrecord emitted first stdout bytes",
     "screenrecord emitted first large video chunk",
-    "screenrecord stdout stalled",
-    "screenrecord process exited",
-    "screenrecord exited after streaming; starting replacement",
   ]);
   const mirrorDiagnostic = (
     serial: string,
@@ -1992,34 +1989,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let wakePowerFallbackUsed = false;
       let wakeScreenError: string | null = null;
       let rearmCurrentInitialStall: (() => void) | null = null;
-      // Start the display check immediately after ADB readiness, not after
-      // reading/updating the timeout lease. These independent ADB operations
-      // can overlap and otherwise add their full round-trip time to first video.
-      const displayReadinessPromise = (async () => {
-        const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
-        displayScreenOn = screenOnBefore;
-        if (screenOnBefore !== true) {
-          try {
-            const wakeResult = await android.wakeScreenVerified(serial);
-            displayScreenOn = wakeResult.screenOn;
-            wakePowerFallbackUsed = wakeResult.powerFallbackUsed;
-          } catch (error: any) {
-            wakeScreenError = error?.message ?? String(error);
-            displayScreenOn = await android.isScreenOn(serial).catch(() => null);
-          }
-        }
-        displayReadinessComplete = true;
-        rearmCurrentInitialStall?.();
-        mirrorDiagnostic(serial, "display readiness completed alongside stream cleanup", {
-          elapsedMs: elapsed(),
-          screenOnBefore,
-          screenOnAfterWake: displayScreenOn,
-          wakePowerFallbackUsed,
-          wakeScreenError,
-          automationActive: automationCycleInProgress.has(serial),
-        });
-        logger.info({ serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true }, "[mobile-video] timing: ensureScreenOn done");
-      })();
       // A mirror opened from the Phone Farm page may need one delayed wake
       // retry while the panel/compositor finishes coming on. Do not keep
       // injecting WAKEUP forever: automation cycles intentionally lock/sleep
@@ -2075,6 +2044,40 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         timeoutChanged: activeTimeoutLease?.changed ?? false,
         previousTimeoutMs: activeTimeoutLease?.previousTimeoutMs ?? null,
       });
+
+      // Protect the display first, then complete its single wake check while
+      // stale-process cleanup runs. Start screenrecord only after that check
+      // finishes, so the panel/compositor can settle before capture begins.
+      // If the wake remains unverified, keep the existing stream recovery path
+      // and report the screen state instead of aborting the mirror.
+      const displayReadinessPromise = (async () => {
+        const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
+        displayScreenOn = screenOnBefore;
+        if (screenOnBefore !== true) {
+          try {
+            const wakeResult = await android.wakeScreenVerified(serial);
+            displayScreenOn = wakeResult.screenOn;
+            wakePowerFallbackUsed = wakeResult.powerFallbackUsed;
+          } catch (error: any) {
+            wakeScreenError = error?.message ?? String(error);
+            displayScreenOn = await android.isScreenOn(serial).catch(() => null);
+          }
+        }
+        displayReadinessComplete = true;
+        rearmCurrentInitialStall?.();
+        mirrorDiagnostic(serial, "display readiness check completed before stream start", {
+          elapsedMs: elapsed(),
+          screenOnBefore,
+          screenOnAfterWake: displayScreenOn,
+          wakePowerFallbackUsed,
+          wakeScreenError,
+          automationActive: automationCycleInProgress.has(serial),
+        });
+        logger.info(
+          { serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true },
+          "[mobile-video] timing: display ready before screenrecord",
+        );
+      })();
 
       // One delayed retry covers a display that times out during a slow
       // initial connection, even when it was awake at the first probe. Never
@@ -2684,13 +2687,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       videoSessionWS.set(serial, ws);
       logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: pkill stale screenrecord done");
 
+      await displayReadinessPromise;
+      if (!running || ws.readyState !== 1) return;
       logger.info({ serial, elapsedMs: elapsed(), adbPath }, "[mobile-video] timing: about to spawn screenrecord");
       spawnStream();
-      // Capture can initialize while the display wake/check is still in flight.
-      // Waiting here made an already-slow wake path directly delay the first
-      // H.264 data, even though screenrecord can be started before the panel is
-      // confirmed on.
-      void displayReadinessPromise;
     });
   });
 
