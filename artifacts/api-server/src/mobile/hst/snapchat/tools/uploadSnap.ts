@@ -180,6 +180,95 @@ async function dismissSnapAddToStoryNotice(
   return "not-present";
 }
 
+const MEDIA_GRID_LABEL_EXCLUSION =
+  /^(?:camera roll|memories|snapchat|albums?|for you|my eyes only|stories|flashes|explore|all|select|done|back|close|search|cancel|okay|ok|new snap|camera|edit|share|send to)$/i;
+
+type MediaGridTile = {
+  node: UiNode;
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+};
+
+/** Square-ish, thumbnail-sized tiles below the top bar — the raw material of Snapchat's Camera Roll grid. */
+function mediaGridTiles(nodes: UiNode[], screenWidth: number, screenHeight: number): MediaGridTile[] {
+  const screenArea = screenWidth * screenHeight;
+  return nodes.flatMap(node => {
+    const [left, top, right, bottom] = node.bounds;
+    const width = right - left;
+    const height = bottom - top;
+    if (width <= 0 || height <= 0) return [];
+    if (MEDIA_GRID_LABEL_EXCLUSION.test(`${node.text} ${node.desc}`.trim())) return [];
+    if (top < screenHeight * 0.12) return [];
+    const area = width * height;
+    if (area < screenArea * 0.015 || area > screenArea * 0.4) return [];
+    const ratio = width / height;
+    if (ratio < 0.6 || ratio > 1.7) return [];
+    return [{
+      node,
+      width,
+      height,
+      centerX: Math.round((left + right) / 2),
+      centerY: Math.round((top + bottom) / 2),
+    }];
+  });
+}
+
+/**
+ * The top-left Camera Roll thumbnail, proven from live bounds: at least three
+ * similarly-sized tiles sharing a row. Returns nothing when no grid signature
+ * exists, so the caller never taps a guessed coordinate.
+ */
+function findFirstCameraRollItem(
+  nodes: UiNode[],
+  screenWidth: number,
+  screenHeight: number,
+): { node: UiNode; size: number } | undefined {
+  const tiles = mediaGridTiles(nodes, screenWidth, screenHeight)
+    .sort((a, b) => a.centerY - b.centerY || a.centerX - b.centerX);
+  if (tiles.length < 3) return undefined;
+
+  const rows: MediaGridTile[][] = [];
+  for (const tile of tiles) {
+    const row = rows.find(group => {
+      const reference = group[0];
+      const tolerance = Math.min(reference.height, tile.height) * 0.5;
+      return Math.abs(reference.centerY - tile.centerY) <= tolerance;
+    });
+    if (row) row.push(tile);
+    else rows.push([tile]);
+  }
+
+  for (const row of rows) {
+    if (row.length < 3) continue;
+    row.sort((a, b) => a.centerX - b.centerX);
+    const areas = row.map(tile => tile.width * tile.height);
+    const smallest = Math.min(...areas);
+    const largest = Math.max(...areas);
+    if (largest > smallest * 2.5) continue;
+    return { node: row[0].node, size: row.length };
+  }
+  return undefined;
+}
+
+/** Compact inventory of the Memories screen, so a failed grid read proves what Snapchat exposed. */
+function describeMemoriesScreen(state: UiState, limit = 12): string {
+  const described = state.nodes
+    .filter(node => node.bounds[3] > node.bounds[1] && (
+      node.clickable ||
+      /image|thumb|media|grid|photo|video|memory|memories/i.test(`${node.className} ${node.resourceId} ${node.desc}`)
+    ))
+    .sort((a, b) => a.bounds[1] - b.bounds[1] || a.bounds[0] - b.bounds[0])
+    .slice(0, limit)
+    .map(node => {
+      const label = `${node.text} ${node.desc}`.trim().replace(/\s+/g, " ").slice(0, 24);
+      const id = shortResourceId(node) || node.className.split(".").pop() || "no-id";
+      return `${id}${node.clickable ? "*" : ""}[${node.bounds.join(",")}]${label ? ` "${label}"` : ""}`;
+    });
+  return described.length ? described.join(" | ") : "none";
+}
+
 export async function runUploadSnap(context: SnapchatContext): Promise<UploadSnapResult> {
   const settings = context.tools.uploadSnap;
   if (!settings.enabled || !settings.directoryPath.trim()) return "not-started";
@@ -219,20 +308,21 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     }
 
     state = await dump(context.serial);
-    const [screenLeft, screenTop, screenRight, screenBottom] = state.nodes[0].bounds;
-    const firstImageX = Math.round(screenLeft + (screenRight - screenLeft) * 0.17);
-    const firstImageY = Math.round(screenTop + (screenBottom - screenTop) * 0.46);
-    context.onLog(`Upload a Snap: tapping the top-left Camera Roll image at (${firstImageX},${firstImageY}).`);
-    await android.tap(
-      context.serial,
-      firstImageX,
-      firstImageY,
-      "bot",
-      "Snapchat: select the top-left Camera Roll image",
-      "automation",
-      { exact: true },
+    const { w: cameraRollWidth, h: cameraRollHeight } = await android.getScreenSizeAsync(context.serial);
+    const firstImage = findFirstCameraRollItem(state.nodes, cameraRollWidth, cameraRollHeight);
+    if (!firstImage) {
+      context.onLog(
+        `Upload a Snap stopped: no live Camera Roll thumbnail grid was exposed on ${cameraRollWidth}×${cameraRollHeight}; no tap was made. Screen=${describeMemoriesScreen(state)}.`,
+      );
+      return "failed";
+    }
+    const firstImagePoint = center(firstImage.node);
+    context.onLog(
+      `Upload a Snap: tapping the top-left Camera Roll image at (${firstImagePoint.x},${firstImagePoint.y}) from ${firstImage.size} aligned thumbnail(s) in its row; bounds=[${firstImage.node.bounds.join(",")}].`,
     );
-    await context.sleep(700, "exact");
+    if (!await tapNode(context, firstImage.node, "select the top-left Camera Roll image", 700, true)) {
+      return "failed";
+    }
     if (!await applySnapImageCrop(context)) return "failed";
     state = await dump(context.serial);
 

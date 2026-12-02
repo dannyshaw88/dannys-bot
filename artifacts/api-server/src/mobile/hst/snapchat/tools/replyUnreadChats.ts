@@ -834,10 +834,12 @@ async function runReplyUnreadChatsAttempt(
     }
     const verifiedIdentity = identityCheck.value;
     const contactKey = verifiedIdentity.username;
-    activeContact.verifiedUsername = verifiedIdentity.username;
+    if (verifiedIdentity.identitySource === "profile-username") {
+      activeContact.verifiedUsername = verifiedIdentity.username;
+    }
     thread = verifiedIdentity.state;
     context.onLog(
-      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} username=@${verifiedIdentity.username} slotId=${slotId}`,
+      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} username=@${verifiedIdentity.username} identitySource=${verifiedIdentity.identitySource} slotId=${slotId}`,
     );
     const composer = verifiedIdentity.composer;
     const screenTranscript = visibleConversation(
