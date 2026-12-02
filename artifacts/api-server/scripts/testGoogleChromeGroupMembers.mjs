@@ -67,7 +67,9 @@ class ElementFixture {
     if (selector === "a[href]") {
       return descendants.filter(element => element.tagName === "A" && element.getAttribute("href"));
     }
-    if (selector === "img") return descendants.filter(element => element.tagName === "IMG");
+    if (selector === "img,image") {
+      return descendants.filter(element => element.tagName === "IMG" || element.tagName === "IMAGE");
+    }
     if (selector === "*") return descendants;
     if (selector.includes("h1") && selector.includes("[role='heading']")) {
       return descendants.filter(element =>
@@ -100,7 +102,7 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
   memberRow.append(
     avatarLink,
     nameLink,
-    new ElementFixture("img", { src: "https://scontent.example/member.jpg", alt: "Profile photo" }),
+    new ElementFixture("image", { "xlink:href": "https://scontent.example/member.jpg" }),
   );
   newList.append(memberRow);
   const newSection = new ElementFixture("section").append(headingWrap, newList);
@@ -128,6 +130,7 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
   assert.equal(snapshot.headingFound, true);
   assert.equal(snapshot.sectionFound, true);
   assert.equal(snapshot.members.length, 1, "the scan must not collect users from the Members list above");
+  assert.equal(snapshot.matchingMembers, 1, "duplicate profile links count as one unique group member");
   assert.equal(snapshot.members[0].name, "Fixture New Member");
   assert.equal(snapshot.members[0].url, "https://www.facebook.com/profile.php?id=2000");
   assert.equal(snapshot.members[0].photoUrl, "https://scontent.example/member.jpg");

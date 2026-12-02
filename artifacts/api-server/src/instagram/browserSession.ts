@@ -5712,7 +5712,8 @@ export async function runGoogleChromeDm(
         if (groupSectionLocated && snapshot.sectionFound && snapshot.members.length > 0) {
           log(
             `[googleChromeDm:${profileId}] Group Members section found: ` +
-            `${snapshot.members.length} visible users from ${snapshot.matchingLinks} matching links; ` +
+            `${snapshot.members.length} visible users; ${snapshot.matchingMembers} unique member profiles ` +
+            `(${snapshot.matchingLinks} profile links loaded); ` +
             `url=${snapshot.url}`,
             "browser",
           );

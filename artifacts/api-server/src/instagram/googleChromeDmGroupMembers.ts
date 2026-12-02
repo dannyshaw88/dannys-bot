@@ -10,6 +10,7 @@ export type GoogleChromeDmGroupMembersSnapshot = {
   headingFound: boolean;
   headingVisible: boolean;
   sectionFound: boolean;
+  matchingMembers: number;
   matchingLinks: number;
   members: GoogleChromeDmGroupMember[];
 };
@@ -21,7 +22,15 @@ export type GoogleChromeDmGroupMembersSnapshot = {
  */
 export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMembersSnapshot {
   const doc = (globalThis as any).document;
-  if (!doc) return { url: "", headingFound: false, headingVisible: false, sectionFound: false, matchingLinks: 0, members: [] };
+  if (!doc) return {
+    url: "",
+    headingFound: false,
+    headingVisible: false,
+    sectionFound: false,
+    matchingMembers: 0,
+    matchingLinks: 0,
+    members: [],
+  };
   const win = (globalThis as any).window;
 
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
@@ -49,6 +58,7 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
       headingFound: false,
       headingVisible: false,
       sectionFound: false,
+      matchingMembers: 0,
       matchingLinks: 0,
       members: [],
     };
@@ -82,6 +92,7 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
       headingFound: true,
       headingVisible: isVisible(heading),
       sectionFound: false,
+      matchingMembers: 0,
       matchingLinks: 0,
       members: [],
     };
@@ -90,9 +101,11 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
   const genericLabels = /^(?:profile|profile picture|follow|add friend|message|see all|facebook)$/i;
   const statusLabels = /^(?:joined\b|works at\b|lives in\b|people follow this\b|follow\b|add friend\b)/i;
   const byId = new Map<string, GoogleChromeDmGroupMember>();
+  const matchingMemberIds = new Set<string>();
   for (const anchor of memberLinks) {
     const id = groupMemberId(String(anchor.href || anchor.getAttribute("href") || ""));
     if (!id) continue;
+    matchingMemberIds.add(id);
     const row = anchor.closest("[role='listitem']") ?? anchor.parentElement ?? anchor;
     if (!isVisible(anchor) && !isVisible(row)) continue;
 
@@ -110,11 +123,19 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
 
     let photoUrl: string | undefined;
     let photoPending = false;
-    for (const image of Array.from(row.querySelectorAll("img")) as any[]) {
+    // Facebook renders these group avatars as SVG <image xlink:href="...">
+    // rather than HTML <img> elements. Treat a live SVG image reference as the
+    // profile photo; ordinary <img> elements still need to have loaded.
+    for (const image of Array.from(row.querySelectorAll("img,image")) as any[]) {
       if (!isVisible(image)) continue;
-      if (!image.complete) photoPending = true;
-      if (!image.complete || image.naturalWidth <= 0) continue;
-      const source = image.currentSrc || image.getAttribute("src");
+      const svgImage = image.tagName?.toLowerCase() === "image";
+      if (!svgImage && !image.complete) photoPending = true;
+      if (!svgImage && (!image.complete || image.naturalWidth <= 0)) continue;
+      const source = image.currentSrc ||
+        image.getAttribute("src") ||
+        image.getAttribute("href") ||
+        image.getAttribute("xlink:href") ||
+        image.href?.baseVal;
       if (!source || /(?:default|placeholder|silhouette)/i.test(image.getAttribute("alt") || "")) continue;
       try {
         const parsed = new URL(source, doc.location.href);
@@ -141,6 +162,7 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
     headingFound: true,
     headingVisible: isVisible(heading),
     sectionFound: true,
+    matchingMembers: matchingMemberIds.size,
     matchingLinks: memberLinks.length,
     members: [...byId.values()],
   };
