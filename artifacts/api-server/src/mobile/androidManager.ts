@@ -6067,20 +6067,27 @@ async function replayRecordedAppCloseGestureMacro(
   for (let index = 0; index < swipes.length; index++) {
     const step = swipes[index];
     const durationMs = Math.max(1, Math.min(30_000, Math.round(step.durationMs)));
-    await runWithDeviceInputGate(serial, () =>
-      runUiautomator2Input(
-        serial,
-        {
+    try {
+      // Gesture duration is how long the finger moves, not how long the
+      // UiAutomator2 RPC may take to return. Keep the standard request deadline
+      // instead of killing a valid gesture after the old 5-second minimum.
+      await runWithDeviceInputGate(serial, () =>
+        runUiautomator2Input(serial, {
           action: "swipe",
           x1: pixel(step.x1, w),
           y1: pixel(step.y1, h),
           x2: pixel(step.x2, w),
           y2: pixel(step.y2, h),
           durationMs,
-        },
-        Math.min(35_000, Math.max(5_000, durationMs + 5_000)),
-      ),
-    );
+        }),
+      );
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Recorded app-close swipe ${index + 1}/${swipes.length} failed ` +
+        `(serial=${serial}, gesture=${durationMs}ms): ${detail}`,
+      );
+    }
     if (index < swipes.length - 1) await _sleep(650);
   }
   return swipes.length;
