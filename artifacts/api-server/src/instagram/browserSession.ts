@@ -47,7 +47,6 @@ import {
 import {
   appendGoogleChromeDmDebugLog,
   inferGoogleChromeDmDebugKind,
-  resetGoogleChromeDmDebugLog,
   type GoogleChromeDmDebugKind,
 } from "./googleChromeDmDebugLog";
 import { userAgents as UA_POOL } from "../shared/userAgents";
@@ -5161,7 +5160,6 @@ export function reserveGoogleChromeDmRun(profileId: number): { stopped: boolean 
   if (activeGoogleChromeDmRuns.has(profileId)) {
     throw new Error("A Send DMs run is already active");
   }
-  resetGoogleChromeDmDebugLog(profileId);
   appendGoogleChromeDmDebugLog(profileId, "Run reserved; browser automation is starting.", "step");
   const run = { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);

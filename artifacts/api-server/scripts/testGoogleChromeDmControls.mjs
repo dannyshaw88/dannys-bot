@@ -8,9 +8,12 @@ import path from "node:path";
 const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
 const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, isGoogleChromeDmWhatsappControl: isWhatsappControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug-"));
+const previousDebugDir = process.env.EQUINOX_DATA_DIR;
+process.env.EQUINOX_DATA_DIR = debugDir;
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
 const debugLogCode = await transform(debugLogSource, { loader: "ts", format: "esm" });
-const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleChromeDmDebugLog, resetGoogleChromeDmDebugLog } =
+const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleChromeDmDebugLog } =
   await import(`data:text/javascript;base64,${Buffer.from(debugLogCode.code).toString("base64")}`);
 {
   assert.equal(
@@ -38,17 +41,22 @@ const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleCh
   console.log("PASS: Google Chrome log colors only mark actual failures in network traces.");
 
   const profileId = 10_000_000;
-  resetGoogleChromeDmDebugLog(profileId);
-  appendGoogleChromeDmDebugLog(profileId, "Run started.", "step");
-  appendGoogleChromeDmDebugLog(profileId, "Stopped by user.", "stop");
+  appendGoogleChromeDmDebugLog(profileId, "First run started.", "step");
+  appendGoogleChromeDmDebugLog(profileId, "First run stopped by user.", "stop");
+  appendGoogleChromeDmDebugLog(profileId, "Second run started.", "step");
   const entries = readGoogleChromeDmDebugLog(profileId);
   assert.deepEqual(entries.map(entry => [entry.kind, entry.message]), [
-    ["step", "Run started."], ["stop", "Stopped by user."],
+    ["step", "First run started."],
+    ["stop", "First run stopped by user."],
+    ["step", "Second run started."],
   ]);
   assert.equal(typeof entries[0].at, "number");
-  resetGoogleChromeDmDebugLog(profileId);
-  assert.deepEqual(readGoogleChromeDmDebugLog(profileId), []);
-  console.log("PASS: Google Chrome debug entries preserve status, stop reason, timestamp, and reset.");
+
+  const reloadedCode = `${debugLogCode.code}\n// Fresh module instance for restart-persistence verification.\n`;
+  const reloadedModule = await import(`data:text/javascript;base64,${Buffer.from(reloadedCode).toString("base64")}`);
+  const afterReload = reloadedModule.readGoogleChromeDmDebugLog(profileId);
+  assert.deepEqual(afterReload.map(entry => entry.message), entries.map(entry => entry.message));
+  console.log("PASS: Google Chrome debug history appends across runs and survives API module restarts.");
 }
 const delaySource = await fs.readFile(new URL("../src/instagram/googleChromeDmDelay.ts", import.meta.url), "utf8");
 const delayCode = await transform(delaySource, { loader: "ts", format: "esm" });
@@ -993,6 +1001,10 @@ assert.match(googleChromeControllerSource, /Next run scheduled for .*Press Stop 
   "the user can see that the next scheduled batch is pending");
 assert.match(googleChromeControllerSource, /button-export-google-chrome-debug-log/,
   "the debug dialog exposes a downloadable log");
+assert.doesNotMatch(googleChromeControllerSource, /reset\s*:\s*true|writeDebugLog\([^;]*,\s*true\)/,
+  "starting a run must not clear previous debug history");
+assert.doesNotMatch(googleChromeControllerSource, /clear.*debug|clear.*log/i,
+  "the Google Chrome debug history has no automatic clear action");
 assert.doesNotMatch(googleChromeControllerSource, /scrollTop\s*=\s*element\.scrollHeight/,
   "new log entries must not override the user's scroll position");
 const events = [];
@@ -2464,4 +2476,7 @@ clearTimeout(timer);
 assert(Date.now() - duringWait < 1000, "Stop interrupts an active gap");
 delete globalThis.__chromeDmFixture;
 await fs.rm(historyDirectory, { recursive: true, force: true });
+if (previousDebugDir === undefined) delete process.env.EQUINOX_DATA_DIR;
+else process.env.EQUINOX_DATA_DIR = previousDebugDir;
+await fs.rm(debugDir, { recursive: true, force: true });
 console.log("PASS: production send/close flow, one random inter-message gap, invalid range and responsive Stop.");

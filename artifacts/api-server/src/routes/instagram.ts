@@ -113,7 +113,6 @@ import {
 import {
   appendGoogleChromeDmDebugLog,
   readGoogleChromeDmDebugLog,
-  resetGoogleChromeDmDebugLog,
 } from "../instagram/googleChromeDmDebugLog";
 import { tlsRequest, CHROME120_JA3, OKHTTP4_JA3 } from "../instagram/tlsTransport";
 import { automationEngine } from "../instagram/automationEngine";
@@ -4835,7 +4834,6 @@ export async function registerInstagramRoutes(
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body.reset === true) resetGoogleChromeDmDebugLog(profileId);
     const message = typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
     if (message) {
       const allowedKinds = new Set(["step", "ok", "fail", "error", "stop"]);

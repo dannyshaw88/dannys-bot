@@ -68,6 +68,7 @@ server/server/db.sqlite
 # Debug / server logs
 *.log
 artifacts/api-server/aura-farming-usb-diagnostics.jsonl
+google-chrome-dm-debug-*.jsonl
 
 # Sensitive files that should never be committed
 attached_assets/*.txt

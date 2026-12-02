@@ -128,14 +128,14 @@ export function GoogleChromeController() {
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
   };
 
-  const writeDebugLog = useCallback(async (message: string, kind: DebugKind = "step", reset = false) => {
+  const writeDebugLog = useCallback(async (message: string, kind: DebugKind = "step") => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 1500);
     try {
       await fetch(`/api/browser/${PROFILE_ID}/send-dms/debug`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, kind, reset }),
+        body: JSON.stringify({ message, kind }),
         signal: controller.signal,
       });
     } catch {}
@@ -170,7 +170,7 @@ export function GoogleChromeController() {
 
   const run = useCallback(async () => {
     if (runLock.current) return;
-    await writeDebugLog("Play pressed; checking the Google Chrome settings.", "step", true);
+    await writeDebugLog("Play pressed; checking the Google Chrome settings.", "step");
     if (!isDesktopApp) {
       await writeDebugLog("Run blocked: Google Chrome can only launch from the Aura Farming desktop app.", "fail");
       toast({
