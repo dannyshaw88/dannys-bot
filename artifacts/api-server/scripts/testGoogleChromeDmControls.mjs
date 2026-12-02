@@ -1345,6 +1345,7 @@ const sendTabsUpdate = () => {};
 const stopScreencast = async () => {};
 const startScreencast = async () => {};
 const applyStealthScripts = async () => {};
+const installGoogleChromePageInspector = async () => {};
 const buildUAMetadata = () => undefined;
 const pendingFileChoosers = new Map();
 const closeGoogleChromeDmChats = globalThis.__chromeDmFixture.closeChats;

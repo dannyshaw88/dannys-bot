@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, X, Code2, Copy, Download, RefreshCw } from "lucide-react";
+import { Bug, Settings, Play, Square, X, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -41,10 +41,6 @@ export function GoogleChromeController() {
   const isDesktopApp = typeof (window as any).electronAPI?.openBrowserWindow === "function";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [inspectorLoading, setInspectorLoading] = useState(false);
-  const [inspectorJson, setInspectorJson] = useState("");
-  const [inspectorError, setInspectorError] = useState("");
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
   const [running, setRunning] = useState(false);
 
@@ -328,44 +324,6 @@ export function GoogleChromeController() {
     setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }, [debugEntries]);
 
-  const capturePageStructure = useCallback(async () => {
-    setInspectorLoading(true);
-    setInspectorError("");
-    try {
-      const response = await fetch(`/api/browser/${PROFILE_ID}/inspect`, { cache: "no-store" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok !== true || !data.structure) {
-        throw new Error(data.error ?? `Page inspection failed (${response.status})`);
-      }
-      setInspectorJson(JSON.stringify(data.structure, null, 2));
-    } catch (error: any) {
-      setInspectorError(error?.message ?? "The current page could not be inspected.");
-    } finally {
-      setInspectorLoading(false);
-    }
-  }, []);
-
-  const copyPageStructure = useCallback(async () => {
-    if (!inspectorJson) return;
-    try {
-      await navigator.clipboard.writeText(inspectorJson);
-      toast({ title: "Page structure copied" });
-    } catch {
-      setInspectorError("Clipboard access was blocked. Use Download JSON instead.");
-    }
-  }, [inspectorJson, toast]);
-
-  const downloadPageStructure = useCallback(() => {
-    if (!inspectorJson) return;
-    const blob = new Blob([inspectorJson], { type: "application/json;charset=utf-8" });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = `google-chrome-page-structure-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
-  }, [inspectorJson]);
-
   const stop = useCallback(async () => {
     stopRequested.current = true;
     if (timerRef.current) {
@@ -434,21 +392,6 @@ export function GoogleChromeController() {
           aria-label="Open Google Chrome debug log"
         >
           <Bug className="h-6 w-6" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-14 w-14"
-          onClick={() => {
-            setInspectorOpen(true);
-            void capturePageStructure();
-          }}
-          disabled={running || inspectorLoading}
-          title="Inspect the current Chrome page"
-          aria-label="Inspect the current Chrome page"
-          data-testid="button-google-chrome-inspect-page"
-        >
-          <Code2 className="h-6 w-6" />
         </Button>
         <Button
           variant="ghost"
@@ -629,47 +572,6 @@ export function GoogleChromeController() {
           </div>
           <div className="flex justify-end border-t pt-3 shrink-0">
             <Button onClick={() => setSettingsOpen(false)}>Done</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={inspectorOpen} onOpenChange={setInspectorOpen}>
-        <DialogContent className="flex max-h-[88vh] max-w-5xl flex-col overflow-hidden">
-          <DialogHeader className="shrink-0">
-            <DialogTitle className="flex items-center gap-2">
-              <Code2 className="h-4 w-4" />
-              Inspect current Chrome page
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-xs text-muted-foreground">
-            Captures visible headings, links, buttons, lists, labels, bounds, and their nearby structure.
-            Form values and scripts are omitted. Page text, titles, and URL paths may still contain private information;
-            review the dump before sharing.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => void capturePageStructure()} disabled={inspectorLoading || running}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${inspectorLoading ? "animate-spin" : ""}`} />
-              {inspectorLoading ? "Capturing…" : "Capture current page"}
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => void copyPageStructure()} disabled={!inspectorJson || inspectorLoading}>
-              <Copy className="mr-2 h-4 w-4" />
-              Copy JSON
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={downloadPageStructure} disabled={!inspectorJson || inspectorLoading}>
-              <Download className="mr-2 h-4 w-4" />
-              Download JSON
-            </Button>
-          </div>
-          {inspectorError && <p className="text-sm text-destructive" role="alert">{inspectorError}</p>}
-          <pre
-            className="min-h-0 flex-1 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap break-words"
-            aria-label="Page structure dump"
-            data-testid="google-chrome-page-structure"
-          >
-            {inspectorJson || (inspectorLoading ? "Reading the current page…" : "No dump yet.")}
-          </pre>
-          <div className="flex justify-end border-t pt-3">
-            <Button type="button" onClick={() => setInspectorOpen(false)}>Close</Button>
           </div>
         </DialogContent>
       </Dialog>
