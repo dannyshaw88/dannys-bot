@@ -1985,6 +1985,28 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // trick as the PNG endpoint, but doubly important here: if the display
       // actually powers off, screenrecord stops producing frames entirely.
       let screenTimeoutLeaseHeld = false;
+      // Start the display check immediately after ADB readiness, not after
+      // reading/updating the timeout lease. These independent ADB operations
+      // can overlap and otherwise add their full round-trip time to first video.
+      const displayReadinessPromise = (async () => {
+        const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
+        let ensureScreenOnError: string | null = null;
+        if (screenOnBefore !== true) {
+          try {
+            await android.ensureScreenOn(serial);
+          } catch (error: any) {
+            ensureScreenOnError = error?.message ?? String(error);
+          }
+        }
+        mirrorDiagnostic(serial, "display readiness completed alongside stream cleanup", {
+          elapsedMs: elapsed(),
+          screenOnBefore,
+          ensureScreenOnSkipped: screenOnBefore === true,
+          ensureScreenOnError,
+          automationActive: automationCycleInProgress.has(serial),
+        });
+        logger.info({ serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true }, "[mobile-video] timing: ensureScreenOn done");
+      })();
       // A mirror opened from the Phone Farm page may need one delayed wake
       // retry while the panel/compositor finishes coming on. Do not keep
       // injecting WAKEUP forever: automation cycles intentionally lock/sleep
@@ -2013,16 +2035,18 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         }
 
         let changed = false;
-        try {
-          await execFileP(adbPath, [
-            "-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", "2147483647",
-          ], { encoding: "utf8", timeout: 5000 } as any);
-          changed = true;
-        } catch (error) {
-          logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout; using WAKEUP keepalive");
-          mirrorDiagnostic(serial, "could not extend screen timeout; relying on wake keepalive", {
-            error: error instanceof Error ? error.message : String(error),
-          });
+        if (originalScreenTimeout !== "2147483647") {
+          try {
+            await execFileP(adbPath, [
+              "-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", "2147483647",
+            ], { encoding: "utf8", timeout: 5000 } as any);
+            changed = true;
+          } catch (error) {
+            logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout; using WAKEUP keepalive");
+            mirrorDiagnostic(serial, "could not extend screen timeout; relying on wake keepalive", {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         }
         mirrorScreenTimeoutLeases.set(serial, {
           previousTimeoutMs: originalScreenTimeout,
@@ -2038,26 +2062,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         timeoutChanged: activeTimeoutLease?.changed ?? false,
         previousTimeoutMs: activeTimeoutLease?.previousTimeoutMs ?? null,
       });
-      // Begin display readiness as soon as the explicit mirror request is
-      // accepted, in parallel with stale screenrecord cleanup below. Waiting
-      // for cleanup first can leave a short-timeout device asleep by the time
-      // the first video frame is ready.
-      const displayReadinessPromise = (async () => {
-        const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
-        let ensureScreenOnError: string | null = null;
-        try {
-          await android.ensureScreenOn(serial);
-        } catch (error: any) {
-          ensureScreenOnError = error?.message ?? String(error);
-        }
-        mirrorDiagnostic(serial, "display readiness completed alongside stream cleanup", {
-          elapsedMs: elapsed(),
-          screenOnBefore,
-          ensureScreenOnError,
-          automationActive: automationCycleInProgress.has(serial),
-        });
-        logger.info({ serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true }, "[mobile-video] timing: ensureScreenOn done");
-      })();
 
       // One delayed retry covers a display that times out during a slow
       // initial connection, even when it was awake at the first probe. Never
@@ -2328,6 +2332,18 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         let bytesTotal = 0;
         let stderrOut = "";
         const childStartedAt = Date.now();
+        let firstIdrSeen = false;
+        let h264ScanTail = Buffer.alloc(0);
+        const chunkContainsIdr = (chunk: Buffer): boolean => {
+          const scan = Buffer.concat([h264ScanTail, chunk]);
+          h264ScanTail = scan.subarray(Math.max(0, scan.length - 4));
+          for (let i = 0; i + 3 < scan.length; i++) {
+            if (scan[i] === 0 && scan[i + 1] === 0 && scan[i + 2] === 1) {
+              if ((scan[i + 3] & 0x1f) === 5) return true;
+            }
+          }
+          return false;
+        };
         mirrorDiagnostic(serial, "screenrecord process starting", {
           restartCount,
           automationActive: automationCycleInProgress.has(serial),
@@ -2431,6 +2447,17 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           sourceBytesTotal += chunk.length;
           sourceChunksTotal++;
           lastSourceByteAt = Date.now();
+          if (!firstIdrSeen && chunkContainsIdr(chunk)) {
+            firstIdrSeen = true;
+            mirrorDiagnostic(serial, "screenrecord emitted first H.264 IDR frame", {
+              elapsedMs: elapsed(),
+              processAgeMs: Date.now() - childStartedAt,
+              restartCount,
+              processBytes: bytesTotal,
+              sessionSourceBytes: sourceBytesTotal,
+              screenrecordPid: child.pid ?? null,
+            });
+          }
           if (!sawRealFrame && chunk.length > 512) {
             sawRealFrame = true;
             mirrorDiagnostic(serial, "screenrecord emitted first large video chunk", {
