@@ -21,6 +21,7 @@ function Get-BuildPython {
   $InstallRoot = Join-Path $env:TEMP "AuraFarmingBuildTools\Python-$Version"
   $PythonExe = Join-Path $InstallRoot "python.exe"
   $Installer = Join-Path $env:TEMP "python-$Version-amd64.exe"
+  $InstallerLog = Join-Path $env:TEMP "python-$Version-install.log"
 
   if (Test-Path $PythonExe -PathType Leaf) {
     $InstalledVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
@@ -50,11 +51,17 @@ function Get-BuildPython {
     throw "The downloaded Python installer failed its SHA-256 verification."
   }
 
+  if (Test-Path $InstallRoot) {
+    Remove-Item -Recurse -Force $InstallRoot
+  }
   New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
+  Remove-Item -Force $InstallerLog -ErrorAction SilentlyContinue
   $Arguments = @(
     "/quiet"
+    "/log"
+    $InstallerLog
     "InstallAllUsers=0"
-    "TargetDir=`"$InstallRoot`""
+    "TargetDir=$InstallRoot"
     "Include_launcher=0"
     "Include_test=0"
     "Include_pip=1"
@@ -64,10 +71,26 @@ function Get-BuildPython {
     "PrependPath=0"
     "Shortcuts=0"
   )
-  $InstallProcess = Start-Process -FilePath $Installer -ArgumentList $Arguments -Wait -PassThru
-  if ($InstallProcess.ExitCode -ne 0 -or -not (Test-Path $PythonExe -PathType Leaf)) {
-    throw "The temporary Python build runtime could not be installed (exit code $($InstallProcess.ExitCode))."
+  # Invoke the installer directly so PowerShell passes the argument array using
+  # its native-process quoting rules. Start-Process joins arrays into one string,
+  # which can silently misparse TargetDir paths when the Windows user name has
+  # spaces (the installer can still return exit code 0 without creating Python).
+  & $Installer @Arguments
+  $InstallerExitCode = $LASTEXITCODE
+  if ($InstallerExitCode -ne 0 -or -not (Test-Path $PythonExe -PathType Leaf)) {
+    $LogTail = if (Test-Path $InstallerLog -PathType Leaf) {
+      (Get-Content $InstallerLog -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
+    } else {
+      "Installer log was not created at $InstallerLog."
+    }
+    throw "The temporary Python build runtime was not found at $PythonExe (installer exit code $InstallerExitCode).`n$LogTail"
   }
+
+  & $PythonExe -m pip --version *> $null
+  if ($LASTEXITCODE -ne 0) {
+    throw "Python was installed at $PythonExe, but pip is unavailable. Installer log: $InstallerLog"
+  }
+
   Remove-Item -Force $Installer -ErrorAction SilentlyContinue
 
   return $PythonExe
