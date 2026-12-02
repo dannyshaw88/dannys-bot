@@ -816,9 +816,15 @@ async function runReplyUnreadChatsAttempt(
     }
     const verifiedIdentity = identityCheck.value;
     const contactKey = verifiedIdentity.username;
+    if (verifiedIdentity.identitySource === "profile-username") {
+      activeContact.verifiedUsername = verifiedIdentity.username;
+    }
+    const contactLabel = verifiedIdentity.identitySource === "profile-username"
+      ? `@${contactKey}`
+      : JSON.stringify(contactKey);
     thread = verifiedIdentity.state;
     context.onLog(
-      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} identitySource=${verifiedIdentity.identitySource} historyKey=${JSON.stringify(contactKey)} slotId=${slotId}`,
+      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} username=${verifiedIdentity.identitySource === "profile-username" ? `@${contactKey}` : "unavailable"} identitySource=${verifiedIdentity.identitySource} slotId=${slotId}`,
     );
     const composer = verifiedIdentity.composer;
     const screenTranscript = visibleConversation(
@@ -861,7 +867,7 @@ async function runReplyUnreadChatsAttempt(
       verifiedIdentity.displayName,
     );
     context.onLog(
-      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact=${JSON.stringify(contactKey)}; priorReplies=${history.previousReplyCount}; linkAlreadySent=${history.sentReplies.some(entry => containsSnapchatBoundlusLink(entry.sentText))}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
+      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact=${contactLabel}; priorReplies=${history.previousReplyCount}; linkAlreadySent=${history.sentReplies.some(entry => containsSnapchatBoundlusLink(entry.sentText))}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
     );
     // Legacy name-only records remain separate, but must not block a reply
     // whose contact username was just obtained from the opened profile.
@@ -878,7 +884,7 @@ async function runReplyUnreadChatsAttempt(
       continue;
     }
     context.onLog(
-      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${JSON.stringify(contactKey)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
+      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
     );
     context.onLog(
       `Reply to Unread Chats: preparing a role-labelled conversation with ${history.sentReplies.length} prior Luna reply record(s); next reply #${history.previousReplyCount + 1}.`,
@@ -1058,7 +1064,7 @@ async function runReplyUnreadChatsAttempt(
       enteredReply = composerBeforeSend.text.trim();
     }
     context.onLog(
-      `[Reply attempt=${attemptId}] replying as ${JSON.stringify(verifiedIdentity.displayName)}; entering send action.`,
+      `[Reply attempt=${attemptId}] replying as ${contactLabel} (${JSON.stringify(verifiedIdentity.displayName)}); entering send action.`,
     );
     if (activeContact) activeContact.stage = "sending-reply";
     context.onLog(`[Reply attempt=${attemptId}] sending the text currently in the composer.`);
@@ -1119,7 +1125,7 @@ async function runReplyUnreadChatsAttempt(
         sentAt: new Date().toISOString(),
       });
       context.onLog(
-        `[Reply attempt=${attemptId}] outcome=sent-and-saved contact=${JSON.stringify(contactKey)} replyNumber=${record.replyNumber} slotId=${slotId}.`,
+        `[Reply attempt=${attemptId}] outcome=sent-and-saved contact=${contactLabel} replyNumber=${record.replyNumber} slotId=${slotId}.`,
       );
     } catch (error) {
       context.onLog(
@@ -1131,7 +1137,7 @@ async function runReplyUnreadChatsAttempt(
     const linksSent = countLinksInText(enteredReply);
     if (linksSent > 0) {
       context.onMetric?.("snapchat_links_sent", linksSent);
-      context.onLog(`[Reply attempt=${attemptId}] confirmed ${linksSent} link${linksSent === 1 ? "" : "s"} sent in the reply to ${JSON.stringify(contactKey)}.`);
+      context.onLog(`[Reply attempt=${attemptId}] confirmed ${linksSent} link${linksSent === 1 ? "" : "s"} sent in the reply to ${contactLabel}.`);
     }
     const exitedToChatSurface = await exitSnapchatConversation(context).catch(() => false);
     if (!exitedToChatSurface) {
