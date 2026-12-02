@@ -1980,24 +1980,32 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let running = true;
       let restartCount = 0;
       let currentChild: ReturnType<typeof spawn> | null = null;
+      let requestedChildRestartReason: "stall" | "client-resync" | null = null;
+      let noDataRestartCount = 0;
 
       // Keep the screen awake for the duration of the mirror session — same
       // trick as the PNG endpoint, but doubly important here: if the display
       // actually powers off, screenrecord stops producing frames entirely.
       let screenTimeoutLeaseHeld = false;
       let displayReadinessComplete = false;
+      let displayScreenOn: boolean | null = null;
+      let wakePowerFallbackUsed = false;
+      let wakeScreenError: string | null = null;
       let rearmCurrentInitialStall: (() => void) | null = null;
       // Start the display check immediately after ADB readiness, not after
       // reading/updating the timeout lease. These independent ADB operations
       // can overlap and otherwise add their full round-trip time to first video.
       const displayReadinessPromise = (async () => {
         const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
-        let ensureScreenOnError: string | null = null;
+        displayScreenOn = screenOnBefore;
         if (screenOnBefore !== true) {
           try {
-            await android.ensureScreenOn(serial);
+            const wakeResult = await android.wakeScreenVerified(serial);
+            displayScreenOn = wakeResult.screenOn;
+            wakePowerFallbackUsed = wakeResult.powerFallbackUsed;
           } catch (error: any) {
-            ensureScreenOnError = error?.message ?? String(error);
+            wakeScreenError = error?.message ?? String(error);
+            displayScreenOn = await android.isScreenOn(serial).catch(() => null);
           }
         }
         displayReadinessComplete = true;
@@ -2005,8 +2013,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         mirrorDiagnostic(serial, "display readiness completed alongside stream cleanup", {
           elapsedMs: elapsed(),
           screenOnBefore,
-          ensureScreenOnSkipped: screenOnBefore === true,
-          ensureScreenOnError,
+          screenOnAfterWake: displayScreenOn,
+          wakePowerFallbackUsed,
+          wakeScreenError,
           automationActive: automationCycleInProgress.has(serial),
         });
         logger.info({ serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true }, "[mobile-video] timing: ensureScreenOn done");
@@ -2250,6 +2259,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             });
             logger.warn({ serial }, "[mobile-video] client reported decode lag — restarting encoder without dropping transport");
             lastLagRestart = Date.now();
+            requestedChildRestartReason = "client-resync";
             try { currentChild?.kill(); } catch { /* ignore — close handler restarts */ }
           }
         } catch { /* ignore non-JSON control frames */ }
@@ -2391,7 +2401,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           // Give the panel time to wake before restarting a capture that
           // started concurrently. Once readiness completes, return to the
           // shorter no-frame recovery window.
-          if (!sawRealFrame) return displayReadinessComplete ? 4_000 : 10_000;
+          if (!sawRealFrame) {
+            return displayReadinessComplete && displayScreenOn === true ? 4_000 : 10_000;
+          }
           // Real frames were flowing + automation active — UIAutomator dumps
           // can cause legitimate 3–5 s gaps between frames.  Wait patiently.
           return automationCycleInProgress.has(serial) ? 30_000 : 6_000;
@@ -2429,6 +2441,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               // "screen may be off" case: no client log — server restarts silently.
             }
             // WAKEUP intentionally omitted: wake must only come from user input.
+            requestedChildRestartReason = "stall";
             try { child.kill(); } catch { /* ignore — close handler restarts */ }
           }, ms);
         };
@@ -2448,6 +2461,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             });
           }
           sawAnyData = true;
+          noDataRestartCount = 0;
           bytesTotal += chunk.length;
           sourceBytesTotal += chunk.length;
           sourceChunksTotal++;
@@ -2556,19 +2570,51 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             restartCount,
           });
           if (!running) return;
+          const restartReason = requestedChildRestartReason;
+          requestedChildRestartReason = null;
           if (!sawAnyData) {
-            // screenrecord never produced a byte — likely unsupported on this
-            // device/Android version. Tell the client so it can fall back to
-            // the PNG polling stream instead of retrying forever.
-            logger.warn({ serial, code, stderr: stderrOut.trim() }, "[mobile-video] screenrecord produced no data — unsupported?");
+            if (restartReason && noDataRestartCount < 1) {
+              noDataRestartCount++;
+              restartCount++;
+              mirrorDiagnostic(serial, "screenrecord was stopped before first bytes; restarting capture", {
+                restartReason,
+                restartCount,
+                noDataRestartCount,
+                exitCode: code,
+                signal,
+                processAgeMs: Date.now() - childStartedAt,
+                displayReadinessComplete,
+                displayScreenOn,
+              });
+              if (ws.readyState === 1) {
+                ws.send(JSON.stringify({
+                  info: "H.264 resync — restarting capture after a display wake or decoder reset",
+                }));
+              }
+              spawnStream();
+              return;
+            }
+            // A natural no-output exit may mean H.264 is unsupported. A
+            // watchdog/client-requested stop gets one bounded restart first;
+            // only after that recovery attempt do we use the PNG fallback.
+            logger.warn(
+              { serial, code, signal, restartReason, noDataRestartCount, stderr: stderrOut.trim() },
+              "[mobile-video] screenrecord produced no data; switching to screenshot fallback",
+            );
             mirrorDiagnostic(serial, "screenrecord exited without any stdout; switching to screenshot fallback", {
               exitCode: code,
               signal,
+              restartReason,
+              noDataRestartCount,
               processAgeMs: Date.now() - childStartedAt,
+              displayScreenOn,
               stderrTail: stderrOut.slice(-1200),
             });
             if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ error: `screenrecord unavailable on this device (${stderrOut.trim() || `exit ${code}`})`, fatal: true }));
+              const reason = restartReason
+                ? `screenrecord produced no video bytes after ${restartReason} recovery (signal=${signal ?? "none"})`
+                : `screenrecord unavailable on this device (${stderrOut.trim() || `exit ${code}`})`;
+              ws.send(JSON.stringify({ error: reason, fatal: true }));
               ws.close();
             }
             running = false;
