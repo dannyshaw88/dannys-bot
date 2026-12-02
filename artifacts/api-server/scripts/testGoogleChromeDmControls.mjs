@@ -467,6 +467,27 @@ class Node {
 {
   const oldStyle = globalThis.getComputedStyle;
   globalThis.getComputedStyle = node => node.style;
+  const messageControl = new Node("button", "Message");
+  const followControl = new Node("button", "Follow");
+  const addFriendControl = new Node("button", "Add friend");
+  const profileMain = new Node("container", "", [messageControl, followControl, addFriendControl]);
+  globalThis.document = {
+    querySelector: () => profileMain,
+    querySelectorAll: selector => profileMain.querySelectorAll(selector),
+  };
+  assert.equal(
+    findMessageButton(),
+    messageControl,
+    "select the exact grey Message button rather than the blue Follow or Add friend controls",
+  );
+  profileMain.children = [new Node("button", "Message"), new Node("button", "Message")];
+  for (const child of profileMain.children) child.parentElement = profileMain;
+  assert.equal(findMessageButton(), false, "do not click when multiple exact Message buttons make the target ambiguous");
+  profileMain.children = [new Node("button", "Follow this page")];
+  profileMain.children[0].parentElement = profileMain;
+  assert.equal(findMessageButton(), false, "a control containing the word Message in a longer label is not a match");
+  delete globalThis.document;
+
   const sendControl = new Node("button", "Send");
   const closeControl = new Node("button", "Close chat");
   const editor = new Node("editor");
@@ -696,59 +717,47 @@ globalThis.getComputedStyle = node => node.style;
 {
   const oldDocument = globalThis.document;
   const oldGetComputedStyle = globalThis.getComputedStyle;
-  const button = {
-    innerText: "Continue",
-    style: { visibility: "visible", display: "block", backgroundColor: "rgb(8, 102, 255)" },
+  const makeButton = (label, backgroundColor) => ({
+    innerText: label,
+    textContent: label,
+    style: { visibility: "visible", display: "block", backgroundColor },
     getBoundingClientRect: () => ({ width: 60, height: 24 }),
-    getAttribute: () => null,
-    querySelectorAll: () => [],
-  };
-  const main = {
-    innerText: "LinaVale 9 followers 10 following Digital creator",
-    querySelectorAll: () => [button],
-  };
-  globalThis.document = { querySelector: () => main };
-  globalThis.getComputedStyle = element => element.style;
-  assert.equal(findMessageButton(), button);
-  button.style.backgroundColor = "rgb(128, 128, 128)";
-  button.innerText = "Message";
-  assert.equal(findMessageButton(), false, "button text alone is not enough without the blue target color");
-  button.style.backgroundColor = "rgb(8, 102, 255)";
-  button.innerText = "Continue";
-  const secondBlueButton = {
-    ...button,
-    style: { ...button.style },
-  };
-  main.querySelectorAll = () => [button, secondBlueButton];
-  assert.equal(findMessageButton(), button, "use the first blue control without label or uniqueness gates");
-
-  // Facebook does not always render that control inside main, and it is sometimes
-  // an anchor. The blue Sign up control the run must skip lives there; an
-  // unrelated blue control outside main must never be clicked.
-  const blueAnchor = (innerText) => ({
-    innerText,
-    style: { visibility: "visible", display: "block", backgroundColor: "rgb(8, 102, 255)" },
-    getBoundingClientRect: () => ({ width: 90, height: 36 }),
-    getAttribute: () => null,
+    getAttribute: name => name === "aria-label" ? label : null,
     querySelectorAll: () => [],
     parentElement: null,
   });
-  const signupAnchor = blueAnchor("Sign up");
-  const unrelatedAnchor = blueAnchor("Continue");
-  const messageAnchor = blueAnchor("Message");
-  main.querySelectorAll = () => [];
-  globalThis.document = { querySelector: () => main, querySelectorAll: () => [unrelatedAnchor, signupAnchor] };
-  assert.equal(findMessageButton(), signupAnchor,
-    "report a blue Sign up control outside main so the caller skips that user");
-  globalThis.document = { querySelector: () => main, querySelectorAll: () => [signupAnchor, messageAnchor] };
-  assert.equal(findMessageButton(), messageAnchor,
-    "a blue Message control outside main stays clickable");
-  globalThis.document = { querySelector: () => main, querySelectorAll: () => [unrelatedAnchor] };
-  assert.equal(findMessageButton(), false,
-    "an unrelated blue control outside main is never treated as the Message button");
+  const messageButton = makeButton("Message", "rgb(240, 242, 245)");
+  const followButton = makeButton("Follow", "rgb(8, 102, 255)");
+  const addFriendButton = makeButton("Add friend", "rgb(8, 102, 255)");
+  let profileButtons = [messageButton, followButton, addFriendButton];
+  const main = {
+    innerText: "LinaVale 9 followers 10 following Digital creator",
+    contains: node => profileButtons.includes(node),
+    querySelectorAll: selector => selector.includes("contenteditable") ? [] : profileButtons,
+  };
+  messageButton.parentElement = main;
+  followButton.parentElement = main;
+  addFriendButton.parentElement = main;
+  globalThis.document = {
+    querySelector: () => main,
+    querySelectorAll: () => [messageButton, followButton, addFriendButton],
+  };
+  globalThis.getComputedStyle = element => element.style;
+  assert.equal(findMessageButton(), messageButton,
+    "select a grey Message button instead of the blue Follow and Add friend buttons");
+  const duplicateMessageButton = makeButton("Message", "rgb(8, 102, 255)");
+  duplicateMessageButton.parentElement = main;
+  profileButtons = [messageButton, duplicateMessageButton, followButton, addFriendButton];
+  globalThis.document.querySelectorAll = selector =>
+    selector.includes("contenteditable") ? [] : profileButtons;
+  assert.equal(findMessageButton(), false, "two exact Message buttons in the profile are ambiguous");
+  profileButtons = [followButton, addFriendButton];
+  globalThis.document.querySelectorAll = selector =>
+    selector.includes("contenteditable") ? [] : profileButtons;
+  assert.equal(findMessageButton(), false, "blue Follow/Add friend actions are never treated as Message");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
-  console.log("PASS: resolve the first blue control using color alone.");
+  console.log("PASS: Facebook profile actions require one exact visible Message button, regardless of color.");
 }
 {
   const labelled = text => ({ innerText: text, textContent: text, getAttribute: () => null });

@@ -198,39 +198,3 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
   assert.equal(serialized.includes("access_token"), false, "URL query strings are omitted");
   console.log("PASS: Page inspection captures visible structure without form values or URL query strings.");
 }
-
-{
-  class OverlayNode {
-    constructor(tag) {
-      this.tagName = tag.toUpperCase();
-      this.children = [];
-      this.attributes = {};
-      this.listeners = {};
-      this.hidden = false;
-      this.value = "";
-    }
-    append(...children) { this.children.push(...children); }
-    appendChild(child) { this.children.push(child); }
-    attachShadow() { this.shadowRoot = new OverlayNode("shadow-root"); return this.shadowRoot; }
-    setAttribute(name, value) { this.attributes[name] = value; }
-    getAttribute(name) { return this.attributes[name] ?? null; }
-    addEventListener(name, callback) { this.listeners[name] = callback; }
-  }
-  const documentRoot = new OverlayNode("html");
-  const overlayDocument = {
-    documentElement: documentRoot,
-    getElementById: () => null,
-    createElement: tag => new OverlayNode(tag),
-  };
-  globalThis.document = overlayDocument;
-  globalThis.window = {};
-  const { installGoogleChromePageInspectorOverlay } =
-    await loadBrowserFunctions("../src/instagram/googleChromePageInspector.ts");
-  installGoogleChromePageInspectorOverlay("__capturePage");
-  const root = documentRoot.children[0];
-  assert.equal(root.id, "aura-page-inspector-root");
-  assert.equal(root.getAttribute("data-aura-inspector-root"), "true");
-  assert.equal(root.shadowRoot.children[1].textContent, "Inspect page");
-  assert.equal(root.shadowRoot.children[2].getAttribute("aria-label"), "Live page inspector");
-  console.log("PASS: The inspector is installed inside the live page, outside the Aura Farming controls.");
-}

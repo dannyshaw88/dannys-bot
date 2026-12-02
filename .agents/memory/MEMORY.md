@@ -150,4 +150,4 @@
 - [Keyboard calibration panel stays visible](keyboard-calibration-panel-visible.md) — keep the mirror Keyboard panel mounted and reachable even though UiAutomator2 now owns typing
 - [Snapchat avatar tap target](snapchat-avatar-tap-target.md) — rank live nodes for the Camera avatar, tap the avatar's own centre, and never log out on a non-authoritative handle reading
 - [Stale UIAutomator dumps](uiautomator-dump-staleness.md) — clear device+host dump files before every read or a failed dump returns the previous screen's tree; fall back to the UiAutomator2 driver
-- [Google Chrome page inspector and group member avatars](google-chrome-page-inspector.md) — keep inspection inside the active browser and read Facebook's SVG avatar links
+- [Google Chrome page inspector and group member avatars](google-chrome-page-inspector.md) — launch inspection from the standalone browser toolbar; Facebook group avatars may be SVG images

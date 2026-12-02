@@ -32,45 +32,12 @@ export function findGoogleChromeDmControl(element: any, action: "send" | "close"
   return null;
 }
 
-/**
- * Resolve the profile's blue primary control (the blue filled call-to-action).
- *
- * Selection stays colour-only: the label is never used to *find* the control on
- * the profile itself, so a rename cannot silently retarget the click. What can
- * change is where Facebook renders that control. On some profiles it is not
- * inside `main` at all and it is an anchor rather than a button — that is how a
- * logged-out-style header ended up showing a blue Sign up control the run could
- * not see, which made the Message wait time out and stop the whole run.
- *
- * Outside `main` only controls whose label says what they are may be used, so an
- * unrelated blue control can never be clicked by mistake: a blue Message control
- * stays clickable, and a blue Sign up / Log in control is returned so the caller
- * can skip just that user.
- */
+/** Find the exact, live Message button; colour and position are not identifiers. */
 export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
-  const isFacebookBlue = (element: any) => {
-    const styledNodes = [element, ...Array.from(element.querySelectorAll("*") as any[]).slice(0, 80)];
-    return styledNodes.some(node => {
-      const background = String(getStyle(node).backgroundColor ?? "");
-      const match = background.match(/rgba?\(([^)]+)\)/i);
-      if (!match) return false;
-      const channels = match[1].match(/[\d.]+/g)?.map(Number) ?? [];
-      if (channels.length < 3 || (channels[3] ?? 1) < 0.5) return false;
-      const [red, green, blue] = channels;
-      const max = Math.max(red, green, blue);
-      const min = Math.min(red, green, blue);
-      if (max < 100 || max === min) return false;
-      let hue: number;
-      if (max === red) hue = ((green - blue) / (max - min)) % 6;
-      else if (max === green) hue = (blue - red) / (max - min) + 2;
-      else hue = (red - green) / (max - min) + 4;
-      hue = (hue * 60 + 360) % 360;
-      return hue >= 195 && hue <= 235 && (max - min) / max >= 0.5;
-    });
-  };
-  const controls = "button,[role='button'],a[href]";
+  if (!doc || typeof doc.querySelectorAll !== "function") return false;
+  const controls = "button,[role='button']";
   const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
@@ -79,13 +46,10 @@ export function findGoogleChromeDmMessageButton(): any {
       style.visibility !== "hidden" && style.display !== "none";
   };
   const enabled = (node: any) => !node.disabled && node.getAttribute?.("aria-disabled") !== "true";
-  const labelsOf = (node: any) => [
+  const isExactMessage = (node: any) => [
     node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
     node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
-  ].filter(Boolean).map((value: unknown) => String(value).replace(/\s+/g, " ").trim());
-  const isMessageControl = (node: any) => labelsOf(node).some(value => /^message$/i.test(value));
-  const isSignupControl = (node: any) => labelsOf(node).some(value =>
-    /(?:^|\b)(?:sign\s?up|log\s?in|register|join(?:\s+facebook)?|create\s+(?:new\s+)?account)(?:\b|$)/i.test(value));
+  ].filter(Boolean).some((value: unknown) => /^message$/i.test(String(value).replace(/\s+/g, " ").trim()));
   // A control inside an already-open chat belongs to that chat, not to the profile
   // whose page is being read.
   const insideOpenChat = (node: any) => {
@@ -97,22 +61,16 @@ export function findGoogleChromeDmMessageButton(): any {
     }
     return false;
   };
-  const blueControls = (scope: any) => scope && typeof scope.querySelectorAll === "function"
-    ? (Array.from(scope.querySelectorAll(controls)) as any[])
-      .filter(node => typeof node.getBoundingClientRect === "function" && visible(node) && enabled(node) &&
-        !insideOpenChat(node) && isFacebookBlue(node))
-    : [];
-
-  // The profile's own primary control inside main — the normal case.
   const main = typeof doc?.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
-  const fromMain = blueControls(main)[0];
-  if (fromMain) return fromMain;
-
-  // Otherwise accept, from anywhere on the page, the blue control whose label
-  // identifies it: a Message control stays clickable, a Sign up / Log in control
-  // is handed back so the caller skips this user instead of ending the run.
-  const identified = blueControls(doc).filter(node => isMessageControl(node) || isSignupControl(node));
-  return identified.find(isMessageControl) ?? identified[0] ?? false;
+  const messageControls = (Array.from(doc.querySelectorAll(controls)) as any[])
+    .filter(node => typeof node.getBoundingClientRect === "function" && visible(node) &&
+      enabled(node) && !insideOpenChat(node) && isExactMessage(node));
+  const inProfile = main?.contains
+    ? messageControls.filter(node => main.contains(node))
+    : [];
+  if (inProfile.length === 1) return inProfile[0];
+  if (inProfile.length > 1) return false;
+  return messageControls.length === 1 ? messageControls[0] : false;
 }
 
 /**

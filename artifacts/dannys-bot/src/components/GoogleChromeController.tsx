@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, X, Download } from "lucide-react";
+import { Bug, Settings, Play, Square, X, Download, FileSearch, Copy, FileDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,11 @@ export function GoogleChromeController() {
   const isDesktopApp = typeof (window as any).electronAPI?.openBrowserWindow === "function";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorJson, setInspectorJson] = useState("");
+  const [inspectorUrl, setInspectorUrl] = useState("");
+  const [inspectorError, setInspectorError] = useState("");
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
   const [running, setRunning] = useState(false);
 
@@ -73,8 +78,55 @@ export function GoogleChromeController() {
   const runRef = useRef<() => Promise<void>>(async () => {});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debugScrollRef = useRef<HTMLDivElement>(null);
+  const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
   const scheduledRunTime = Number(nextRunAt);
   const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
+
+  const capturePageStructure = async () => {
+    setInspectorOpen(true);
+    setInspectorLoading(true);
+    setInspectorError("");
+    setInspectorJson("");
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/inspect`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true || !result.structure) {
+        throw new Error(result.error || "The current Chrome page could not be inspected.");
+      }
+      setInspectorUrl(String(result.structure.url || ""));
+      setInspectorJson(JSON.stringify(result.structure, null, 2));
+    } catch (error: any) {
+      setInspectorError(String(error?.message ?? error).slice(0, 300));
+    } finally {
+      setInspectorLoading(false);
+    }
+  };
+
+  const copyPageStructure = async () => {
+    if (!inspectorJson) return;
+    try {
+      await navigator.clipboard.writeText(inspectorJson);
+      toast({ title: "Page structure copied" });
+    } catch {
+      inspectorOutputRef.current?.focus();
+      inspectorOutputRef.current?.select();
+      const copied = document.execCommand?.("copy");
+      toast({
+        title: copied ? "Page structure copied" : "Select the JSON and press Ctrl+C",
+        variant: copied ? "default" : "destructive",
+      });
+    }
+  };
+
+  const downloadPageStructure = () => {
+    if (!inspectorJson) return;
+    const blobUrl = URL.createObjectURL(new Blob([inspectorJson], { type: "application/json;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = blobUrl;
+    anchor.download = `google-chrome-page-structure-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+  };
 
   const writeDebugLog = useCallback(async (message: string, kind: DebugKind = "step", reset = false) => {
     const controller = new AbortController();
@@ -387,6 +439,18 @@ export function GoogleChromeController() {
           variant="ghost"
           size="icon"
           className="h-14 w-14"
+          onClick={() => void capturePageStructure()}
+          disabled={inspectorLoading || !isDesktopApp}
+          title={isDesktopApp ? "Inspect the current Google Chrome page" : "Open the Aura Farming desktop app to inspect its Chrome page"}
+          aria-label="Inspect current Google Chrome page"
+          data-testid="button-google-chrome-inspect-page"
+        >
+          {inspectorLoading ? <RefreshCw className="h-6 w-6 animate-spin" /> : <FileSearch className="h-6 w-6" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-14 w-14"
           onClick={() => setDebugOpen(true)}
           title="Debug log"
           aria-label="Open Google Chrome debug log"
@@ -627,6 +691,64 @@ export function GoogleChromeController() {
           </div>
           <div className="flex justify-end border-t pt-3">
             <Button onClick={() => setDebugOpen(false)}>Close</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={inspectorOpen} onOpenChange={setInspectorOpen}>
+        <DialogContent className="flex h-[min(85vh,900px)] max-w-4xl flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileSearch className="h-4 w-4" />
+              Google Chrome page inspector
+            </DialogTitle>
+          </DialogHeader>
+          <p className="break-all text-xs text-muted-foreground">
+            {inspectorUrl || "Capture the active tab in the Google Chrome window."}
+          </p>
+          {inspectorError && (
+            <div role="alert" data-testid="error-google-chrome-inspector" className="rounded-md bg-destructive/10 p-2 text-sm text-destructive">
+              {inspectorError}
+            </div>
+          )}
+          <textarea
+            ref={inspectorOutputRef}
+            aria-label="Google Chrome page structure JSON"
+            data-testid="output-google-chrome-page-structure"
+            readOnly
+            value={inspectorLoading ? "Capturing the active Chrome page…" : inspectorJson}
+            placeholder="The visible page structure will appear here."
+            className="min-h-0 flex-1 resize-none rounded-md border border-border bg-muted/40 p-3 font-mono text-xs"
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={inspectorLoading || !isDesktopApp}
+              onClick={() => void capturePageStructure()}
+              data-testid="button-google-chrome-capture-page"
+            >
+              <RefreshCw className="mr-2 h-3.5 w-3.5" />
+              Capture again
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!inspectorJson}
+              onClick={() => void copyPageStructure()}
+              data-testid="button-google-chrome-copy-page-structure"
+            >
+              <Copy className="mr-2 h-3.5 w-3.5" />
+              Copy JSON
+            </Button>
+            <Button
+              size="sm"
+              disabled={!inspectorJson}
+              onClick={downloadPageStructure}
+              data-testid="button-google-chrome-download-page-structure"
+            >
+              <FileDown className="mr-2 h-3.5 w-3.5" />
+              Download JSON
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

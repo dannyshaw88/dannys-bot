@@ -43,7 +43,6 @@ import {
 } from "./googleChromeDmGroupMembers";
 import {
   inspectGoogleChromePageStructure,
-  installGoogleChromePageInspectorOverlay,
 } from "./googleChromePageInspector";
 import {
   appendGoogleChromeDmDebugLog,
@@ -1151,24 +1150,6 @@ function wsWrite(ws: WebSocket | null, data: object) {
 }
 
 const sessions = new Map<number, Session>();
-const googleChromeInspectorPages = new WeakSet<Page>();
-
-async function installGoogleChromePageInspector(
-  profileId: number,
-  page: Page,
-): Promise<void> {
-  if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID || page.isClosed()) return;
-  const bindingName = "__auraFarmingCaptureGoogleChromePage";
-  if (!googleChromeInspectorPages.has(page)) {
-    await page.exposeFunction(bindingName, async () => {
-      if (page.isClosed()) throw new Error("This browser tab is no longer open.");
-      return page.evaluate(inspectGoogleChromePageStructure);
-    });
-    googleChromeInspectorPages.add(page);
-  }
-  await page.evaluateOnNewDocument(installGoogleChromePageInspectorOverlay, bindingName);
-  await page.evaluate(installGoogleChromePageInspectorOverlay, bindingName).catch(() => {});
-}
 
 /** Inspect the currently active tab in the standalone Google Chrome session. */
 export async function inspectGoogleChromePage(profileId: number) {
@@ -3052,21 +3033,6 @@ export async function getOrCreateSession(
   await assertLaunchNotCancelled(browser);
   const session: Session = { browser, page, pages: [page], activePage: 0, ws: null, frameLoop: null, framePending: false, screencastCdp: null, housekeepLoop: null, lastScreencastFrameAt: Date.now(), lastUrl: "", proxyKey: newProxyKey, userAgent, userAgentApi: userAgentApi ?? null, sessionToken: Symbol(), lastActivityAt: Date.now(), startedAt: Date.now(), resolvedTZ };
   sessions.set(profileId, session);
-  if (profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID) {
-    await installGoogleChromePageInspector(profileId, page).catch(error => {
-      log(`Could not add the live-page inspector to Chrome: ${String(error?.message ?? error).slice(0, 160)}`, "browser");
-    });
-    browser.on("targetcreated", (target: any) => {
-      if (target.type?.() !== "page") return;
-      void target.page?.().then((newPage: Page | null) => {
-        if (newPage) {
-          void installGoogleChromePageInspector(profileId, newPage).catch(error => {
-            log(`Could not add the live-page inspector to a new tab: ${String(error?.message ?? error).slice(0, 160)}`, "browser");
-          });
-        }
-      }).catch(() => {});
-    });
-  }
   log(`Chrome launched for profile ${profileId}`, "browser");
 
   // ── CPU-spike diagnostic loop ─────────────────────────────────────────────
@@ -6109,7 +6075,6 @@ export async function runGoogleChromeDm(
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
         await workTab.setViewport({ width: 1280, height: 760 });
         await applyStealthScripts(workTab, session.userAgent, session.resolvedTZ, session.userAgentApi);
-        await installGoogleChromePageInspector(profileId, workTab).catch(() => {});
         (workTab as any).on("filechooser", (chooser: any) => {
           pendingFileChoosers.set(profileId, chooser);
           const current = sessions.get(profileId);
