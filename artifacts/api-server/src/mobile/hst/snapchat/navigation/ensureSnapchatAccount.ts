@@ -9,6 +9,10 @@ import {
   openSnapchatProfile,
 } from "./openSnapchatProfile";
 import {
+  profileSurfaceSignature,
+  profileUsernameReading,
+} from "./accountTreeReading";
+import {
   isSavedSnapchatAccountPicker,
   selectSnapchatAccountFromCarousel,
 } from "./selectSnapchatAccount";
@@ -44,12 +48,6 @@ async function resetNetworkAfterConfirmedLogout(context: SnapchatContext): Promi
   }
 
   if (cycleError) throw cycleError;
-}
-
-function profileUsername(state: UiState): string | null {
-  const explicit = state.nodes.find(node => shortResourceId(node) === "profile-username");
-  const value = explicit?.text.trim() || explicit?.desc.trim();
-  return value ? value.replace(/^@/, "").trim() : null;
 }
 
 async function waitForKnownSurface(
@@ -156,14 +154,15 @@ export async function ensureSnapchatAccount(
       context.onLog("Snapchat tools not started: could not confirm the active Snapchat profile.");
       return false;
     }
-    const actualUsername = profileUsername(profile);
-    if (!actualUsername) {
-      context.onLog("Snapchat tools not started: Snapchat's profile Username field was not exposed.");
+    const reading = profileUsernameReading(profile);
+    if (!reading) {
+      context.onLog(`Snapchat tools not started: Snapchat's profile Username field was not exposed; profile surface=${profileSurfaceSignature(profile)}.`);
       return false;
     }
+    context.onLog(`Snapchat account check: profile handle read from ${reading.source}: @${reading.value}.`);
 
-    if (normalizeUsername(actualUsername) === normalizeUsername(expectedUsername)) {
-      context.onLog(`Snapchat account check: @${actualUsername} already matches this slot; no logout needed.`);
+    if (normalizeUsername(reading.value) === normalizeUsername(expectedUsername)) {
+      context.onLog(`Snapchat account check: @${reading.value} already matches this slot; no logout needed.`);
       await android.pressBack(context.serial);
       const camera = await waitForKnownSurface(context, 10_000, undefined, false, true);
       if (camera && isSnapchatCameraSurface(camera)) {
@@ -174,7 +173,13 @@ export async function ensureSnapchatAccount(
       return false;
     }
 
-    context.onLog(`Snapchat account check: slot expects @${expectedUsername}; current profile is @${actualUsername}.`);
+    context.onLog(`Snapchat account check: slot expects @${expectedUsername}; current profile is @${reading.value}.`);
+    if (!reading.authoritative) {
+      context.onLog(
+        `Snapchat tools not started: @${reading.value} does not match @${expectedUsername}, but that handle came from ${reading.source} rather than Snapchat's Username row; refusing to log the account out. Check this slot's saved username and this device's Snapchat build.`,
+      );
+      return false;
+    }
     if (!await logoutSnapchatAccount(context, profile)) return false;
     await resetNetworkAfterConfirmedLogout(context);
     if (context.isAborted()) return false;

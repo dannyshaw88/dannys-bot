@@ -1,6 +1,11 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { center, dump, shortResourceId, tapNode } from "../runtime";
+import {
+  avatarCandidates,
+  describeTopLeftNodes,
+  screenSignature,
+} from "./accountTreeReading";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
 
 export function isSnapchatCameraSurface(state: UiState): boolean {
@@ -16,31 +21,6 @@ export function isSnapchatProfileSurface(state: UiState): boolean {
     "profile_identity_section",
     "profile_scroll_view",
   ].includes(shortResourceId(node)));
-}
-
-function avatarTapTarget(state: UiState, width: number, height: number): UiNode | undefined {
-  const avatar = state.nodes.find(node => shortResourceId(node) === "neon_header_avatar");
-  const avatarPoint = avatar
-    ? center(avatar)
-    : { x: Math.round(width * 0.075), y: Math.round(height * 0.074) };
-
-  const containingTapTarget = state.nodes
-    .filter(node => {
-      if (!node.clickable) return false;
-      const [left, top, right, bottom] = node.bounds;
-      const area = (right - left) * (bottom - top);
-      return avatarPoint.x >= left && avatarPoint.x <= right &&
-        avatarPoint.y >= top && avatarPoint.y <= bottom &&
-        center(node).x < width * 0.2 &&
-        center(node).y < height * 0.18 &&
-        area > 0 && area < width * height * 0.04;
-    })
-    .sort((a, b) =>
-      (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
-      (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
-    )[0];
-
-  return containingTapTarget;
 }
 
 export function overlappingAvatarBanner(
@@ -153,12 +133,15 @@ export async function openSnapchatProfile(
     return null;
   }
 
-  let target = avatarTapTarget(state, screen.w, screen.h);
+  let target = avatarCandidates(state, screen.w, screen.h)[0];
   if (!target) {
-    context.onLog("Snapchat account check: the top-left avatar tap target was not exposed.");
+    context.onLog(
+      `Snapchat account check: no top-left avatar control was exposed by this device's tree; top-left nodes=${describeTopLeftNodes(state, screen.w, screen.h)}.`,
+    );
     return null;
   }
-  let banner = overlappingAvatarBanner(state.nodes, target, screen.w, screen.h);
+  context.onLog(`Snapchat account check: top-left avatar target resolved from ${target.why} at [${target.node.bounds.join(",")}].`);
+  let banner = overlappingAvatarBanner(state.nodes, target.node, screen.w, screen.h);
   if (banner) {
     const bannerDeadline = Date.now() + 8_000;
     context.onLog(
@@ -172,12 +155,12 @@ export async function openSnapchatProfile(
         context.onLog("Snapchat account check: Camera screen changed while waiting for the banner to clear.");
         return null;
       }
-      target = avatarTapTarget(state, screen.w, screen.h);
+      target = avatarCandidates(state, screen.w, screen.h)[0];
       if (!target) {
         context.onLog("Snapchat account check: the avatar target disappeared while a banner was present.");
         return null;
       }
-      banner = overlappingAvatarBanner(state.nodes, target, screen.w, screen.h);
+      banner = overlappingAvatarBanner(state.nodes, target.node, screen.w, screen.h);
       if (!banner) break;
     }
     if (banner) {
@@ -190,8 +173,9 @@ export async function openSnapchatProfile(
   }
 
   if (context.isAborted()) return null;
-  context.onLog(`Snapchat account check: tapping the clear top-left avatar ring at (${center(target).x}, ${center(target).y}).`);
-  if (!await tapNode(context, target, "open Snapchat profile for account verification", 500, true)) return null;
+  const tapPoint = center(target.node);
+  context.onLog(`Snapchat account check: tapping the top-left avatar control from ${target.why} at (${tapPoint.x}, ${tapPoint.y}).`);
+  if (!await tapNode(context, target.node, "open Snapchat profile for account verification", 500, true)) return null;
 
   const profileDeadline = Date.now() + 10_000;
   while (!context.isAborted() && Date.now() < profileDeadline) {
@@ -200,6 +184,13 @@ export async function openSnapchatProfile(
     await context.sleep(500, "exact");
   }
 
-  context.onLog("Snapchat account check: profile page did not appear after tapping the avatar ring.");
+  // Distinguish "the tap never reached the avatar" from "the profile opened but
+  // this build names its nodes differently" so the next run's log is conclusive.
+  const leftCamera = !isSnapchatCameraSurface(state);
+  context.onLog(
+    leftCamera
+      ? `Snapchat account check: the tap left the Camera screen but no profile surface was recognised; ${screenSignature(state)}.`
+      : `Snapchat account check: the tap did not move Snapchat off the Camera screen; top-left nodes=${describeTopLeftNodes(state, screen.w, screen.h)}.`,
+  );
   return null;
 }

@@ -5082,13 +5082,24 @@ function getUiAutomatorAction(
 // screen capture, package operations, and other non-input ADB calls remain
 // available through the existing transport layer.
 async function runInputShell(serial: string, args: string[], label: string, tapId?: string): Promise<void> {
+  const queuedAt = Date.now();
   return runWithDeviceInputGate(serial, async () => {
     const inputStartedAt = Date.now();
+    const gateWaitMs = inputStartedAt - queuedAt;
     const tapIdSuffix = tapId ? ` tapId=${tapId}` : "";
     logger.info(
-      { serial, label, tapId, startedAt: inputStartedAt },
-      `[mobile-input] UiAutomator2 input begin${tapIdSuffix}`,
+      { serial, label, tapId, startedAt: inputStartedAt, gateWaitMs },
+      `[mobile-input] UiAutomator2 input begin${tapIdSuffix} gateWaitMs=${gateWaitMs}`,
     );
+    if (gateWaitMs > 2_000) {
+      // A queued gesture lands against a screen that has already moved on, which
+      // looks like "the tap did not register" in the device log. Report the
+      // queue time next to the tap so that case is distinguishable.
+      logger.warn(
+        { serial, label, tapId, gateWaitMs },
+        `[mobile-input] input waited ${gateWaitMs}ms for the device input gate${tapIdSuffix}`,
+      );
+    }
     try {
       await runUiautomator2Input(serial, getUiAutomatorAction(args, label));
       logger.info(
