@@ -9,6 +9,14 @@ description: Reply to Unread Chats identity verification — what to do when a c
 
 **Why:** the gate originally returned `ok: false` whenever `profileUsername()` found nothing, so on the affected build every contact was skipped with `stage=verify-contact` and the tool sent zero replies while still opening each chat. Replying is safe without the profile handle because the reply goes to the conversation the row tap opened, whose header name is verified against the selected row; the history store already tolerates name-keyed (legacy) records.
 
+## Identity comes from the opened conversation, never a profile visit
+
+**Rule:** the gate that decides whether a Snapchat reply may be sent is the opened conversation itself: its own header name (within the top ~30% of the screen) must match the tapped Unread row, punctuation and case stripped, and a chat composer must be present. Do not tap the chat header to open the contact's profile — that extra navigation is what kept breaking.
+
+**Why:** on a 720x1640 MIUI device every contact was skipped at `stage=verify-contact`. The old flow tapped the header to read a profile username; the tree after the row tap sometimes carried no Snapchat windows, so the header tap landed on the status-bar clock, or no username was ever exposed. The reply itself only needs to know which conversation is open.
+
+**How to apply:** keep `verifyUnreadConversationIdentity` header-match based; log the top-of-screen inventory and the name Snapchat actually showed when it fails. The history key becomes the normalised contact name (name-keyed records are already supported), so never prefix it with `@` in logs.
+
 **How to apply:** in `replyUnreadChatIdentity.ts` keep `profile-username` as the preferred source and set `identitySource` on the verified result; callers only persist a `verifiedUsername` when the source is the real profile handle. Tap the header through its clickable container (`clickableHeaderTarget`) rather than the bare label, and when no username is readable log `profileOpened`, `profileSurface`, the header bounds, and a compact inventory of the top of the screen so the next log proves what Snapchat actually rendered.
 
 ## Screen reads that carry no app windows

@@ -1,22 +1,28 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, shortResourceId, treeLacksSnapchat } from "../runtime";
+import { dump, shortResourceId, treeLacksSnapchat } from "../runtime";
 
 const GENERIC_CONTACT_LABEL =
-  /^(?:avatar[_\s-]*container|profile[_\s-]*(?:image|picture|avatar)|user[_\s-]*(?:image|picture|avatar)|feed[_\s-].*|camera reply|chat|camera|call|video|audio|back|more|unread|new chat|search)$/i;
-const USERNAME_PATTERN = /^@?([a-z0-9._-]{3,15})$/i;
-/** Status-bar and system-window classes must never be read as a chat header. */
+  /^(?:avatar[_\s-]*container|profile[_\s-]*(?:image|picture|avatar)|user[_\s-]*(?:image|picture|avatar)|feed[_\s-].*|camera reply|chat|chats|camera|call|video|audio|back|more|unread|new chat|search|memories|stories|spotlight)$/i;
+/** Status-bar and system-window classes must never be read as a conversation header. */
 const SYSTEM_SURFACE_PACKAGE = /systemui|com\.android\.(?:launcher|systemui)|com\.miui\.|com\.android\.providers/i;
 
 const isSystemSurfaceNode = (node: UiNode) =>
   SYSTEM_SURFACE_PACKAGE.test(node.packageName) ||
   /^status_?bar|system_icons|status_bar_container/i.test(shortResourceId(node));
 
-/** Bottom edge of the live status bar band, so header lookups stay below it. */
-function systemSurfaceBandBottom(nodes: UiNode[]): number {
+/**
+ * Bottom edge of the live status-bar band, so header lookups stay below it.
+ * Only short, top-of-screen system windows count: a full-screen system node
+ * must never push the band across the whole display.
+ */
+function systemSurfaceBandBottom(nodes: UiNode[], screenHeight: number): number {
   let bottom = 0;
   for (const node of nodes) {
-    if (isSystemSurfaceNode(node)) bottom = Math.max(bottom, node.bounds[3]);
+    if (!isSystemSurfaceNode(node)) continue;
+    const height = node.bounds[3] - node.bounds[1];
+    if (node.bounds[1] > screenHeight * 0.2 || height > screenHeight * 0.1) continue;
+    bottom = Math.max(bottom, node.bounds[3]);
   }
   return bottom;
 }
@@ -60,9 +66,9 @@ export function findChatComposer(nodes: UiNode[], screenHeight: number): UiNode 
   return lowerFields.length === 1 ? lowerFields[0] : undefined;
 }
 
-/** Read the opened conversation, not the possibly stale Unread-list name. */
+/** The name surfaced at the top of the opened conversation, for logging what Snapchat actually showed. */
 export function openChatHeader(nodes: UiNode[], screenHeight: number): UiNode | undefined {
-  const systemBandBottom = systemSurfaceBandBottom(nodes);
+  const systemBandBottom = systemSurfaceBandBottom(nodes, screenHeight);
   return nodes.filter(node =>
     node.bounds[3] > node.bounds[1] &&
     node.bounds[1] < screenHeight * 0.2 &&
@@ -80,57 +86,14 @@ export function openChatHeader(nodes: UiNode[], screenHeight: number): UiNode | 
   })[0];
 }
 
-function profileUsername(
-  state: UiState,
-  screenHeight: number,
-): string | undefined {
-  const matches = new Set<string>();
-  for (const node of state.nodes) {
-    if (node.bounds[1] > screenHeight * 0.55) continue;
-    const resource = shortResourceId(node);
-    const explicitUsername = /(?:^|[_-])(?:profile[_-]?)?username(?:$|[_-])|user_name/i.test(resource);
-    for (const value of [node.text, node.desc]) {
-      const candidate = value.trim().replace(/^username\s*:\s*/i, "").replace(/^@/, "");
-      const match = candidate.match(USERNAME_PATTERN);
-      if (!match) continue;
-      if (!explicitUsername && !value.trim().startsWith("@") && !/^username\s*:/i.test(value.trim())) continue;
-      matches.add(match[1].toLowerCase());
-    }
-  }
-  return matches.size === 1 ? [...matches][0] : undefined;
-}
-
-function hasContactProfileSurface(state: UiState): boolean {
-  return state.nodes.some(node =>
-    /profile|snapcode|friend_profile|user_profile/i.test(node.resourceId) ||
-    /\b(?:snap score|add friend|my friends|friend profile)\b/i.test(`${node.text} ${node.desc}`),
-  );
-}
-
-/**
- * The chat header's tappable container, not always the bare name label that
- * carries the text. Prefer the smallest clickable node that still contains the
- * header name's centre inside the header row, so the header's own action
- * surface is hit; fall back to the name node itself when nothing encloses it.
- */
-function clickableHeaderTarget(
-  nodes: UiNode[],
-  header: UiNode,
-  screenHeight: number,
-): UiNode | undefined {
-  if (header.clickable) return header;
-  const point = center(header);
-  return nodes
-    .filter(node => {
-      if (!node.clickable) return false;
-      const [left, top, right, bottom] = node.bounds;
-      if (point.x < left || point.x > right || point.y < top || point.y > bottom) return false;
-      return bottom - top <= screenHeight * 0.15;
-    })
-    .sort((a, b) =>
-      (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
-      (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
-    )[0];
+/** Compare contact names the way Snapchat renders them: punctuation and case differ between surfaces. */
+function comparableContactName(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\p{P}\p{S}\p{Cf}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase();
 }
 
 /** Compact inventory of the verification screen, so the log proves what Snapchat exposed. */
@@ -147,20 +110,40 @@ function describeScreen(state: UiState, screenHeight: number, limit = 8): string
   return described.length ? described.join(" | ") : "none";
 }
 
-/** Compare contact names the way Snapchat renders them: punctuation and case differ between surfaces. */
-function comparableContactName(value: string): string {
-  return value
-    .normalize("NFKC")
-    .replace(/[\p{P}\p{S}\p{Cf}]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLocaleLowerCase();
+/**
+ * The opened conversation must prove which contact it belongs to. Only its own
+ * header — never an extra profile visit — carries that proof, so a failure here
+ * skips the contact instead of navigating somewhere unverified.
+ */
+function conversationHeaderFor(
+  nodes: UiNode[],
+  expectedDisplayName: string,
+  screenHeight: number,
+): { node: UiNode; name: string } | undefined {
+  const expected = comparableContactName(expectedDisplayName);
+  if (!expected) return undefined;
+  const systemBandBottom = systemSurfaceBandBottom(nodes, screenHeight);
+  return nodes
+    .filter(node =>
+      node.bounds[3] > node.bounds[1] &&
+      node.bounds[1] < screenHeight * 0.3 &&
+      node.bounds[1] >= systemBandBottom &&
+      !isSystemSurfaceNode(node) &&
+      !/button|edittext/i.test(node.className) &&
+      !/back|call|camera|video|audio|search|icon|button|snapcode|avatar/i.test(shortResourceId(node)),
+    )
+    .map(node => ({ node, name: contactNameFromNode(node) }))
+    .filter((candidate): candidate is { node: UiNode; name: string } =>
+      typeof candidate.name === "string" &&
+      candidate.name.length > 0 &&
+      comparableContactName(candidate.name) === expected,
+    )
+    .sort((a, b) => a.node.bounds[1] - b.node.bounds[1])[0];
 }
 
 export type VerifiedUnreadConversation = {
   username: string;
   displayName: string;
-  /** Whether the key came from the contact's live profile handle or the opened chat's own header name. */
   identitySource: "profile-username" | "chat-header-name";
   state: UiState;
   headerNode: UiNode;
@@ -179,9 +162,8 @@ export async function verifyUnreadConversationIdentity(
 ): Promise<VerifyUnreadConversationResult> {
   return android.withInputTransaction(context.serial, async () => {
     let state = await dump(context.serial);
-    // Never tap while the tree holds only system windows: the previous build read
-    // the status-bar clock as the chat header and tapped it, opening Android's
-    // notification shade instead of the contact's profile.
+    // A read that lists packages but none from Snapchat is not the screen on
+    // display. Never verify — and never tap — from such a tree.
     for (let attempt = 0; attempt < 3 && !context.isAborted() && treeLacksSnapchat(state); attempt++) {
       await context.sleep(300, "exact");
       state = await dump(context.serial);
@@ -189,119 +171,47 @@ export async function verifyUnreadConversationIdentity(
     if (treeLacksSnapchat(state)) {
       return {
         ok: false,
-        reason: "the screen tree carried no Snapchat content, so the chat header was not tapped",
+        reason: "the screen tree carried no Snapchat content, so the conversation could not be verified",
         state,
       };
     }
-    const header = openChatHeader(state.nodes, screenHeight);
-    if (!header) {
-      return {
-        ok: false,
-        reason: "the opened chat's name at the top was not exposed",
-        state,
-      };
-    }
-    const headerName = contactNameFromNode(header);
-    const displayName = headerName || expectedDisplayName;
 
-    const profileTapTarget = clickableHeaderTarget(state.nodes, header, screenHeight) ?? header;
-    const { x, y } = center(profileTapTarget);
-    await android.tap(
-      context.serial,
-      x,
-      y,
-      "bot",
-      `Snapchat: open profile from the chat header for ${displayName}`,
-      "automation",
-      { exact: true },
-    );
-
-    let username: string | undefined;
-    for (let attempt = 0; attempt < 9 && !context.isAborted(); attempt++) {
-      await context.sleep(350, "exact");
-      state = await dump(context.serial);
-      username = profileUsername(state, screenHeight);
-      if (username) break;
-      if (attempt < 8) continue;
-    }
-
-    const composerStillVisible = Boolean(findChatComposer(state.nodes, screenHeight));
-    const profileSurface = hasContactProfileSurface(state);
-    const profileOpened =
-      !composerStillVisible ||
-      (Boolean(username) && profileSurface);
-    if (profileOpened) {
-      await android.keyevent(context.serial, 4).catch(() => undefined);
-      for (let attempt = 0; attempt < 9 && !context.isAborted(); attempt++) {
-        state = await dump(context.serial);
-        if (findChatComposer(state.nodes, screenHeight)) break;
-        await context.sleep(350, "exact");
-      }
-    } else {
-      username = undefined;
-    }
-
-    const restoredHeader = openChatHeader(state.nodes, screenHeight) ?? header;
     const composer = findChatComposer(state.nodes, screenHeight);
     if (!composer) {
       return {
         ok: false,
-        reason: "the chat composer has not returned after leaving the profile",
+        reason: "the opened chat's composer was not exposed, so it was not a readable conversation",
         state,
-      };
-    }
-    if (username) {
-      context.onLog(`Reply to Unread Chats: profile username=@${username}; loading this user's conversation history.`);
-      return {
-        ok: true,
-        value: {
-          username,
-          displayName,
-          identitySource: "profile-username",
-          state,
-          headerNode: restoredHeader,
-          headerBottom: restoredHeader.bounds[3],
-          composer,
-        },
       };
     }
 
-    // Snapchat sometimes renders a contact profile without any readable
-    // Username field on this build. Record exactly what the screen exposed so
-    // the log identifies the real reading, then continue only when the opened
-    // conversation itself proves which contact it is: the chat header name must
-    // match the row that was tapped, and the composer must be present.
-    context.onLog(
-      `Reply to Unread Chats: no readable profile username for ${JSON.stringify(displayName)} ` +
-      `(profileOpened=${profileOpened}, profileSurface=${profileSurface}, headerTap=[${profileTapTarget.bounds.join(",")}], ` +
-      `screen=${describeScreen(state, screenHeight)}).`,
-    );
-    const headerNameMatches =
-      Boolean(headerName) &&
-      !isGenericContactLabel(headerName!) &&
-      comparableContactName(headerName!) === comparableContactName(expectedDisplayName);
-    if (!headerNameMatches) {
+    const header = conversationHeaderFor(state.nodes, expectedDisplayName, screenHeight);
+    if (!header) {
+      const shown = openChatHeader(state.nodes, screenHeight);
+      context.onLog(
+        `Reply to Unread Chats: the opened conversation did not show ${JSON.stringify(expectedDisplayName)} at the top` +
+        `${shown ? ` (top name read as ${JSON.stringify(contactNameFromNode(shown) ?? "")})` : ""}; ` +
+        `screen=${describeScreen(state, screenHeight)}.`,
+      );
       return {
         ok: false,
-        reason:
-          "Snapchat did not expose one unambiguous username on the selected contact's profile, " +
-          "and the opened chat's header name did not match the selected contact",
+        reason: "the opened chat's own header name did not match the selected contact",
         state,
       };
     }
+
     context.onLog(
-      `Reply to Unread Chats: Snapchat exposed no Username field for ${JSON.stringify(displayName)}; ` +
-      `continuing with the opened chat's header name as this contact's history key.`,
+      `Reply to Unread Chats: identity confirmed from the opened conversation's own header name ${JSON.stringify(header.name)}.`,
     );
     return {
       ok: true,
       value: {
-        username: comparableContactName(displayName),
-        displayName,
+        username: comparableContactName(header.name),
+        displayName: header.name,
         identitySource: "chat-header-name",
         state,
-        headerNode: restoredHeader,
-        headerBottom: restoredHeader.bounds[3],
+        headerNode: header.node,
+        headerBottom: header.node.bounds[3],
         composer,
       },
     };

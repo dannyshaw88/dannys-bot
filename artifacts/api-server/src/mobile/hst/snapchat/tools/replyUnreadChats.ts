@@ -374,64 +374,46 @@ async function openUnreadChatFromLiveList(
 }> {
   return android.withInputTransaction(context.serial, async () => {
     let state = await dump(context.serial);
-    let tapped = false;
-    for (let attempt = 1; attempt <= 2 && !context.isAborted(); attempt++) {
-      const stillOnChatList =
-        Boolean(exactClickable(state.nodes, ["Chat"])) &&
-        !findChatComposer(state.nodes, screenHeight);
-      if (!stillOnChatList) {
-        return { state, tapped, stillOnChatList: false, targetStillVisible: false };
-      }
-
-      const liveRows = unreadChatRows(state.nodes, replyToEverything).filter(row =>
-        row.status === targetRow.status &&
-        normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
-        normalizedText(row.displayName) === normalizedText(targetRow.displayName),
-      );
-      if (liveRows.length !== 1) {
-        return {
-          state,
-          tapped,
-          stillOnChatList: true,
-          targetStillVisible: liveRows.length > 0,
-        };
-      }
-      const liveRow = liveRows[0];
-
-      if (attempt > 1) {
-        context.onLog(`Reply to Unread Chats: "${targetRow.displayName}" is still in the live Unread list after the first tap; retrying once with refreshed row bounds.`);
-      }
-      if (!await tapUnreadChatNameArea(context, liveRow, screenWidth)) {
-        return { state, tapped, stillOnChatList: true, targetStillVisible: true };
-      }
-      tapped = true;
-      state = await dump(context.serial);
-
-      const remainsOnList =
-        Boolean(exactClickable(state.nodes, ["Chat"])) &&
-        !findChatComposer(state.nodes, screenHeight);
-      if (!remainsOnList) {
-        return { state, tapped, stillOnChatList: false, targetStillVisible: false };
-      }
-
-      const targetStillVisible = unreadChatRows(state.nodes, replyToEverything).some(row =>
-        row.status === targetRow.status &&
-        normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
-        normalizedText(row.displayName) === normalizedText(targetRow.displayName),
-      );
-      if (!targetStillVisible || attempt === 2) {
-        return { state, tapped, stillOnChatList: true, targetStillVisible };
-      }
+    const stillOnChatList =
+      Boolean(exactClickable(state.nodes, ["Chat"])) &&
+      !findChatComposer(state.nodes, screenHeight);
+    if (!stillOnChatList) {
+      return { state, tapped: false, stillOnChatList: false, targetStillVisible: false };
     }
 
-    return {
-      state,
-      tapped,
-      stillOnChatList:
-        Boolean(exactClickable(state.nodes, ["Chat"])) &&
-        !findChatComposer(state.nodes, screenHeight),
-      targetStillVisible: false,
-    };
+    const liveRows = unreadChatRows(state.nodes, replyToEverything).filter(row =>
+      row.status === targetRow.status &&
+      normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
+      normalizedText(row.displayName) === normalizedText(targetRow.displayName),
+    );
+    if (liveRows.length !== 1) {
+      return {
+        state,
+        tapped: false,
+        stillOnChatList: true,
+        targetStillVisible: liveRows.length > 0,
+      };
+    }
+    const liveRow = liveRows[0];
+
+    if (!await tapUnreadChatNameArea(context, liveRow, screenWidth)) {
+      return { state, tapped: false, stillOnChatList: true, targetStillVisible: true };
+    }
+    state = await dump(context.serial);
+
+    const remainsOnList =
+      Boolean(exactClickable(state.nodes, ["Chat"])) &&
+      !findChatComposer(state.nodes, screenHeight);
+    if (!remainsOnList) {
+      return { state, tapped: true, stillOnChatList: false, targetStillVisible: false };
+    }
+
+    const targetStillVisible = unreadChatRows(state.nodes, replyToEverything).some(row =>
+      row.status === targetRow.status &&
+      normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
+      normalizedText(row.displayName) === normalizedText(targetRow.displayName),
+    );
+    return { state, tapped: true, stillOnChatList: true, targetStillVisible };
   });
 }
 
@@ -737,7 +719,7 @@ async function runReplyUnreadChatsAttempt(
         row.displayName,
         "opening-chat",
         openResult.targetStillVisible
-          ? "the contact remained in the Unread list after two exact taps using fresh row bounds; no conversation opened."
+          ? "the contact remained in the Unread list after an exact tap on its live bounds; no conversation opened."
           : "the contact left the Unread list, but no conversation composer appeared to confirm it opened.",
         row.preview,
       );
@@ -834,12 +816,9 @@ async function runReplyUnreadChatsAttempt(
     }
     const verifiedIdentity = identityCheck.value;
     const contactKey = verifiedIdentity.username;
-    if (verifiedIdentity.identitySource === "profile-username") {
-      activeContact.verifiedUsername = verifiedIdentity.username;
-    }
     thread = verifiedIdentity.state;
     context.onLog(
-      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} username=@${verifiedIdentity.username} identitySource=${verifiedIdentity.identitySource} slotId=${slotId}`,
+      `[Reply attempt=${attemptId}] verified open chat=YES displayName=${JSON.stringify(verifiedIdentity.displayName)} identitySource=${verifiedIdentity.identitySource} historyKey=${JSON.stringify(contactKey)} slotId=${slotId}`,
     );
     const composer = verifiedIdentity.composer;
     const screenTranscript = visibleConversation(
@@ -882,7 +861,7 @@ async function runReplyUnreadChatsAttempt(
       verifiedIdentity.displayName,
     );
     context.onLog(
-      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact:@${contactKey}; priorReplies=${history.previousReplyCount}; linkAlreadySent=${history.sentReplies.some(entry => containsSnapchatBoundlusLink(entry.sentText))}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
+      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact=${JSON.stringify(contactKey)}; priorReplies=${history.previousReplyCount}; linkAlreadySent=${history.sentReplies.some(entry => containsSnapchatBoundlusLink(entry.sentText))}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
     );
     // Legacy name-only records remain separate, but must not block a reply
     // whose contact username was just obtained from the opened profile.
@@ -899,7 +878,7 @@ async function runReplyUnreadChatsAttempt(
       continue;
     }
     context.onLog(
-      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=@${contactKey} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
+      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${JSON.stringify(contactKey)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
     );
     context.onLog(
       `Reply to Unread Chats: preparing a role-labelled conversation with ${history.sentReplies.length} prior Luna reply record(s); next reply #${history.previousReplyCount + 1}.`,
@@ -1079,7 +1058,7 @@ async function runReplyUnreadChatsAttempt(
       enteredReply = composerBeforeSend.text.trim();
     }
     context.onLog(
-      `[Reply attempt=${attemptId}] replying to profile username=@${verifiedIdentity.username}; entering send action.`,
+      `[Reply attempt=${attemptId}] replying as ${JSON.stringify(verifiedIdentity.displayName)}; entering send action.`,
     );
     if (activeContact) activeContact.stage = "sending-reply";
     context.onLog(`[Reply attempt=${attemptId}] sending the text currently in the composer.`);
@@ -1140,7 +1119,7 @@ async function runReplyUnreadChatsAttempt(
         sentAt: new Date().toISOString(),
       });
       context.onLog(
-        `[Reply attempt=${attemptId}] outcome=sent-and-saved contact=@${contactKey} replyNumber=${record.replyNumber} slotId=${slotId}.`,
+        `[Reply attempt=${attemptId}] outcome=sent-and-saved contact=${JSON.stringify(contactKey)} replyNumber=${record.replyNumber} slotId=${slotId}.`,
       );
     } catch (error) {
       context.onLog(
@@ -1152,7 +1131,7 @@ async function runReplyUnreadChatsAttempt(
     const linksSent = countLinksInText(enteredReply);
     if (linksSent > 0) {
       context.onMetric?.("snapchat_links_sent", linksSent);
-      context.onLog(`[Reply attempt=${attemptId}] confirmed ${linksSent} link${linksSent === 1 ? "" : "s"} sent in @${contactKey}'s reply.`);
+      context.onLog(`[Reply attempt=${attemptId}] confirmed ${linksSent} link${linksSent === 1 ? "" : "s"} sent in the reply to ${JSON.stringify(contactKey)}.`);
     }
     const exitedToChatSurface = await exitSnapchatConversation(context).catch(() => false);
     if (!exitedToChatSurface) {
