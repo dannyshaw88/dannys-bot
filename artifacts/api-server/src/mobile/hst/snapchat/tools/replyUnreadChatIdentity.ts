@@ -1,10 +1,25 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, shortResourceId } from "../runtime";
+import { center, dump, shortResourceId, treeLacksSnapchat } from "../runtime";
 
 const GENERIC_CONTACT_LABEL =
   /^(?:avatar[_\s-]*container|profile[_\s-]*(?:image|picture|avatar)|user[_\s-]*(?:image|picture|avatar)|feed[_\s-].*|camera reply|chat|camera|call|video|audio|back|more|unread|new chat|search)$/i;
 const USERNAME_PATTERN = /^@?([a-z0-9._-]{3,15})$/i;
+/** Status-bar and system-window classes must never be read as a chat header. */
+const SYSTEM_SURFACE_PACKAGE = /systemui|com\.android\.(?:launcher|systemui)|com\.miui\.|com\.android\.providers/i;
+
+const isSystemSurfaceNode = (node: UiNode) =>
+  SYSTEM_SURFACE_PACKAGE.test(node.packageName) ||
+  /^status_?bar|system_icons|status_bar_container/i.test(shortResourceId(node));
+
+/** Bottom edge of the live status bar band, so header lookups stay below it. */
+function systemSurfaceBandBottom(nodes: UiNode[]): number {
+  let bottom = 0;
+  for (const node of nodes) {
+    if (isSystemSurfaceNode(node)) bottom = Math.max(bottom, node.bounds[3]);
+  }
+  return bottom;
+}
 
 export function isGenericContactLabel(value: string, node?: UiNode): boolean {
   const normalized = value.trim();
@@ -21,6 +36,7 @@ export function contactNameFromNode(node: UiNode): string | undefined {
     if (/^(?:\d+\s+)?new chats?$/i.test(value)) continue;
     if (/^(?:\d+\s+)?snaps?\s+and\s+chats?$/i.test(value)) continue;
     if (/^\d+\s*(?:s|sec|m|min|h|hr|d|day)s?$/i.test(value)) continue;
+    if (/^\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?$/i.test(value)) continue;
     return value;
   }
   return undefined;
@@ -46,9 +62,12 @@ export function findChatComposer(nodes: UiNode[], screenHeight: number): UiNode 
 
 /** Read the opened conversation, not the possibly stale Unread-list name. */
 export function openChatHeader(nodes: UiNode[], screenHeight: number): UiNode | undefined {
+  const systemBandBottom = systemSurfaceBandBottom(nodes);
   return nodes.filter(node =>
     node.bounds[3] > node.bounds[1] &&
     node.bounds[1] < screenHeight * 0.2 &&
+    node.bounds[1] >= systemBandBottom &&
+    !isSystemSurfaceNode(node) &&
     !/button|edittext/i.test(node.className) &&
     !/back|call|camera|video|audio|search|icon|button/i.test(shortResourceId(node)) &&
     Boolean(contactNameFromNode(node)),
@@ -160,6 +179,20 @@ export async function verifyUnreadConversationIdentity(
 ): Promise<VerifyUnreadConversationResult> {
   return android.withInputTransaction(context.serial, async () => {
     let state = await dump(context.serial);
+    // Never tap while the tree holds only system windows: the previous build read
+    // the status-bar clock as the chat header and tapped it, opening Android's
+    // notification shade instead of the contact's profile.
+    for (let attempt = 0; attempt < 3 && !context.isAborted() && treeLacksSnapchat(state); attempt++) {
+      await context.sleep(300, "exact");
+      state = await dump(context.serial);
+    }
+    if (treeLacksSnapchat(state)) {
+      return {
+        ok: false,
+        reason: "the screen tree carried no Snapchat content, so the chat header was not tapped",
+        state,
+      };
+    }
     const header = openChatHeader(state.nodes, screenHeight);
     if (!header) {
       return {

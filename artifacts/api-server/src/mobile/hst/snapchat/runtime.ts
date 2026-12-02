@@ -16,6 +16,18 @@ export function withSnapchatContext<T>(
 }
 
 export const shortResourceId = (node: UiNode) => node.resourceId.split("/").pop() ?? node.resourceId;
+
+/** Throttles the "tree carried no Snapchat windows" warning so a bad read does not spam the log. */
+let lastAppLessTreeWarningAt = 0;
+
+/**
+ * True when the tree lists packages but none of them is Snapchat, which means the
+ * dump only captured system windows instead of the app it was asked about.
+ */
+export function treeLacksSnapchat(state: UiState): boolean {
+  const packaged = state.nodes.filter(node => node.packageName.trim());
+  return packaged.length >= 2 && !packaged.some(node => /snapchat/i.test(node.packageName));
+}
 export const nodeLabel = (node: UiNode) => `${node.text} ${node.desc}`.trim();
 export function logAction(context: SnapchatContext, message: string): void {
   context.onLog(`[ACTION] ${message}`);
@@ -56,8 +68,26 @@ export async function dump(serial: string): Promise<UiState> {
     const xml = await android.dumpUi(serial).catch(() => "");
     return { xml, nodes: parseNodes(xml) };
   };
-  const state = await readFreshState();
+  let state = await readFreshState();
+  // UiAutomator sometimes hands back a tree with only the system windows (status
+  // bar plus an empty content root) while the app is still on screen. Re-read a
+  // couple of times before any caller treats such a tree as the real screen.
+  for (let attempt = 0; attempt < 2 && treeLacksSnapchat(state); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    state = await readFreshState();
+  }
   const context = snapchatContextStorage.getStore();
+  if (
+    context &&
+    context.serial === serial &&
+    treeLacksSnapchat(state) &&
+    Date.now() - lastAppLessTreeWarningAt > 10_000
+  ) {
+    lastAppLessTreeWarningAt = Date.now();
+    context.onLog(
+      `Snapchat screen read listed no Snapchat windows (${state.nodes.length} node(s), e.g. ${state.nodes.slice(0, 3).map(node => shortResourceId(node) || node.className).join(", ")}); only system surfaces came back.`,
+    );
+  }
   if (!context || context.serial !== serial || context.isAborted()) return state;
   return dismissIncomingCallIfPresent(context, state, readFreshState);
 }
