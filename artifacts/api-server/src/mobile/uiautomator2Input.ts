@@ -94,8 +94,7 @@ function startWorker(): Promise<Worker> {
     };
     const readyTimer = setTimeout(() => {
       const error = new Error("UiAutomator2 driver did not become ready within 30 seconds.");
-      settleReady(error);
-      child.kill();
+      current.retire(error);
     }, 30_000);
 
     const lines = createInterface({ input: child.stdout });
@@ -111,8 +110,7 @@ function startWorker(): Promise<Worker> {
         return;
       }
       if (message?.ready === false) {
-        settleReady(new Error(String(message.error || "UiAutomator2 could not start.")));
-        child.kill();
+        current.retire(new Error(String(message.error || "UiAutomator2 could not start.")));
         return;
       }
       const pending = current.pending.get(String(message?.id ?? ""));
