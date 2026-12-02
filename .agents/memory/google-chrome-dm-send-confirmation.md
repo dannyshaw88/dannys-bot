@@ -13,3 +13,7 @@ description: Durable rules for confirming a sent DM in the standalone Google Chr
 - Every function passed to `page.evaluate` is serialised into the page, so it must be self-contained and must not reference module-scope helpers or constants.
 - **Why:** the offline fixture calls these functions in-process, so helper-based versions passed every test while being guaranteed to throw `ReferenceError` inside the real browser frame.
 - **How to apply:** keep browser functions self-contained (inline the helpers), and keep the detached-function guard in the Send DMs test that rebuilds each function with `new Function("return (" + fn.toString() + ")")()` before calling it.
+
+- Facebook's newer profile-launched empty chat uses a second visible recipient heading and a "Learn more about end-to-end encryption" control instead of the older new-message notice; only accept it as empty after settling and when no message rows exist.
+- **Why:** the newer Messenger panel caused valid first-time recipients to remain unclassified, so the safety check skipped before typing.
+- **How to apply:** preserve message-row detection as higher priority, require both exact structural markers in the same chat, and keep all other unknown states fail-closed.

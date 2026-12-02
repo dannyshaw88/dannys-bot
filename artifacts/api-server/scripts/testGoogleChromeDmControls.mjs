@@ -377,11 +377,24 @@ const {
     getBoundingClientRect: () => ({ width: 10, height: 10 }),
     getAttribute: () => null,
   };
-  let rows = [], busy = [], otherEditors = [];
+  const heading = text => ({
+    innerText: text, textContent: text,
+    getBoundingClientRect: () => ({ width: 100, height: 20 }),
+    style: { display: "block", visibility: "visible" },
+  });
+  const encryptionNotice = {
+    innerText: "Learn more",
+    textContent: "Learn more",
+    getAttribute: attr => attr === "aria-label" ? "Learn more about end-to-end encryption" : null,
+    getBoundingClientRect: () => ({ width: 67, height: 17 }),
+    style: { display: "block", visibility: "visible" },
+  };
+  let rows = [], busy = [], otherEditors = [], headings = [], buttons = [close];
   const panel = {
     innerText: "",
     querySelectorAll: selector => selector.includes("contenteditable") ? [composer, ...otherEditors]
-      : selector.includes("button") ? [close]
+      : selector.includes("h1") || selector.includes("[role='heading']") ? headings
+      : selector.includes("button") ? buttons
       : selector.includes("data-message-id") ? rows : busy,
   };
   composer.parentElement = panel;
@@ -405,6 +418,30 @@ const {
   panel.innerText += " Check Link Below to Talk with me https://comechat.vip/mex12omi";
   assert.equal(inspect(composer, "Haven rose"), "empty",
     "profile text beside the explicit new-thread notice does not block the composer");
+  panel.innerText = "Messages Dahlia Mae Messages and calls are secured with end-to-end encryption.";
+  headings = [heading("Dahlia Mae"), heading("Dahlia Mae")];
+  buttons = [close, encryptionNotice];
+  delete composer.__auraDmEmptySince;
+  assert.equal(inspect(composer, "Dahlia Mae"), false,
+    "the newer profile-only empty chat must remain settled before it is accepted");
+  composer.__auraDmEmptySince = Date.now() - 2500;
+  assert.equal(inspect(composer, "Dahlia Mae"), "empty",
+    "recognize the exported Facebook layout with two recipient headings and the encryption control");
+  headings = [heading("Dahlia Mae")];
+  delete composer.__auraDmEmptySince;
+  assert.equal(inspect(composer, "Dahlia Mae"), false,
+    "the new-thread marker is insufficient without both recipient headings");
+  headings = [heading("Dahlia Mae"), heading("Dahlia Mae")];
+  buttons = [close];
+  assert.equal(inspect(composer, "Dahlia Mae"), false,
+    "the new-thread marker is insufficient without the exact encryption control");
+  buttons = [close, encryptionNotice];
+  rows = [row("Earlier message")];
+  assert.equal(inspect(composer, "Dahlia Mae"), "existing",
+    "a prior message still blocks sending even when the empty-state markers are present");
+  rows = [];
+  headings = [];
+  buttons = [close];
   panel.innerText = "Haven rose 1.3K people follow this Model. When you send a message, Haven rose will see your public info.";
   rows = [row("Previous conversation message")];
   assert.equal(inspect(composer, "Haven rose"), "existing",
@@ -414,6 +451,7 @@ const {
     "Haven rose 1.3K people follow this Model. When you send a message, Haven rose will see your public info.",
     true,
   )];
+  composer.__auraDmEmptySince = Date.now() - 2500;
   assert.equal(inspect(composer, "Haven rose"), "empty",
     "a profile-information card inside a generic row does not override the new-thread notice");
   rows = [row("You sent: Hello there")];

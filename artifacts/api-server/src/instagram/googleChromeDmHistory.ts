@@ -190,6 +190,31 @@ export function inspectGoogleChromeDmHistory(element: any, expectedName = ""): "
     element.__auraDmEmptySince ??= Date.now();
     return Date.now() - element.__auraDmEmptySince >= 2000 ? "empty" : false;
   }
+
+  // Facebook's newer profile-launched Messenger panel replaces the old
+  // "When you send a message..." notice with a centered recipient card and an
+  // end-to-end-encryption information control. Require both visible recipient
+  // headings (chat header + centered new-thread card), the exact encryption
+  // control, and the already-checked absence of message rows before accepting
+  // this as an empty thread.
+  const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ").trim().toLowerCase();
+  const expected = normalize(expectedName);
+  const recipientHeadings = (Array.from(chatPanel.querySelectorAll(
+    "h1,h2,h3,h4,h5,h6,[role='heading']",
+  )) as any[]).filter((node: any) => visible(node) &&
+    normalize(String(node.innerText || node.textContent || "")) === expected);
+  const hasEncryptionNotice = (Array.from(chatPanel.querySelectorAll("button,[role='button']")) as any[])
+    .some((button: any) => visible(button) && [
+      button.getAttribute("aria-label"), button.getAttribute("title"),
+      button.innerText, button.textContent,
+    ].some(label => /^learn more about end-to-end encryption$/i.test(
+      String(label ?? "").replace(/\s+/g, " ").trim(),
+    )));
+  if (expected && recipientHeadings.length >= 2 && hasEncryptionNotice) {
+    element.__auraDmEmptySince ??= Date.now();
+    return Date.now() - element.__auraDmEmptySince >= 2000 ? "empty" : false;
+  }
   delete element.__auraDmEmptySince;
   return false;
 }
