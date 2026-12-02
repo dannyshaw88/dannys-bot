@@ -1985,6 +1985,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // trick as the PNG endpoint, but doubly important here: if the display
       // actually powers off, screenrecord stops producing frames entirely.
       let screenTimeoutLeaseHeld = false;
+      let displayReadinessComplete = false;
+      let rearmCurrentInitialStall: (() => void) | null = null;
       // Start the display check immediately after ADB readiness, not after
       // reading/updating the timeout lease. These independent ADB operations
       // can overlap and otherwise add their full round-trip time to first video.
@@ -1998,6 +2000,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             ensureScreenOnError = error?.message ?? String(error);
           }
         }
+        displayReadinessComplete = true;
+        rearmCurrentInitialStall?.();
         mirrorDiagnostic(serial, "display readiness completed alongside stream cleanup", {
           elapsedMs: elapsed(),
           screenOnBefore,
@@ -2333,6 +2337,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         let stderrOut = "";
         const childStartedAt = Date.now();
         let firstIdrSeen = false;
+        let sawRealFrame = false;
         let h264ScanTail = Buffer.alloc(0);
         const chunkContainsIdr = (chunk: Buffer): boolean => {
           const scan = Buffer.concat([h264ScanTail, chunk]);
@@ -2368,11 +2373,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // again, so the client still gets a single fresh notice per episode.
         // Stall threshold — three tiers:
         //
-        //  1. No real frame yet (only SPS/PPS headers received, chunk ≤ ~500 B):
-        //     Restart at 8 s.  This is the MIUI/Instagram DRM scenario: scrcpy
-        //     sends the codec headers then freezes because the secure surface
-        //     blocks capture.  We want to restart quickly so the mirror catches
-        //     up rather than sitting blank until the user notices.
+        //  1. No real frame yet: allow up to 10 s while the display is waking,
+        //     then use a 4 s recovery window. A sleeping panel must not cause
+        //     repeated restarts before wake completes.
         //
         //  2. Real frames were flowing + automation cycle is active:
         //     Wait 30 s.  UIAutomator accessibility dumps take 1–2 s each and
@@ -2382,15 +2385,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         //  3. Real frames were flowing + no automation:
         //     6 s.  Normal idle mirror watchdog.
         //
-        // A "real frame" is any chunk > 512 B (SPS/PPS on this device is
-        // 117 B; a real IDR frame is typically 30–200 KB).
-        let sawRealFrame = false;
+        // A complete IDR is definitive frame evidence. The size check below
+        // remains as a fallback for non-IDR frame streams and transport chunks.
         const stallThresholdMs = () => {
-          // No real IDR frame yet — MIUI DRM is likely blocking capture.
-          // Restart aggressively (4 s) so each restart has a short window to
-          // catch a real frame before DRM re-engages.  This is faster than the
-          // original 6 s constant timeout, giving more frequent catch attempts.
-          if (!sawRealFrame) return 4_000;
+          // Give the panel time to wake before restarting a capture that
+          // started concurrently. Once readiness completes, return to the
+          // shorter no-frame recovery window.
+          if (!sawRealFrame) return displayReadinessComplete ? 4_000 : 10_000;
           // Real frames were flowing + automation active — UIAutomator dumps
           // can cause legitimate 3–5 s gaps between frames.  Wait patiently.
           return automationCycleInProgress.has(serial) ? 30_000 : 6_000;
@@ -2431,6 +2432,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             try { child.kill(); } catch { /* ignore — close handler restarts */ }
           }, ms);
         };
+        const rearmInitialStallForDisplayReady = () => {
+          if (!sawRealFrame) armStall(stallThresholdMs());
+        };
+        rearmCurrentInitialStall = rearmInitialStallForDisplayReady;
         armStall(stallThresholdMs());
 
         child.stdout.on("data", (chunk: Buffer) => {
@@ -2449,6 +2454,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           lastSourceByteAt = Date.now();
           if (!firstIdrSeen && chunkContainsIdr(chunk)) {
             firstIdrSeen = true;
+            sawRealFrame = true;
             mirrorDiagnostic(serial, "screenrecord emitted first H.264 IDR frame", {
               elapsedMs: elapsed(),
               processAgeMs: Date.now() - childStartedAt,
@@ -2534,6 +2540,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         });
         child.on("close", (code, signal) => {
           if (stallTimer) clearTimeout(stallTimer);
+          if (rearmCurrentInitialStall === rearmInitialStallForDisplayReady) {
+            rearmCurrentInitialStall = null;
+          }
           currentChild = null;
           mirrorDiagnostic(serial, "screenrecord process exited", {
             exitCode: code,
@@ -2581,6 +2590,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           if (automationCycleInProgress.has(serial)) {
             logger.info({ serial, restartCount, code, bytesTotal }, "[mobile-video] screenrecord cycle ended — restarting");
           }
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({
+              info: "H.264 resync — screenrecord process restarted; waiting for a fresh keyframe",
+            }));
+          }
           spawnStream();
         });
       };
@@ -2624,10 +2638,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       videoSessionWS.set(serial, ws);
       logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: pkill stale screenrecord done");
 
-      await displayReadinessPromise;
-
       logger.info({ serial, elapsedMs: elapsed(), adbPath }, "[mobile-video] timing: about to spawn screenrecord");
       spawnStream();
+      // Capture can initialize while the display wake/check is still in flight.
+      // Waiting here made an already-slow wake path directly delay the first
+      // H.264 data, even though screenrecord can be started before the panel is
+      // confirmed on.
+      void displayReadinessPromise;
     });
   });
 
