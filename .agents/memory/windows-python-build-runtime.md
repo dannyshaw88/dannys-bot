@@ -5,8 +5,8 @@ description: Bootstrapping temporary Python for Windows installer builds
 
 # Windows Python build runtime
 
-**Rule:** the Windows installer build must verify the temporary Python executable and pip after setup; an installer exit code of zero is not enough. Preserve the installer log and include its final lines when the executable is missing.
+**Rule:** use an existing 64-bit `py -3` interpreter when it has pip; otherwise use the pinned Python NuGet package in a temporary folder. Verify the executable and pip before installing build dependencies.
 
-**Why:** the Python installer reported success on a Windows build machine but did not create the expected `python.exe`, leaving no diagnostics beyond the misleading exit code.
+**Why:** the standard Python installer reported exit code zero on the Windows build machine but created neither the expected runtime nor its requested log. The NuGet package is specifically published for build scenarios and includes pip without a system-wide install.
 
-**How to apply:** invoke the installer with a native argument array, keep the runtime isolated from the system PATH, and check the target executable plus `python -m pip --version` before installing build dependencies.
+**How to apply:** keep the fallback version pinned by SHA-256, extract the package under the temporary build tools directory, and check `python --version` plus `python -m pip --version` before installing build dependencies.

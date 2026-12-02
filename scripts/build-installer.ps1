@@ -19,9 +19,38 @@ function Invoke-Step {
 function Get-BuildPython {
   $Version = "3.14.10"
   $InstallRoot = Join-Path $env:TEMP "AuraFarmingBuildTools\Python-$Version"
-  $PythonExe = Join-Path $InstallRoot "python.exe"
-  $Installer = Join-Path $env:TEMP "python-$Version-amd64.exe"
-  $InstallerLog = Join-Path $env:TEMP "python-$Version-install.log"
+  $PythonExe = Join-Path $InstallRoot "tools\python.exe"
+
+  # Preserve the existing build path for machines that already have Python.
+  # The previous script used `py -3`; resolve that interpreter to an explicit
+  # executable path so the later pip and PyInstaller calls use the same Python.
+  if (Get-Command py -ErrorAction SilentlyContinue) {
+    $LauncherOutput = @(
+      & py -3 -c "import struct, sys; print(sys.executable if struct.calcsize('P') == 8 else '')" 2>$null
+    )
+    $LauncherExitCode = $LASTEXITCODE
+    $SystemPython = if ($LauncherOutput.Count -gt 0) {
+      [string]$LauncherOutput[-1]
+    } else {
+      ""
+    }
+    $SystemPython = $SystemPython.Trim()
+    if ($LauncherExitCode -eq 0 -and $SystemPython -and (Test-Path $SystemPython -PathType Leaf)) {
+      & $SystemPython -m pip --version *> $null
+      if ($LASTEXITCODE -eq 0) {
+        Write-Host "Using existing 64-bit Python for the build: $SystemPython" -ForegroundColor Green
+        return $SystemPython
+      }
+    }
+  }
+
+  if (-not [Environment]::Is64BitOperatingSystem) {
+    throw "The Windows installer build requires 64-bit Windows."
+  }
+
+  $Archive = Join-Path $env:TEMP "python-$Version-nuget.zip"
+  $PackageUrl = "https://api.nuget.org/v3-flatcontainer/python/$Version/python.$Version.nupkg"
+  $ExpectedPackageSha256 = "F54BA67C9951C3D773EA47D2BB095150C037C399F0423A968BCDA22809241784"
 
   if (Test-Path $PythonExe -PathType Leaf) {
     $InstalledVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
@@ -31,67 +60,41 @@ function Get-BuildPython {
         return $PythonExe
       }
     }
-    Remove-Item -Recurse -Force $InstallRoot
   }
 
-  if (-not [Environment]::Is64BitOperatingSystem) {
-    throw "The Windows installer build requires 64-bit Windows."
-  }
-
-  Write-Host "Downloading Python $Version into the temporary build folder. It will not be installed system-wide or added to PATH." -ForegroundColor Yellow
+  Write-Host "Downloading the Python $Version build package into the temporary build folder. It will not be installed system-wide or added to PATH." -ForegroundColor Yellow
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   Invoke-WebRequest `
-    -Uri "https://www.python.org/ftp/python/$Version/python-$Version-amd64.exe" `
-    -OutFile $Installer
+    -Uri $PackageUrl `
+    -OutFile $Archive
 
-  $ExpectedInstallerSha256 = "92480239264744FE0386A1BD8275786FEFA126E3129E56A68E22B52C73329965"
-  $ActualInstallerSha256 = (Get-FileHash -Path $Installer -Algorithm SHA256).Hash
-  if ($ActualInstallerSha256 -ne $ExpectedInstallerSha256) {
-    Remove-Item -Force $Installer -ErrorAction SilentlyContinue
-    throw "The downloaded Python installer failed its SHA-256 verification."
+  $ActualPackageSha256 = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash
+  if ($ActualPackageSha256 -ne $ExpectedPackageSha256) {
+    Remove-Item -Force $Archive -ErrorAction SilentlyContinue
+    throw "The downloaded Python build package failed its SHA-256 verification."
   }
 
   if (Test-Path $InstallRoot) {
     Remove-Item -Recurse -Force $InstallRoot
   }
   New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
-  Remove-Item -Force $InstallerLog -ErrorAction SilentlyContinue
-  $Arguments = @(
-    "/quiet"
-    "/log"
-    $InstallerLog
-    "InstallAllUsers=0"
-    "TargetDir=$InstallRoot"
-    "Include_launcher=0"
-    "Include_test=0"
-    "Include_pip=1"
-    "Include_doc=0"
-    "Include_dev=0"
-    "Include_tcltk=0"
-    "PrependPath=0"
-    "Shortcuts=0"
-  )
-  # Invoke the installer directly so PowerShell passes the argument array using
-  # its native-process quoting rules. Start-Process joins arrays into one string,
-  # which can silently misparse TargetDir paths when the Windows user name has
-  # spaces (the installer can still return exit code 0 without creating Python).
-  & $Installer @Arguments
-  $InstallerExitCode = $LASTEXITCODE
-  if ($InstallerExitCode -ne 0 -or -not (Test-Path $PythonExe -PathType Leaf)) {
-    $LogTail = if (Test-Path $InstallerLog -PathType Leaf) {
-      (Get-Content $InstallerLog -Tail 30 -ErrorAction SilentlyContinue) -join [Environment]::NewLine
-    } else {
-      "Installer log was not created at $InstallerLog."
-    }
-    throw "The temporary Python build runtime was not found at $PythonExe (installer exit code $InstallerExitCode).`n$LogTail"
+  Expand-Archive -Force -Path $Archive -DestinationPath $InstallRoot
+  Remove-Item -Force $Archive -ErrorAction SilentlyContinue
+
+  if (-not (Test-Path $PythonExe -PathType Leaf)) {
+    throw "The Python build package did not contain its expected interpreter: $PythonExe"
   }
 
+  $InstalledVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $InstalledVersion -ne "Python $Version") {
+    throw "The temporary Python runtime reported an unexpected version: $InstalledVersion"
+  }
   & $PythonExe -m pip --version *> $null
   if ($LASTEXITCODE -ne 0) {
-    throw "Python was installed at $PythonExe, but pip is unavailable. Installer log: $InstallerLog"
+    throw "The temporary Python runtime was unpacked at $PythonExe, but pip is unavailable."
   }
 
-  Remove-Item -Force $Installer -ErrorAction SilentlyContinue
+  Write-Host "Verified temporary Python and pip: $PythonExe" -ForegroundColor Green
 
   return $PythonExe
 }
