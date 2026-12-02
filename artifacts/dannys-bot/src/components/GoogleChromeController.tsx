@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, X, Download, FileSearch, Copy, FileDown, RefreshCw } from "lucide-react";
+import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -515,9 +515,6 @@ export function GoogleChromeController() {
                 <Settings className="h-4 w-4" />
                 Google Chrome settings
               </DialogTitle>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSettingsOpen(false)} aria-label="Close settings">
-                <X className="h-4 w-4" />
-              </Button>
             </div>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto space-y-5 pr-1">
