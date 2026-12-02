@@ -19,9 +19,11 @@ Conversation exit uses two Android Back presses separated by exactly one request
 
 Store one conversation per current account username and contact username. Merge sent replies and genuine failed attempts into that conversation, label each sender, and timestamp every event. Show conversations newest first, with each conversation's messages oldest first; failed sends must say `FAILED` with a reason. Do not store unread-list scans, Spotlight/media-only rows, false Delivered entries, or run-ended noise as conversation records. For incoming messages without Snapchat-provided timestamps, show when the message was observed rather than implying it was sent then. The bundled conversation store is canonical; legacy copies are not active history, and clearing a slot must clear that slot's records from both.
 
-**Why:** the user explicitly asked for one simple, timestamped conversation per contact instead of split reply/audit entries, with only real conversation activity.
+When a chat has multiple incoming messages since its last confirmed Luna reply, identify all of those messages in chronological order and ask Luna to answer them together in one reply. Do not treat the newest message as the only reply target. Use the last sent reply visible in the transcript when possible; otherwise compare against its saved incoming-message snapshot to exclude messages already answered.
 
-**How to apply:** keep exports and Luna's prior-reply context sourced from the same conversation records; preserve exact sent times, use `HH:MM-DD/MM/YYYY`, order conversations newest-first and messages within each conversation oldest-first, and keep clearing slot-scoped.
+**Why:** the user explicitly asked for one simple, timestamped conversation per contact instead of split reply/audit entries, and requires each separate unread message since the prior reply to be answered even when Snapchat renders each as its own row.
+
+**How to apply:** keep exports and Luna's prior-reply context sourced from the same conversation records; preserve exact sent times, use `HH:MM-DD/MM/YYYY`, order conversations newest-first and messages within each conversation oldest-first, keep clearing slot-scoped, and pass the full unanswered incoming batch to Luna.
 
 Open Chat once, wait for the Unread tab to appear, and tap Unread once. After exiting a replied conversation, the Unread filter remains selected; dump the list and continue without tapping Chat or Unread again. Choose eligible rows using their visible new-message markers.
 

@@ -27,6 +27,7 @@ import {
   normalizeSnapchatContactLabel,
   stripSnapchatPeerNamePrefix,
 } from "./replyUnreadChatText";
+import { labelConversationForLuna } from "./snapchatPendingMessages";
 import {
   contactNameFromNode,
   findChatComposer,
@@ -162,33 +163,6 @@ function visibleConversation(
       return true;
     })
     .slice(-25);
-}
-
-function labelConversationForLuna(
-  transcript: string[],
-  sentReplies: Array<{ sentText: string }>,
-): { transcript: string[]; latestIncomingMessage: string } {
-  const knownLunaMessages = new Set(sentReplies.map(reply => comparableMessageText(reply.sentText)));
-  const labelled = transcript.flatMap(line => {
-    const text = line.trim();
-    if (!text) return [];
-    const explicitLuna = text.match(/^(?:luna|you|me)(?:\s+sent|\s+said)?\s*:\s*(.+)$/i);
-    const explicitContact = text.match(/^(?:contact|received|from [^:]+)(?:\s+sent|\s+said)?\s*:\s*(.+)$/i);
-    const message = explicitLuna?.[1]?.trim() ?? explicitContact?.[1]?.trim() ?? text;
-    const fromLuna = Boolean(explicitLuna) || (
-      !explicitContact && knownLunaMessages.has(comparableMessageText(message))
-    );
-    return [{
-      sender: fromLuna ? "Luna" as const : "Contact" as const,
-      text: message,
-      labelled: `${fromLuna ? "Luna" : "Contact"}: ${message}`,
-    }];
-  });
-  const latestIncomingMessage = [...labelled].reverse().find(message => message.sender === "Contact")?.text ?? "";
-  return {
-    transcript: labelled.map(message => message.labelled),
-    latestIncomingMessage,
-  };
 }
 
 function formatKeyboardFailureDiagnostic(
@@ -437,12 +411,12 @@ async function generateContextualReply(
   peer: string,
   transcript: string[],
   history: ReturnType<typeof getSnapchatReplyHistory>,
-  latestIncomingMessage: string,
+  incomingMessages: string[],
 ): Promise<string> {
   const settings = await storage.getGlobalSettings();
   const apiKey = String((settings as any).openaiApiKey ?? "").trim() || (process.env.OPENAI_API_KEY ?? "").trim();
   if (!apiKey) throw new Error("Add an OpenAI API key in Settings → Security.");
-  return generateSnapchatLunaReply(apiKey, goal, peer, transcript, history, latestIncomingMessage);
+  return generateSnapchatLunaReply(apiKey, goal, peer, transcript, history, incomingMessages);
 }
 
 export async function runReplyUnreadChats(context: SnapchatContext): Promise<void> {
@@ -872,11 +846,11 @@ async function runReplyUnreadChatsAttempt(
     // Legacy name-only records remain separate, but must not block a reply
     // whose contact username was just obtained from the opened profile.
     const modelContext = labelConversationForLuna(transcript, history.sentReplies);
-    if (!modelContext.latestIncomingMessage) {
+    if (!modelContext.unansweredIncomingMessages.length) {
       recordNotReplied(
         row.displayName,
         "reading-conversation",
-        "no incoming contact message could be identified in the visible conversation.",
+        "no unanswered incoming contact message could be identified since the last confirmed Luna reply.",
         transcript,
       );
       await exitSnapchatConversation(context).catch(() => false);
@@ -884,7 +858,7 @@ async function runReplyUnreadChatsAttempt(
       continue;
     }
     context.onLog(
-      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
+      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} unansweredIncoming=${JSON.stringify(modelContext.unansweredIncomingMessages)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
     );
     context.onLog(
       `Reply to Unread Chats: preparing a role-labelled conversation with ${history.sentReplies.length} prior Luna reply record(s); next reply #${history.previousReplyCount + 1}.`,
@@ -927,7 +901,7 @@ async function runReplyUnreadChatsAttempt(
         contactKey,
         modelContext.transcript,
         history,
-        modelContext.latestIncomingMessage,
+        modelContext.unansweredIncomingMessages,
       );
     } catch (error) {
       recordNotReplied(

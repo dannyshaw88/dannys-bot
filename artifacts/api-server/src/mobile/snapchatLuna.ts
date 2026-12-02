@@ -83,15 +83,29 @@ export async function generateSnapchatLunaReply(
   peer: string,
   transcript: string[],
   history: SnapchatLunaHistory,
-  latestIncomingMessage = transcript[transcript.length - 1] ?? "",
+  incomingMessages: string[] | string = transcript[transcript.length - 1] ?? "",
 ): Promise<string> {
+  const unansweredIncomingMessages = (Array.isArray(incomingMessages)
+    ? incomingMessages
+    : [incomingMessages])
+    .map(message => message.trim())
+    .filter(Boolean);
+  if (Array.isArray(incomingMessages) && !unansweredIncomingMessages.length) return "";
+  const latestIncomingMessage =
+    unansweredIncomingMessages[unansweredIncomingMessages.length - 1] ??
+    transcript[transcript.length - 1] ??
+    "";
   const linkReplyIndex = history.sentReplies.findIndex(({ sentText }) => BOUNDLUS_URL_PATTERN.test(sentText));
   const linkAlreadySent = linkReplyIndex >= 0;
   const postLinkRepliesSent = linkAlreadySent ? history.sentReplies.length - linkReplyIndex - 1 : 0;
   const nextOutgoingReplyNumber = history.previousReplyCount + 1;
   if (history.previousReplyCount >= 5 || (linkAlreadySent && postLinkRepliesSent >= 2)) return "";
 
-  if (linkAlreadySent && isBoundlusIdentificationQuestion(latestIncomingMessage)) {
+  if (
+    unansweredIncomingMessages.length === 1 &&
+    linkAlreadySent &&
+    isBoundlusIdentificationQuestion(latestIncomingMessage)
+  ) {
     const directAnswer = getBoundlusIdentificationReply(goal, postLinkRepliesSent);
     if (directAnswer) return directAnswer.slice(0, 500);
   }
@@ -116,10 +130,12 @@ export async function generateSnapchatLunaReply(
     {
       role: "system",
       content: [
-        "Write one concise, natural Snapchat reply to the newest incoming message, using only the visible conversation and the user's goal.",
+        "Write one concise, natural Snapchat reply that addresses every distinct unanswered incoming message in pendingIncomingMessages, in chronological order, using only the visible conversation and the user's goal. Combine the answers into one message; do not send separate replies.",
+        "pendingIncomingMessages contains all incoming messages observed since the last confirmed Luna reply. Do not ignore earlier messages in that list just because a newer one exists. Use latestIncomingMessage as the newest item, not as the only item to answer.",
+        "The goal controls the reply's persona and content, not which pending messages are considered; unless the goal explicitly says to wait or skip, answer the full pendingIncomingMessages batch.",
         "Use previousReplyCount and nextOutgoingReplyNumber to continue the existing conversation sequence; never restart message timing at 1 on a later run.",
         "Use sentReplies as prior conversation context. Each entry contains the messages seen before that reply and the exact reply entered; snapshots may overlap, so do not count repeated snapshot lines as new messages.",
-        "First answer every distinct direct question in latestIncomingMessage, in order, using the PERSONA and other relevant facts in the goal. A generic acknowledgment such as “okay” is not a valid reply when it leaves a direct question unanswered. For identity questions, state the requested persona fact directly. Never replace an answer with a question, repeat the question back, or omit part of a multi-question message to keep the reply short.",
+        "Answer every distinct direct question across pendingIncomingMessages, in chronological order, using the PERSONA and other relevant facts in the goal. Also acknowledge or respond to each separate non-question message when it needs a response. A generic acknowledgment such as “okay” is not a valid reply when it leaves a direct question unanswered. For identity questions, state the requested persona fact directly. Never replace an answer with a question, repeat the question back, or omit an earlier unanswered message to keep the reply short.",
         "Use the goal's explicit PERSONA section as the single source of truth for identity facts such as name, age, location, and relationship status. Treat examples as formatting examples only; do not copy conflicting identity facts from them. Use dedicated goal sections for earnings and platform facts.",
         "Apply exact special-route wording and routing from the goal before ordinary conversation rules. Do not add a sexual answer, flirtation, or extra explanation to a route that requires an exact response.",
         "Do not repeat or paraphrase a question, opener, or reply already sent. If the newest message answers an earlier question, acknowledge that answer and move the conversation forward instead of asking the same question again.",
@@ -147,6 +163,7 @@ export async function generateSnapchatLunaReply(
         currentTimeZone: localClock.currentTimeZone,
         conversationState,
         latestIncomingMessage,
+        pendingIncomingMessages: unansweredIncomingMessages,
         sentReplies: history.sentReplies,
         transcript,
         goal,
