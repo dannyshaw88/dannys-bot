@@ -20,6 +20,7 @@ type Worker = {
   nextId: number;
   stderr: string;
   closed: boolean;
+  retire: (error: Error) => void;
 };
 
 let worker: Worker | null = null;
@@ -75,6 +76,7 @@ function startWorker(): Promise<Worker> {
       nextId: 0,
       stderr: "",
       closed: false,
+      retire: () => {},
     };
     worker = current;
 
@@ -136,6 +138,11 @@ function startWorker(): Promise<Worker> {
       }
       current.pending.clear();
     };
+    current.retire = (error: Error) => {
+      if (current.closed) return;
+      closeWithError(error);
+      if (child.exitCode === null && !child.killed) child.kill();
+    };
 
     child.once("error", error => closeWithError(error));
     child.once("close", code => {
@@ -152,7 +159,11 @@ function startWorker(): Promise<Worker> {
 }
 
 async function getWorker(): Promise<Worker> {
-  if (worker && !worker.closed && worker.readySettled) return worker;
+  if (workerStarting) return workerStarting;
+  if (worker && !worker.closed && worker.readySettled) {
+    if (!worker.child.stdin.destroyed && worker.child.exitCode === null) return worker;
+    worker.retire(new Error("UiAutomator2 worker input stream was already closed; starting a fresh worker."));
+  }
   if (!workerStarting) {
     workerStarting = startWorker().finally(() => {
       workerStarting = null;
@@ -168,24 +179,43 @@ export async function runUiautomator2Input(
 ): Promise<any> {
   const worker = await getWorker();
   await worker.ready;
-  if (worker.closed) throw new Error("UiAutomator2 driver is not running.");
+  if (worker.closed || worker.child.stdin.destroyed || worker.child.exitCode !== null) {
+    const error = new Error("UiAutomator2 driver input stream is closed.");
+    worker.retire(error);
+    throw error;
+  }
 
   const id = String(++worker.nextId);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      const error = new Error(`UiAutomator2 ${action.action} timed out.`);
-      worker.child.kill();
-      reject(error);
+      const error = new Error(
+        `UiAutomator2 ${action.action} timed out after ${timeoutMs}ms (serial=${serial}).`,
+      );
+      const pending = worker.pending.get(id);
+      if (pending) {
+        worker.pending.delete(id);
+        clearTimeout(pending.timer);
+        pending.reject(error);
+      }
+      worker.retire(
+        new Error(
+          `UiAutomator2 worker retired after ${action.action} timed out on serial=${serial}; ` +
+          `other in-flight input may also have been interrupted.`,
+        ),
+      );
     }, timeoutMs);
     worker.pending.set(id, { resolve, reject, timer });
     const payload = JSON.stringify({ ...action, id, serial });
-    worker.child.stdin.write(payload + "\n", error => {
-      if (!error) return;
-      const pending = worker.pending.get(id);
-      if (!pending) return;
-      worker.pending.delete(id);
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    });
+    try {
+      if (worker.child.stdin.destroyed || !worker.child.stdin.writable) {
+        worker.retire(new Error("UiAutomator2 worker input stream is not writable."));
+        return;
+      }
+      worker.child.stdin.write(payload + "\n", error => {
+        if (error) worker.retire(error);
+      });
+    } catch (error) {
+      worker.retire(error instanceof Error ? error : new Error(String(error)));
+    }
   });
 }
