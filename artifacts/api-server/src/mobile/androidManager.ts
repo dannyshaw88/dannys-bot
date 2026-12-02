@@ -12779,6 +12779,14 @@ async function _uiDumpOnce(
         try { onDiagnostic(message); } catch { /* diagnostics must not affect the UI dump */ }
       }
     : undefined;
+  // A failed dump is reported through both channels: the caller's optional
+  // callback and the server log. Callers such as the Snapchat runtime pass no
+  // callback, and without the log a failed dump is indistinguishable from "the
+  // app is not on screen" in the saved device log.
+  const reportFailure = (message: string) => {
+    report?.(message);
+    logger.warn({ serial }, `[mobile-dump] ${message}`);
+  };
   // CRITICAL: use async spawn (not spawnSync) so the Node event loop stays
   // free during the UIAutomator dump. spawnSync was blocking the entire
   // event loop, preventing the video WebSocket from flushing frames to the
@@ -12820,12 +12828,12 @@ async function _uiDumpOnce(
       ].filter(Boolean).join(", ");
       const outputSuffix = output ? `; ${output}` : "";
       if (completed.timedOut) {
-        report?.(`ADB ${phase} timed out after ${timeoutMs}ms${outputSuffix}`);
+        reportFailure(`ADB ${phase} timed out after ${timeoutMs}ms${outputSuffix}`);
       } else if (completed.spawnError) {
-        report?.(`ADB ${phase} could not start: ${completed.spawnError.slice(0, 300)}`);
+        reportFailure(`ADB ${phase} could not start: ${completed.spawnError.slice(0, 300)}`);
       } else if (!completed.ok) {
         const signal = completed.signal ? `, signal=${completed.signal}` : "";
-        report?.(`ADB ${phase} failed: exit=${completed.exitCode ?? "unknown"}${signal}${outputSuffix}`);
+        reportFailure(`ADB ${phase} failed: exit=${completed.exitCode ?? "unknown"}${signal}${outputSuffix}`);
       } else {
         report?.(`ADB ${phase} completed: exit=0${outputSuffix}`);
       }
@@ -12835,7 +12843,10 @@ async function _uiDumpOnce(
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(adb, args, {
-        stdio: report ? ["ignore", "pipe", "pipe"] : "ignore",
+        // Always capture output: `uiautomator dump` exits 0 while printing
+        // "ERROR: could not get idle state.", and that text is the only sign
+        // that no fresh document was written for this dump.
+        stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -12867,17 +12878,34 @@ async function _uiDumpOnce(
     }, timeoutMs);
   });
 
+  // A stale document must never be read back as this dump's result. Clear both
+  // copies first: when `uiautomator dump` fails it leaves the previous on-device
+  // file untouched, and when `adb pull` fails it leaves the previous HOST copy
+  // untouched. Reading either one hands the caller an older screen's tree, which
+  // is why a Snapchat account check could see a MIUI launcher dump (captured
+  // before Snapchat opened) and report "the app never reached a known screen".
+  try { fs.unlinkSync(tmpHost); } catch { /* no previous host copy is expected */ }
   const dumpResult = await runAdbCommand(
     "uiautomator dump",
-    ["-s", serial, "shell", "uiautomator", "dump", tmpDev],
+    ["-s", serial, "shell", `rm -f ${tmpDev}; uiautomator dump ${tmpDev}`],
     9000,
   );
-  // For diagnostic callers, a failed dump must not be followed by a pull of
-  // potentially stale XML. The caller will keep its existing fail-closed path.
-  if (report && !dumpResult.ok) return "";
+  // uiautomator exits 0 even when it wrote no document, so its output text is
+  // part of the failure test.
+  const dumpOutput = `${dumpResult.stdout} ${dumpResult.stderr}`;
+  if (!dumpResult.ok || /\berror\b|could not get idle state|null root node|no such file/i.test(dumpOutput)) {
+    reportFailure(
+      `UIAutomator dump produced no fresh document ` +
+      `(exit=${dumpResult.exitCode ?? "unknown"}${dumpResult.timedOut ? ", timed out" : ""}): "${dumpOutput.trim().slice(0, 240)}"`,
+    );
+    return "";
+  }
 
   const pullResult = await runAdbCommand("UI XML pull", ["-s", serial, "pull", tmpDev, tmpHost], 6000);
-  if (report && !pullResult.ok) return "";
+  if (!pullResult.ok) {
+    reportFailure(`UI XML pull failed (exit=${pullResult.exitCode ?? "unknown"}); no dump returned`);
+    return "";
+  }
   try {
     const xml = fs.readFileSync(tmpHost, "utf8");
     try { fs.unlinkSync(tmpHost); } catch { /**/ }
@@ -12885,7 +12913,7 @@ async function _uiDumpOnce(
     return xml;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    report?.(`UIAutomator XML read failed: ${detail.slice(0, 300)}`);
+    reportFailure(`UIAutomator XML read failed: ${detail.slice(0, 300)}`);
     return "";
   }
 }
@@ -12914,8 +12942,64 @@ async function _uiDump(
     report?.(`UIAutomator XML was ${xml ? "incomplete" : "empty"} on attempt ${attempt + 1}/3`);
     if (attempt < 2) await _sleep(400);
   }
+  // Last resort: the UiAutomator2 driver reads the same accessibility tree
+  // without waiting for an idle screen. That is exactly the state which makes
+  // the shell `uiautomator dump` fail on a continuously animating surface
+  // (Snapchat's camera preview, a playing video/story). Only used when the
+  // shell dump produced nothing at all, so it cannot mask a partial tree.
+  const driverXml = await uiautomator2DumpHierarchy(serial);
+  if (driverXml.includes("</hierarchy>")) {
+    recorder.addDump(serial, driverXml);
+    report?.(`Complete UIAutomator XML accepted from the UiAutomator2 driver (${driverXml.length} characters)`);
+    logger.info(
+      { serial },
+      `[mobile-dump] shell dump produced nothing; accepted the UiAutomator2 driver hierarchy (${driverXml.length} characters)`,
+    );
+    return driverXml;
+  }
   report?.("No complete UIAutomator XML after 3 attempts");
+  // A total dump failure is never routine: it decides whether callers can see
+  // the screen at all, so it belongs in the saved device log.
+  logger.warn({ serial }, "[mobile-dump] no complete UIAutomator XML after 3 shell attempts and the UiAutomator2 driver");
   return "";
+}
+
+/**
+ * Read the accessibility hierarchy through the UiAutomator2 driver rather than
+ * the on-device `uiautomator dump` shell command. The driver does not require an
+ * idle screen, so it still returns a document while Snapchat's camera preview or
+ * a playing video keeps the window busy (where the shell dump prints
+ * "ERROR: could not get idle state." and writes nothing). Returns "" when the
+ * driver is unavailable or returned no document.
+ */
+export async function uiautomator2DumpHierarchy(serial: string): Promise<string> {
+  try {
+    const result = await runUiautomator2Input(serial, { action: "dump_hierarchy" }, 20_000);
+    const xml = (result as { xml?: unknown } | null)?.xml;
+    return typeof xml === "string" ? xml : "";
+  } catch (error) {
+    logger.warn(
+      { serial },
+      `[mobile-dump] UiAutomator2 hierarchy read failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return "";
+  }
+}
+
+/**
+ * Read the foreground package through UiAutomator2's app_current. MIUI builds no
+ * longer expose a resumed-activity package to `dumpsys activity`, so the ADB
+ * based reader returns "unknown" on the farm phones. Diagnostics only: never a
+ * tap target and never a gate on its own.
+ */
+export async function getForegroundPackageU2(serial: string): Promise<string | null> {
+  try {
+    const result = await runUiautomator2Input(serial, { action: "app_current" }, 10_000);
+    const pkg = (result as { package?: unknown } | null)?.package;
+    return typeof pkg === "string" && pkg.trim() ? pkg.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Parse "[x1,y1][x2,y2]" bounds → centre point. */

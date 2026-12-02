@@ -62,9 +62,11 @@ async function waitForKnownSurface(
   let cameraTabRecoveryAttempted = false;
   let startupPopupButtonMissingLogged = false;
   let startupPopupTapSent = startupPopupTapSentBeforeWait;
+  let emptyDumps = 0;
   while (!context.isAborted() && Date.now() < deadline) {
     const state = await dump(context.serial);
     lastState = state;
+    if (!state.xml) emptyDumps++;
     const popupResult = startupPopupTapSent
       ? "not-present"
       : await tapSnapchatStartupPopupIfPresent(context, state);
@@ -110,8 +112,14 @@ async function waitForKnownSurface(
     const resourceIds = [...new Set(
       (lastState?.nodes ?? []).map(shortResourceId).filter(Boolean),
     )].slice(0, 8);
+    // Distinguish the two causes of this timeout: the launched app never owned
+    // the screen, or the accessibility tree could not be read at all. MIUI no
+    // longer answers the ADB foreground read, so ask the UiAutomator2 driver.
+    const foreground = await android.getForegroundPackageU2(context.serial).catch(() => null);
     context.onLog(
       `Snapchat account check: timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${timeoutLabel}; ` +
+      `UiAutomator2 foreground=${foreground ?? "unknown"}, ` +
+      `unreadable trees=${emptyDumps}, ` +
       `last package(s)=${packages.join(", ") || "none"}, ` +
       `resource IDs=${resourceIds.join(", ") || "none"}, nodes=${lastState?.nodes.length ?? 0}.`,
     );
