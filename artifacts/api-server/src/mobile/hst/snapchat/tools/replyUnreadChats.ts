@@ -189,14 +189,59 @@ async function tapUnreadChatNameArea(
   context: SnapchatContext,
   row: ReturnType<typeof unreadChatRows>[number],
   screenWidth: number,
-): Promise<boolean> {
-  if (context.isAborted()) return false;
+  attemptId: string,
+): Promise<{
+  x: number;
+  y: number;
+  source: "chat-action-icon" | "row-center";
+  targetBounds: [number, number, number, number];
+  anchorBounds: [number, number, number, number];
+  pointInsideTarget: boolean;
+  pointInsideAnchor: boolean;
+} | undefined> {
+  if (context.isAborted()) return undefined;
+  const summarizeNode = (node: UiNode) => ({
+    resourceId: node.resourceId.slice(-100),
+    className: node.className.split(".").pop() ?? node.className,
+    label: (node.text || node.desc).replace(/\s+/g, " ").slice(0, 64),
+    bounds: node.bounds,
+    clickable: node.clickable,
+    focusable: node.focusable,
+  });
+  const containsPoint = (bounds: [number, number, number, number], x: number, y: number) =>
+    x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3];
+
   if (row.chatActionNode) {
     const { x, y } = center(row.chatActionNode);
-    context.onLog(`Reply to Unread Chats: "${row.displayName}" has mixed media and chat activity; tapping its live chat-only icon bounds=[${row.chatActionNode.bounds.join(",")}] at (${x},${y}).`);
-    await android.tap(context.serial, x, y, "bot", `Snapchat: open chat-only action for ${row.displayName}`, "automation", { exact: true });
+    const details = {
+      attemptId,
+      stage: "tap-target",
+      targetName: row.displayName,
+      unreadStatus: row.status,
+      statusLabel: row.statusLabel,
+      source: "chat-action-icon",
+      point: { x, y },
+      pointInsideTarget: containsPoint(row.chatActionNode.bounds, x, y),
+      pointInsideAnchor: containsPoint(row.chatActionNode.bounds, x, y),
+      screenWidth,
+      target: summarizeNode(row.chatActionNode),
+      rowMarker: row.marker ? summarizeNode(row.marker) : null,
+      nameNode: row.nameNode ? summarizeNode(row.nameNode) : null,
+      statusNode: summarizeNode(row.statusNode),
+    };
+    context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify(details)}`);
+    await android.tap(context.serial, x, y, "bot", `Snapchat: open chat-only action attempt=${attemptId} for ${row.displayName}`, "automation", { exact: true });
     await context.sleep(700);
-    return !context.isAborted();
+    if (context.isAborted()) return undefined;
+    return {
+      x,
+      y,
+      source: "chat-action-icon",
+      targetBounds: row.chatActionNode.bounds,
+      anchorBounds: row.chatActionNode.bounds,
+      pointInsideTarget: details.pointInsideTarget,
+      pointInsideAnchor: details.pointInsideAnchor,
+    };
   }
   const [rowLeft, rowTop, rowRight, rowBottom] = row.marker?.bounds ?? [
     0,
@@ -209,10 +254,41 @@ async function tapUnreadChatNameArea(
   const tapAnchor = row.nameNode ?? row.statusNode;
   const anchorCenter = center(tapAnchor);
   const y = Math.max(rowTop + 1, Math.min(rowBottom - 1, anchorCenter.y));
-  context.onLog(`Reply to Unread Chats: tapping the live row for "${row.displayName}" from unread label "${row.statusLabel}" at (${x},${y}); row=${row.marker ? `[${row.marker.bounds.join(",")}]` : "status-label bounds"}, anchor=[${tapAnchor.bounds.join(",")}].`);
-  await android.tap(context.serial, x, y, "bot", `Snapchat: open unread chat for ${row.displayName}`, "automation", { exact: true });
+  const targetBounds: [number, number, number, number] = row.marker?.bounds ?? [
+    0,
+    row.statusNode.bounds[1],
+    screenWidth,
+    row.statusNode.bounds[3],
+  ];
+  const details = {
+    attemptId,
+    stage: "tap-target",
+    targetName: row.displayName,
+    unreadStatus: row.status,
+    statusLabel: row.statusLabel,
+    source: "row-center",
+    point: { x, y },
+    pointInsideTarget: containsPoint(targetBounds, x, y),
+    pointInsideAnchor: containsPoint(tapAnchor.bounds, x, y),
+    screenWidth,
+    targetBounds,
+    target: row.marker ? summarizeNode(row.marker) : null,
+    nameNode: row.nameNode ? summarizeNode(row.nameNode) : null,
+    statusNode: summarizeNode(row.statusNode),
+  };
+  context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify(details)}`);
+  await android.tap(context.serial, x, y, "bot", `Snapchat: open unread chat attempt=${attemptId} for ${row.displayName}`, "automation", { exact: true });
   await context.sleep(700);
-  return !context.isAborted();
+  if (context.isAborted()) return undefined;
+  return {
+    x,
+    y,
+    source: "row-center",
+    targetBounds,
+    anchorBounds: tapAnchor.bounds,
+    pointInsideTarget: details.pointInsideTarget,
+    pointInsideAnchor: details.pointInsideAnchor,
+  };
 }
 
 type UnreadChatStatus = "chat" | "mixed" | "story" | "media";
@@ -340,18 +416,35 @@ async function openUnreadChatFromLiveList(
   screenWidth: number,
   screenHeight: number,
   replyToEverything: boolean,
+  attemptId: string,
 ): Promise<{
   state: UiState;
   tapped: boolean;
   stillOnChatList: boolean;
   targetStillVisible: boolean;
+  beforeTapXml?: string;
 }> {
   return android.withInputTransaction(context.serial, async () => {
     let state = await dump(context.serial);
+    const initialComposer = findChatComposer(state.nodes, screenHeight);
+    const initialChatTab = exactClickable(state.nodes, ["Chat"]);
     const stillOnChatList =
-      Boolean(exactClickable(state.nodes, ["Chat"])) &&
-      !findChatComposer(state.nodes, screenHeight);
+      Boolean(initialChatTab) &&
+      !initialComposer;
     if (!stillOnChatList) {
+      context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+        attemptId,
+        stage: "preflight-not-unread-list",
+        nodeCount: state.nodes.length,
+        xmlLength: state.xml.length,
+        snapchatPackageNodeCount: state.nodes.filter(node => /snapchat/i.test(node.packageName)).length,
+        chatTab: initialChatTab ? { bounds: initialChatTab.bounds, resourceId: initialChatTab.resourceId } : null,
+        composer: initialComposer ? {
+          bounds: initialComposer.bounds,
+          resourceId: initialComposer.resourceId,
+          className: initialComposer.className,
+        } : null,
+      })}`);
       return { state, tapped: false, stillOnChatList: false, targetStillVisible: false };
     }
 
@@ -361,6 +454,24 @@ async function openUnreadChatFromLiveList(
       normalizedText(row.displayName) === normalizedText(targetRow.displayName),
     );
     if (liveRows.length !== 1) {
+      context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+        attemptId,
+        stage: "preflight-target-not-unique",
+        nodeCount: state.nodes.length,
+        xmlLength: state.xml.length,
+        targetName: targetRow.displayName,
+        unreadStatus: targetRow.status,
+        statusLabel: targetRow.statusLabel,
+        matchingLiveRows: liveRows.length,
+        candidates: liveRows.slice(0, 3).map(row => ({
+          displayName: row.displayName,
+          status: row.status,
+          statusLabel: row.statusLabel,
+          markerBounds: row.marker?.bounds ?? null,
+          nameBounds: row.nameNode?.bounds ?? null,
+          statusBounds: row.statusNode.bounds,
+        })),
+      })}`);
       return {
         state,
         tapped: false,
@@ -369,25 +480,106 @@ async function openUnreadChatFromLiveList(
       };
     }
     const liveRow = liveRows[0];
+    const beforeTapState = state;
+    const beforeTapXml = state.xml;
 
-    if (!await tapUnreadChatNameArea(context, liveRow, screenWidth)) {
+    const tapTarget = await tapUnreadChatNameArea(context, liveRow, screenWidth, attemptId);
+    if (!tapTarget) {
       return { state, tapped: false, stillOnChatList: true, targetStillVisible: true };
     }
     state = await dump(context.serial);
 
-    const remainsOnList =
-      Boolean(exactClickable(state.nodes, ["Chat"])) &&
-      !findChatComposer(state.nodes, screenHeight);
+    const postChatTab = exactClickable(state.nodes, ["Chat"]);
+    const postComposer = findChatComposer(state.nodes, screenHeight);
+    const remainsOnList = Boolean(postChatTab) && !postComposer;
     if (!remainsOnList) {
+      context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+        attemptId,
+        stage: "post-tap-opened-or-changed-surface",
+        targetName: liveRow.displayName,
+        nodeCount: state.nodes.length,
+        xmlLength: state.xml.length,
+        snapchatPackageNodeCount: state.nodes.filter(node => /snapchat/i.test(node.packageName)).length,
+        chatTabVisible: Boolean(postChatTab),
+        composer: postComposer ? {
+          bounds: postComposer.bounds,
+          resourceId: postComposer.resourceId,
+          className: postComposer.className,
+          label: (postComposer.text || postComposer.desc).replace(/\s+/g, " ").slice(0, 64),
+        } : null,
+        tapTarget,
+        topNodeInventory: state.nodes
+          .filter(node => node.bounds[1] < screenHeight * 0.22)
+          .slice(0, 12)
+          .map(node => ({
+            resourceId: node.resourceId.slice(-80),
+            className: node.className.split(".").pop() ?? node.className,
+            bounds: node.bounds,
+            clickable: node.clickable,
+          })),
+      })}`);
       return { state, tapped: true, stillOnChatList: false, targetStillVisible: false };
     }
 
-    const targetStillVisible = unreadChatRows(state.nodes, replyToEverything).some(row =>
+    const matchingRowsAfterTap = unreadChatRows(state.nodes, replyToEverything).filter(row =>
       row.status === targetRow.status &&
       normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
       normalizedText(row.displayName) === normalizedText(targetRow.displayName),
     );
-    return { state, tapped: true, stillOnChatList: true, targetStillVisible };
+    const targetStillVisible = matchingRowsAfterTap.length > 0;
+    context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+      attemptId,
+      stage: "post-tap-still-on-unread-list",
+      targetName: liveRow.displayName,
+      unreadStatus: liveRow.status,
+      statusLabel: liveRow.statusLabel,
+      nodeCount: state.nodes.length,
+      xmlLength: state.xml.length,
+      snapchatPackageNodeCount: state.nodes.filter(node => /snapchat/i.test(node.packageName)).length,
+      chatTab: postChatTab ? { bounds: postChatTab.bounds, resourceId: postChatTab.resourceId } : null,
+      composer: null,
+      targetStillVisible,
+      matchingRows: matchingRowsAfterTap.slice(0, 3).map(row => ({
+        markerBounds: row.marker?.bounds ?? null,
+        nameBounds: row.nameNode?.bounds ?? null,
+        statusBounds: row.statusNode.bounds,
+      })),
+      tapTarget,
+      nodesAtTapPointBefore: beforeTapState.nodes
+        .filter(node =>
+          tapTarget.x >= node.bounds[0] && tapTarget.x <= node.bounds[2] &&
+          tapTarget.y >= node.bounds[1] && tapTarget.y <= node.bounds[3],
+        )
+        .slice(0, 12)
+        .map(node => ({
+          resourceId: node.resourceId.slice(-80),
+          className: node.className.split(".").pop() ?? node.className,
+          bounds: node.bounds,
+          clickable: node.clickable,
+        })),
+      nodesAtTapPoint: state.nodes
+        .filter(node =>
+          tapTarget.x >= node.bounds[0] && tapTarget.x <= node.bounds[2] &&
+          tapTarget.y >= node.bounds[1] && tapTarget.y <= node.bounds[3],
+        )
+        .slice(0, 12)
+        .map(node => ({
+          resourceId: node.resourceId.slice(-80),
+          className: node.className.split(".").pop() ?? node.className,
+          bounds: node.bounds,
+          clickable: node.clickable,
+        })),
+      topNodeInventory: state.nodes
+        .filter(node => node.bounds[1] < screenHeight * 0.22)
+        .slice(0, 12)
+        .map(node => ({
+          resourceId: node.resourceId.slice(-80),
+          className: node.className.split(".").pop() ?? node.className,
+          bounds: node.bounds,
+          clickable: node.clickable,
+        })),
+    })}`);
+    return { state, tapped: true, stillOnChatList: true, targetStillVisible, beforeTapXml };
   });
 }
 
@@ -646,6 +838,7 @@ async function runReplyUnreadChatsAttempt(
       screenWidth,
       screenHeight,
       replyToEverything,
+      attemptId,
     );
     if (isAdExperiencePrompt(openResult.state)) {
       const recovery = await recoverAdExperiencePromptAfterChatMiss(
@@ -689,6 +882,25 @@ async function runReplyUnreadChatsAttempt(
       break;
     }
     if (openResult.stillOnChatList) {
+      const evidenceLabel = `snapchat-unread-open-${attemptId}`;
+      const evidenceDirectory = await android.captureDebugEvidence(
+        context.serial,
+        evidenceLabel,
+        {
+          before: openResult.beforeTapXml ?? "",
+          after: openResult.state.xml,
+        },
+      ).catch(() => null);
+      context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+        attemptId,
+        stage: "failure-evidence-saved",
+        targetName: row.displayName,
+        captureFolder: evidenceDirectory ? evidenceDirectory.split(/[\\/]/).pop() : null,
+        captureFolderWritten: Boolean(evidenceDirectory),
+        beforeTreeSaved: Boolean(evidenceDirectory),
+        afterTreeSaved: Boolean(evidenceDirectory),
+        targetStillVisible: openResult.targetStillVisible,
+      })}`);
       recordNotReplied(
         row.displayName,
         "opening-chat",

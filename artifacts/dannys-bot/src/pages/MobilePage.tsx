@@ -13260,6 +13260,7 @@ function LogPanel({ lines, onClear, serial, onScanTray, addLog, getVideoSize, lo
   const [copiedCapture,  setCopiedCapture]  = React.useState(false);
   const [lastCapture,    setLastCapture]    = React.useState<string[] | null>(null);
   const [checkingInfo,   setCheckingInfo]   = React.useState(false);
+  const [exportingEvidence, setExportingEvidence] = React.useState(false);
   const [expandedLogGroups, setExpandedLogGroups] = React.useState<Set<string>>(() => new Set());
   const debugLogContextRef = useRef<DebugLogContext | null>(null);
 
@@ -13403,6 +13404,35 @@ function LogPanel({ lines, onClear, serial, onScanTray, addLog, getVideoSize, lo
     URL.revokeObjectURL(url);
   };
 
+  const handleExportEvidence = async () => {
+    if (!serial || exportingEvidence) return;
+    setExportingEvidence(true);
+    try {
+      const response = await fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/debug-screenshots.zip`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        addLog?.(`Evidence export failed: ${body?.error ?? response.status}`);
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      const disposition = response.headers.get("content-disposition");
+      const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1]
+        ?? `aura-farming-evidence-${Date.now()}.zip`;
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      addLog?.(`Evidence export failed: ${error instanceof Error ? error.message : "network error"}`);
+    } finally {
+      setExportingEvidence(false);
+    }
+  };
+
   const handleCopyCapture = async () => {
     if (!lastCapture) return;
     await writeToClipboard(lastCapture.join("\n"));
@@ -13454,6 +13484,9 @@ function LogPanel({ lines, onClear, serial, onScanTray, addLog, getVideoSize, lo
             </Button>
             <Button type="button" variant="secondary" onClick={handleExportLog} disabled={lines.length === 0} title="Save the full log as a .txt file — browser Save As dialog will appear">
               💾 Export
+            </Button>
+            <Button type="button" variant="secondary" onClick={handleExportEvidence} disabled={!serial || exportingEvidence} title="Download server logs, phone screenshots, and visible text from saved UI trees">
+              {exportingEvidence ? "Preparing…" : "Evidence ZIP"}
             </Button>
             <Button type="button" variant="secondary" onClick={onClear} disabled={lines.length === 0}>
               Clear

@@ -7996,6 +7996,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     const logSnapchatToolMessage = (msg: string) => {
       if (configuredSlot?.platform !== "snapchat") return;
 
+      const unreadOpenDiagnostic = msg.match(/^Reply to Unread Chats: \[OPEN-DIAG\] (.+)$/);
+      if (unreadOpenDiagnostic) {
+        logger.info(
+          `[snapchat-unread-open] serial=${serial} slotId=${configuredSlot?.slotId ?? slotId ?? "unknown"} slotIdx=${incomingSlotIdx} cycleId=${incomingCycleId} ${unreadOpenDiagnostic[1]}`,
+        );
+        return;
+      }
+
       const activationMatch = msg.match(/^\[Snapchat activation\] (.+): (activated|skipped) \((\d+)%\)$/);
       if (activationMatch) {
         const [, name, decision, chance] = activationMatch;
@@ -11617,7 +11625,34 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         zip.addFile("aura-farming-debug.log", fs.readFileSync(logPath));
       }
 
-      if (screenshotCount === 0 && (!logPath || !fs.existsSync(logPath))) {
+      // Failed Snapchat unread-row opens save a bounded before/after hierarchy
+      // and a phone screenshot. Include only these targeted captures, not other
+      // private screens from the general debug-capture folder.
+      const capturesRoot = path.join(process.cwd(), "debug-captures", label);
+      let evidenceCount = 0;
+      const addCaptureFiles = (directory: string, archivePrefix: string) => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+          const fullPath = path.join(directory, entry.name);
+          const archivePath = `${archivePrefix}/${entry.name}`;
+          if (entry.isDirectory()) {
+            addCaptureFiles(fullPath, archivePath);
+          } else if (entry.isFile()) {
+            zip.addFile(archivePath, fs.readFileSync(fullPath));
+            evidenceCount++;
+          }
+        }
+      };
+      if (fs.existsSync(capturesRoot)) {
+        for (const entry of fs.readdirSync(capturesRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory() || !entry.name.includes("_snapchat-unread-open-")) continue;
+          addCaptureFiles(
+            path.join(capturesRoot, entry.name),
+            `snapchat-unread-chat-failures/${entry.name}`,
+          );
+        }
+      }
+
+      if (screenshotCount === 0 && evidenceCount === 0 && (!logPath || !fs.existsSync(logPath))) {
         res.status(404).json({ error: "No debug screenshots or log found for this device" });
         return;
       }

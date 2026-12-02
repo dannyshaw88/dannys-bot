@@ -10988,25 +10988,51 @@ export async function logScreenLayout(
  * and returns null so it can never break the automation flow it's
  * instrumenting.
  */
-export async function captureDebugEvidence(serial: string, label: string): Promise<string | null> {
+export async function captureDebugEvidence(
+  serial: string,
+  label: string,
+  xmlSnapshot?: string | { before: string; after: string },
+): Promise<string | null> {
   try {
     const tools = detectToolset();
     const adb = requireTool(tools.adb, "adb");
     const safeLabel = label.replace(/[^a-zA-Z0-9_.\-]+/g, "_").slice(0, 80);
     const dir = path.join(process.cwd(), "debug-captures", getDebugScreenshotFolderName(serial), `${Date.now()}_${safeLabel}`);
     fs.mkdirSync(dir, { recursive: true });
-
-    const [{ stdout: pngBuf } , xml] = await Promise.all([
+    const [pngResult, xml] = await Promise.all([
       execFileP(adb, ["-s", serial, "exec-out", "screencap", "-p"], {
         encoding: "buffer", timeout: 8000, maxBuffer: 20 * 1024 * 1024,
-      } as any) as unknown as Promise<{ stdout: Buffer }>,
-      _uiDump(adb, serial).catch(() => ""),
+      } as any).then(
+        result => ({ stdout: (result as unknown as { stdout: Buffer }).stdout, error: null }),
+        error => ({ stdout: Buffer.alloc(0), error: error instanceof Error ? error.message : String(error) }),
+      ),
+      xmlSnapshot === undefined ? _uiDump(adb, serial).catch(() => "") : Promise.resolve(xmlSnapshot),
     ]);
+    const pngBuf = pngResult.stdout;
     if (pngBuf && (pngBuf as unknown as Buffer).length > 100) {
       fs.writeFileSync(path.join(dir, "screen.png"), pngBuf as unknown as Buffer);
     }
-    fs.writeFileSync(path.join(dir, "dump.xml"), xml || "[dump failed]");
+    if (typeof xml === "string") {
+      fs.writeFileSync(path.join(dir, "dump.xml"), xml || "[dump failed]");
+    } else {
+      fs.writeFileSync(path.join(dir, "dump-before.xml"), xml.before || "[dump unavailable]");
+      fs.writeFileSync(path.join(dir, "dump-after.xml"), xml.after || "[dump unavailable]");
+    }
     fs.writeFileSync(path.join(dir, "label.txt"), label);
+    if (!pngBuf || pngBuf.length <= 100) {
+      logger.warn?.(`[captureDebugEvidence] screenshot unavailable for "${label}": ${pngResult.error ?? "empty screencap"}`);
+    }
+
+    if (safeLabel.startsWith("snapchat-unread-open-")) {
+      const captureRoot = path.dirname(dir);
+      const retained = fs.readdirSync(captureRoot)
+        .filter(name => name.includes("_snapchat-unread-open-"))
+        .sort()
+        .reverse();
+      for (const oldCapture of retained.slice(10)) {
+        fs.rmSync(path.join(captureRoot, oldCapture), { recursive: true, force: true });
+      }
+    }
     return dir;
   } catch (e: any) {
     logger.warn?.(`[captureDebugEvidence] failed for "${label}": ${e?.message ?? e}`);
