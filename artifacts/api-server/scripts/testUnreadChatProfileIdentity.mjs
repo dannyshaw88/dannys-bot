@@ -30,6 +30,7 @@ try {
             };
             export const shortResourceId = node => node.resourceId.split("/").pop();
             export const center = node => ({ x: (node.bounds[0]+node.bounds[2])/2, y: (node.bounds[1]+node.bounds[3])/2 });
+            export const treeLacksSnapchat = () => false;
           `,
         }));
       },

@@ -8,6 +8,7 @@ export const replyUnreadChatsSettingsDefault = {
   activatePctMax: 100,
   replyGoal: "",
   replyToEverything: false,
+  blockSpammers: false,
 };
 
 export const replyUnreadChatsSettingsSchema = z.object({
@@ -18,4 +19,5 @@ export const replyUnreadChatsSettingsSchema = z.object({
   activatePctMax: z.number().int().min(0).max(100).default(100),
   replyGoal: z.string().default(""),
   replyToEverything: z.boolean().default(false),
+  blockSpammers: z.boolean().default(false),
 }).default(replyUnreadChatsSettingsDefault);

@@ -27,18 +27,34 @@ export function ReplyUnreadChatsSetting({
       loading={loading}
       onUpdate={onUpdate}
       children={(
-        <div className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pl-1">
-          <input
-            type="checkbox"
-            id={`reply-to-everything-${slotIdx ?? 0}`}
-            checked={value.replyToEverything}
-            onChange={event => onUpdate({ replyToEverything: event.target.checked })}
-            disabled={loading || !value.enabled}
-            className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          <Label htmlFor={`reply-to-everything-${slotIdx ?? 0}`} className="text-sm">
-            Reply to everything
-          </Label>
+        <div className="inline-flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 pl-1">
+          <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <input
+              type="checkbox"
+              id={`reply-to-everything-${slotIdx ?? 0}`}
+              checked={value.replyToEverything}
+              onChange={event => onUpdate({ replyToEverything: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <Label htmlFor={`reply-to-everything-${slotIdx ?? 0}`} className="text-sm">
+              Reply to everything
+            </Label>
+          </div>
+          <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <input
+              type="checkbox"
+              id={`block-spammers-${slotIdx ?? 0}`}
+              data-testid={`checkbox-block-spammers-${slotIdx ?? 0}`}
+              checked={value.blockSpammers}
+              onChange={event => onUpdate({ blockSpammers: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <Label htmlFor={`block-spammers-${slotIdx ?? 0}`} className="text-sm">
+              Block Spammers
+            </Label>
+          </div>
         </div>
       )}
       childrenBelow={(

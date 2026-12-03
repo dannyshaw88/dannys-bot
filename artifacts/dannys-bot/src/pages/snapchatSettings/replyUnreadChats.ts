@@ -6,6 +6,7 @@ export type ReplyUnreadChatsSettings = {
   activatePctMax: number;
   replyGoal: string;
   replyToEverything: boolean;
+  blockSpammers: boolean;
 };
 
 export const replyUnreadChatsSettingsDefault: ReplyUnreadChatsSettings = {
@@ -16,4 +17,5 @@ export const replyUnreadChatsSettingsDefault: ReplyUnreadChatsSettings = {
   activatePctMax: 100,
   replyGoal: "",
   replyToEverything: false,
+  blockSpammers: false,
 };

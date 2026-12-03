@@ -110,7 +110,7 @@ function profileUsername(state: UiState, screenHeight: number): string | undefin
   return matches.size === 1 ? [...matches][0] : undefined;
 }
 
-function hasContactProfileSurface(state: UiState): boolean {
+export function hasContactProfileSurface(state: UiState): boolean {
   return state.nodes.some(node =>
     /profile|snapcode|friend_profile|user_profile/i.test(node.resourceId) ||
     /\b(?:snap score|add friend|my friends|friend profile)\b/i.test(`${node.text} ${node.desc}`),
@@ -123,7 +123,7 @@ function hasContactProfileSurface(state: UiState): boolean {
  * header name's centre inside the header row, so the header's own action
  * surface is hit; fall back to the name node itself when nothing encloses it.
  */
-function clickableHeaderTarget(
+export function clickableHeaderTarget(
   nodes: UiNode[],
   header: UiNode,
   screenHeight: number,
@@ -158,7 +158,7 @@ function describeScreen(state: UiState, screenHeight: number, limit = 8): string
 }
 
 /** Compare contact names the way Snapchat renders them: punctuation and case differ between surfaces. */
-function comparableContactName(value: string): string {
+export function comparableContactName(value: string): string {
   return value
     .normalize("NFKC")
     .replace(/[\p{P}\p{S}\p{Cf}]/gu, " ")
