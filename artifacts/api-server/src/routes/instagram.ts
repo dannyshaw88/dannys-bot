@@ -112,6 +112,12 @@ import {
   type ProxyConfig,
 } from "../instagram/browserSession";
 import {
+  cancelGoogleChromeDmSchedule,
+  getGoogleChromeDmScheduledAt,
+  isGoogleChromeDmScheduleCurrent,
+  scheduleGoogleChromeDmRun,
+} from "../instagram/googleChromeDmScheduler";
+import {
   appendGoogleChromeDmDebugLog,
   readGoogleChromeDmDebugLog,
 } from "../instagram/googleChromeDmDebugLog";
@@ -120,6 +126,177 @@ import { automationEngine } from "../instagram/automationEngine";
 import { proxySlotManager } from "../instagram/proxySlotManager";
 import { MOBILE_VERSION_CODE } from "../instagram/instagramWebClient";
 import { userAgents as UA_POOL, desktopUserAgents as DESKTOP_UA_POOL } from "../shared/userAgents";
+
+type GoogleChromeDmRepeatSettings = {
+  enabled: boolean;
+  minMinutes: number;
+  maxMinutes: number;
+};
+
+const googleChromeDmRepeatSettings = new Map<number, GoogleChromeDmRepeatSettings>();
+const googleChromeDmRepeatBodies = new Map<number, Record<string, unknown>>();
+
+function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, unknown>): void {
+  const settings = googleChromeDmRepeatSettings.get(profileId);
+  if (!settings?.enabled) return;
+  const delayMs = (settings.minMinutes +
+    Math.random() * Math.max(0, settings.maxMinutes - settings.minMinutes)) * 60_000;
+  const { fireAt } = scheduleGoogleChromeDmRun(delayMs, currentToken => {
+    appendGoogleChromeDmDebugLog(
+      profileId,
+      "Scheduled Google Chrome execution fired in the API server.",
+      "step",
+    );
+    const scheduledBody: Record<string, unknown> = { ...body, _backgroundScheduled: true };
+    if (body.continueWhereLeftOff !== true) {
+      scheduledBody.processedUrls = [];
+      scheduledBody.startIndex = 0;
+      scheduledBody.startScrollPasses = 0;
+    }
+    const minAmount = Number(scheduledBody.amountMin);
+    const maxAmount = Number(scheduledBody.amountMax);
+    if (Number.isFinite(minAmount) && Number.isFinite(maxAmount) &&
+      minAmount > 0 && maxAmount >= minAmount) {
+      scheduledBody.amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
+    }
+    void executeGoogleChromeDmRequest(profileId, scheduledBody)
+      .then(result => {
+        if (!isGoogleChromeDmScheduleCurrent(currentToken)) return;
+        const sentUrls = Array.isArray(result.sentUrls)
+          ? result.sentUrls.filter((value): value is string => typeof value === "string")
+          : [];
+        const processedUrls = Array.isArray(result.processedUrls)
+          ? result.processedUrls.filter((value): value is string => typeof value === "string")
+          : [];
+        const priorSent = Array.isArray(body.alreadyMessagedUrls)
+          ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+          : [];
+        const priorProcessed = Array.isArray(body.processedUrls)
+          ? body.processedUrls.filter((value): value is string => typeof value === "string")
+          : [];
+        const nextBody: Record<string, unknown> = {
+          ...body,
+          alreadyMessagedUrls: [...new Set([...priorSent, ...sentUrls])].slice(-5000),
+          processedUrls: body.continueWhereLeftOff === true
+            ? [...new Set([...priorProcessed, ...processedUrls])].slice(-5000)
+            : [],
+          startIndex: body.continueWhereLeftOff === true && Number.isFinite(result.nextIndex)
+            ? result.nextIndex
+            : 0,
+          startScrollPasses: body.continueWhereLeftOff === true && Number.isFinite(result.scrollPasses)
+            ? result.scrollPasses
+            : 0,
+        };
+        googleChromeDmRepeatBodies.set(profileId, nextBody);
+        scheduleNextGoogleChromeDmRun(profileId, nextBody);
+      })
+      .catch(error => {
+        appendGoogleChromeDmDebugLog(
+          profileId,
+          `Scheduled Google Chrome execution failed: ${String(error?.message ?? error).slice(0, 500)}`,
+          "error",
+        );
+        if (isGoogleChromeDmScheduleCurrent(currentToken)) {
+          scheduleNextGoogleChromeDmRun(profileId, body);
+        }
+      });
+  });
+  appendGoogleChromeDmDebugLog(
+    profileId,
+    `Next Google Chrome run scheduled for ${new Date(fireAt).toLocaleString()}; it will run in the API server without this tab open.`,
+    "step",
+  );
+}
+
+async function executeGoogleChromeDmRequest(
+  profileId: number,
+  body: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  if (!process.env.EB_IPC_PORT) {
+    throw new Error("The detached Google Chrome window can only be opened from the Aura Farming desktop app.");
+  }
+  const message = typeof body.message === "string" ? body.message : "";
+  const messages = Array.isArray(body.messages)
+    ? body.messages.filter((value): value is string => typeof value === "string").slice(0, 200)
+    : undefined;
+  const url = typeof body.url === "string" ? body.url : "";
+  const allowedSourceTypes = new Set(["followers", "likes", "groupMembers"]);
+  const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
+  if (typeof sourceType !== "string" || !allowedSourceTypes.has(sourceType)) {
+    throw new Error("Choose a valid Google Chrome source type");
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error("Enter a valid URL in Browser settings");
+  }
+  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+    throw new Error("The configured page must use HTTP or HTTPS");
+  }
+  if (!(messages?.length || message.trim())) {
+    throw new Error("Turn on Message to DM and enter a message before starting");
+  }
+  const delayMinSeconds = body.delayMinSeconds === undefined ? 30 : Number(body.delayMinSeconds);
+  const delayMaxSeconds = body.delayMaxSeconds === undefined ? 60 : Number(body.delayMaxSeconds);
+  if (!Number.isFinite(delayMinSeconds) || !Number.isFinite(delayMaxSeconds) ||
+    delayMinSeconds < 0 || delayMaxSeconds < delayMinSeconds) {
+    throw new Error("Enter a valid minimum and maximum message delay");
+  }
+  const numberOrUndefined = (value: unknown) => {
+    if (value === null || value === undefined || value === "") return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : undefined;
+  };
+  const reservation = reserveGoogleChromeDmRun(profileId);
+  try {
+    const chromeSession = await getOrCreateSession(profileId, "", undefined);
+    // A background repeat only needs CDP access to the page. Bringing Chrome to
+    // the foreground can restore a minimized window and is not required for DOM work.
+    if (body._backgroundScheduled !== true) await chromeSession.page.bringToFront();
+    if (reservation.stopped) {
+      return {
+        ok: true,
+        totalEligible: 0, attempted: 0, sent: 0, skipped: 0, failed: 0,
+        attemptedUrls: [], sentUrls: [],
+        processedUrls: Array.isArray(body.processedUrls)
+          ? body.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+          : [],
+        nextIndex: numberOrUndefined(body.startIndex) ?? 0,
+        scrollPasses: numberOrUndefined(body.startScrollPasses) ?? 0,
+        stopped: true,
+        notice: "Stopped before the browser run began.",
+      };
+    }
+    const result = await runGoogleChromeDm(profileId, {
+      url: parsedUrl.href,
+      sourceType: sourceType as "followers" | "likes" | "groupMembers",
+      message,
+      messages,
+      amount: numberOrUndefined(body.amount),
+      delayMinSeconds,
+      delayMaxSeconds,
+      maxUsers: numberOrUndefined(body.maxUsers),
+      stopAfterMinutes: numberOrUndefined(body.stopAfterMinutes),
+      skipAlreadyMessaged: body.skipAlreadyMessaged === true,
+      girlsOnly: typeof body.girlsOnly === "boolean" ? body.girlsOnly : undefined,
+      alreadyMessagedUrls: Array.isArray(body.alreadyMessagedUrls)
+        ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+        : [],
+      processedUrls: Array.isArray(body.processedUrls)
+        ? body.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+        : [],
+      excludedNameTokens: Array.isArray(body.excludedNameTokens)
+        ? body.excludedNameTokens.filter((value): value is string => typeof value === "string").slice(0, 500)
+        : [],
+      startIndex: numberOrUndefined(body.startIndex),
+      startScrollPasses: numberOrUndefined(body.startScrollPasses),
+    }, reservation);
+    return { ok: true, ...result };
+  } finally {
+    releaseGoogleChromeDmRun(profileId, reservation);
+  }
+}
 
 // ── Proxy locale helper ──────────────────────────────────────────────────────
 // Looks up the proxy for proxyId, resolves the exit-IP country via ip-api.com,
@@ -4835,7 +5012,49 @@ export async function registerInstagramRoutes(
       return;
     }
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ok: true, active: isGoogleChromeDmRunActive(profileId) });
+    const savedBody = googleChromeDmRepeatBodies.get(profileId);
+    res.json({
+      ok: true,
+      active: isGoogleChromeDmRunActive(profileId),
+      scheduledAt: getGoogleChromeDmScheduledAt(),
+      scheduleEnabled: googleChromeDmRepeatSettings.get(profileId)?.enabled ?? false,
+      progress: savedBody ? {
+        url: savedBody.url,
+        sourceType: savedBody.sourceType,
+        cursor: savedBody.startIndex,
+        messagedUrls: savedBody.alreadyMessagedUrls,
+        processedUrls: savedBody.processedUrls,
+        scrollPasses: savedBody.startScrollPasses,
+      } : null,
+    });
+  });
+
+  app.post("/api/browser/:profileId/send-dms/schedule", (req, res): void => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Send DMs scheduling is only available for standalone Google Chrome" });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const enabled = body.enabled === true;
+    const minMinutes = Number(body.minMinutes);
+    const maxMinutes = Number(body.maxMinutes);
+    if (enabled && (!Number.isFinite(minMinutes) || !Number.isFinite(maxMinutes) ||
+      minMinutes <= 0 || maxMinutes < minMinutes)) {
+      res.status(400).json({ ok: false, error: "Enter a valid minimum and maximum run interval." });
+      return;
+    }
+    googleChromeDmRepeatSettings.set(profileId, {
+      enabled,
+      minMinutes: enabled ? minMinutes : 0,
+      maxMinutes: enabled ? maxMinutes : 0,
+    });
+    if (!enabled) cancelGoogleChromeDmSchedule();
+    res.json({
+      ok: true,
+      scheduledAt: getGoogleChromeDmScheduledAt(),
+      scheduleEnabled: enabled,
+    });
   });
 
   app.post("/api/browser/:profileId/send-dms/debug", (req, res): void => {
@@ -4862,7 +5081,8 @@ export async function registerInstagramRoutes(
       res.status(404).json({ ok: false, error: "Send DMs is only available in the standalone Google Chrome browser" });
       return;
     }
-    let runReservation: { stopped: boolean } | undefined;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const isBackgroundScheduledRun = body._backgroundScheduled === true;
     try {
       if (!process.env.EB_IPC_PORT) {
         res.status(400).json({
@@ -4871,88 +5091,49 @@ export async function registerInstagramRoutes(
         });
         return;
       }
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const message = typeof body.message === "string" ? body.message : "";
-      const messages = Array.isArray(body.messages)
-        ? body.messages.filter((value): value is string => typeof value === "string").slice(0, 200)
-        : undefined;
-      const url = typeof body.url === "string" ? body.url : "";
-      const allowedSourceTypes = new Set(["followers", "likes", "groupMembers"]);
-      const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
-      if (typeof sourceType !== "string" || !allowedSourceTypes.has(sourceType)) {
-        throw new Error("Choose a valid Google Chrome source type");
-      }
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(url);
-      } catch {
-        throw new Error("Enter a valid URL in Browser settings");
-      }
-      if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-        throw new Error("The configured page must use HTTP or HTTPS");
-      }
-      if (!(messages?.length || message.trim())) {
-        throw new Error("Turn on Message to DM and enter a message before starting");
-      }
-      const delayMinSeconds = body.delayMinSeconds === undefined ? 30 : Number(body.delayMinSeconds);
-      const delayMaxSeconds = body.delayMaxSeconds === undefined ? 60 : Number(body.delayMaxSeconds);
-      if (!Number.isFinite(delayMinSeconds) || !Number.isFinite(delayMaxSeconds) ||
-        delayMinSeconds < 0 || delayMaxSeconds < delayMinSeconds) {
-        throw new Error("Enter a valid minimum and maximum message delay in seconds");
-      }
-      const numberOrUndefined = (value: unknown) => {
-        if (value === null || value === undefined || value === "") return undefined;
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? Math.max(0, parsed) : undefined;
-      };
-      runReservation = reserveGoogleChromeDmRun(profileId);
-      const chromeSession = await getOrCreateSession(profileId, "", undefined);
-      await chromeSession.page.bringToFront();
-      if (runReservation.stopped) {
-        res.json({
-          ok: true,
-          totalEligible: 0,
-          attempted: 0,
-          sent: 0,
-          skipped: 0,
-          failed: 0,
-          attemptedUrls: [],
-          sentUrls: [],
-          processedUrls: Array.isArray(body.processedUrls)
-            ? body.processedUrls.filter((value: unknown): value is string => typeof value === "string").slice(-5000)
-            : [],
-          nextIndex: numberOrUndefined(body.startIndex) ?? 0,
-          scrollPasses: numberOrUndefined(body.startScrollPasses) ?? 0,
-          stopped: true,
-          notice: "Stopped before the browser run began.",
+      if (!isBackgroundScheduledRun) {
+        cancelGoogleChromeDmSchedule();
+        googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
+        const enabled = body.scheduleEnabled === true;
+        const minMinutes = Number(body.scheduleMinMinutes);
+        const maxMinutes = Number(body.scheduleMaxMinutes);
+        if (enabled && (!Number.isFinite(minMinutes) || !Number.isFinite(maxMinutes) ||
+          minMinutes <= 0 || maxMinutes < minMinutes)) {
+          throw new Error("Enter a valid minimum and maximum run interval");
+        }
+        googleChromeDmRepeatSettings.set(profileId, {
+          enabled,
+          minMinutes: enabled ? minMinutes : 0,
+          maxMinutes: enabled ? maxMinutes : 0,
         });
-        return;
+        googleChromeDmRepeatBodies.set(profileId, { ...body });
       }
-      const result = await runGoogleChromeDm(profileId, {
-        url,
-        sourceType: sourceType as "followers" | "likes" | "groupMembers",
-        message,
-        messages,
-        amount: numberOrUndefined(body.amount),
-        delayMinSeconds,
-        delayMaxSeconds,
-        maxUsers: numberOrUndefined(body.maxUsers),
-        stopAfterMinutes: numberOrUndefined(body.stopAfterMinutes),
-        skipAlreadyMessaged: body.skipAlreadyMessaged === true,
-        girlsOnly: typeof body.girlsOnly === "boolean" ? body.girlsOnly : undefined,
-        alreadyMessagedUrls: Array.isArray(body.alreadyMessagedUrls)
-          ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
-          : [],
-        processedUrls: Array.isArray(body.processedUrls)
-          ? body.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
-          : [],
-        excludedNameTokens: Array.isArray(body.excludedNameTokens)
-          ? body.excludedNameTokens.filter((value): value is string => typeof value === "string").slice(0, 500)
-          : [],
-        startIndex: numberOrUndefined(body.startIndex),
-        startScrollPasses: numberOrUndefined(body.startScrollPasses),
-      }, runReservation);
-      res.json({ ok: true, ...result });
+      const result = await executeGoogleChromeDmRequest(profileId, body);
+      const priorBody = googleChromeDmRepeatBodies.get(profileId) ?? body;
+      const sentUrls = Array.isArray(result.sentUrls)
+        ? result.sentUrls.filter((value): value is string => typeof value === "string")
+        : [];
+      const processedUrls = Array.isArray(result.processedUrls)
+        ? result.processedUrls.filter((value): value is string => typeof value === "string")
+        : [];
+      googleChromeDmRepeatBodies.set(profileId, {
+        ...priorBody,
+        alreadyMessagedUrls: [...new Set([
+          ...(Array.isArray(priorBody.alreadyMessagedUrls)
+            ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+            : []),
+          ...sentUrls,
+        ])].slice(-5000),
+        processedUrls: [...new Set([
+          ...(Array.isArray(priorBody.processedUrls)
+            ? priorBody.processedUrls.filter((value): value is string => typeof value === "string")
+            : []),
+          ...processedUrls,
+        ])].slice(-5000),
+        startIndex: Number.isFinite(result.nextIndex) ? result.nextIndex : priorBody.startIndex,
+        startScrollPasses: Number.isFinite(result.scrollPasses) ? result.scrollPasses : priorBody.startScrollPasses,
+      });
+      res.json(result);
     } catch (err: any) {
       const message = err?.message ?? "Send DMs run failed";
       console.error(`[googleChromeDm:${profileId}] run aborted: ${message}`);
@@ -4962,7 +5143,12 @@ export async function registerInstagramRoutes(
         : 500;
       res.status(status).json({ ok: false, error: message });
     } finally {
-      if (runReservation) releaseGoogleChromeDmRun(profileId, runReservation);
+      if (!isBackgroundScheduledRun && googleChromeDmRepeatSettings.get(profileId)?.enabled) {
+        scheduleNextGoogleChromeDmRun(
+          profileId,
+          googleChromeDmRepeatBodies.get(profileId) ?? body,
+        );
+      }
     }
   });
 
@@ -4972,6 +5158,8 @@ export async function registerInstagramRoutes(
       res.status(404).json({ ok: false, error: "Send DMs is only available in the standalone Google Chrome browser" });
       return;
     }
+    cancelGoogleChromeDmSchedule();
+    googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
     const stopped = stopGoogleChromeDmRun(profileId);
     res.json({ ok: true, stopped });
   });

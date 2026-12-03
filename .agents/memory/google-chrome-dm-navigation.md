@@ -64,6 +64,9 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** a scheduled run can replace an already-closed Chrome session while an older WebSocket-detach timer is pending; the stale timer must not close the replacement during startup.
 - **How to apply:** capture the session identity in cleanup timers and condition map deletion on the same identity after awaited shutdown work.
 
-- The standalone Google Chrome repeat timer must outlive its Settings tab component; leaving that tab must not cancel a pending run, and completion state must persist even while the component is unmounted.
-- **Why:** the user reported scheduled runs only firing after returning to the Google Chrome tab.
-- **How to apply:** own the pending timer outside the tab component, clear it only on explicit Stop or when scheduling is disabled, and persist progress synchronously from background-triggered state updates.
+- The standalone Google Chrome repeat timer belongs to the API process, not the React renderer; scheduled runs must not call `bringToFront`, and the API status endpoint must expose the due time and saved progress.
+- **Why:** moving the timer outside the settings component still failed when Chrome was minimized; renderer timers remained an unnecessary dependency, and foregrounding Chrome is not required for DOM-driven automation.
+- **How to apply:** configure repeat settings through the API, let the API invoke each next run after completion or failure, invalidate the schedule on Stop/disable, and keep saved progress in the server response for UI hydration.
+- When a Facebook list refresh reports a detached frame or destroyed execution context, reload the configured list and restore its saved position before continuing; do not let the subsequent scroll call abort the entire batch.
+- **Why:** a long minimized run reached 2/3 messages, then a frame detach during refresh escaped the refresh handler and aborted the full run.
+- **How to apply:** limit recovery to source-page reads/navigation and never repeat the prior message action.

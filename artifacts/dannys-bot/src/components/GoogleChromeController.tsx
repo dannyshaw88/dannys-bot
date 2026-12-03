@@ -10,39 +10,6 @@ const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
 type DebugEntry = { at: number; kind: DebugKind; message: string };
 
-type ScheduledChromeRun = {
-  fireAt: number;
-  timer: ReturnType<typeof setTimeout>;
-  callback: () => void;
-};
-
-let scheduledChromeRun: ScheduledChromeRun | null = null;
-
-function ensureScheduledChromeRun(fireAt: number, callback: () => void): void {
-  if (scheduledChromeRun?.fireAt === fireAt) {
-    scheduledChromeRun.callback = callback;
-    return;
-  }
-  if (scheduledChromeRun) clearTimeout(scheduledChromeRun.timer);
-
-  const scheduled: ScheduledChromeRun = {
-    fireAt,
-    timer: setTimeout(() => {
-      if (scheduledChromeRun !== scheduled) return;
-      scheduledChromeRun = null;
-      scheduled.callback();
-    }, Math.max(0, fireAt - Date.now())),
-    callback,
-  };
-  scheduledChromeRun = scheduled;
-}
-
-function clearScheduledChromeRun(): void {
-  if (!scheduledChromeRun) return;
-  clearTimeout(scheduledChromeRun.timer);
-  scheduledChromeRun = null;
-}
-
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -116,8 +83,6 @@ export function GoogleChromeController() {
   const [nextRunAt, setNextRunAt] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.nextRunAt", "");
 
   const runLock = useRef(false);
-  const stopRequested = useRef(false);
-  const runRef = useRef<() => Promise<void>>(async () => {});
   const debugScrollRef = useRef<HTMLDivElement>(null);
   const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
   const scheduledRunTime = Number(nextRunAt);
@@ -142,7 +107,15 @@ export function GoogleChromeController() {
         if (!response.ok || result?.ok !== true || typeof result.active !== "boolean") {
           throw new Error("Google Chrome run status is unavailable.");
         }
-        if (mounted) setServerRunActive(result.active);
+        if (mounted) {
+          setServerRunActive(result.active);
+          setNextRunAt(Number.isFinite(result.scheduledAt) && result.scheduledAt > 0
+            ? String(result.scheduledAt)
+            : "");
+          if (result.progress && typeof result.progress.url === "string") {
+            setProgress(JSON.stringify(result.progress));
+          }
+        }
       } catch {
         // Keep the last known server state; the run endpoint still guards against duplicates.
       } finally {
@@ -161,7 +134,7 @@ export function GoogleChromeController() {
       if (timeout !== undefined) window.clearTimeout(timeout);
       window.removeEventListener("focus", refreshRunStatus);
     };
-  }, []);
+  }, [setNextRunAt, setProgress]);
 
   const capturePageStructure = async () => {
     setInspectorOpen(true);
@@ -242,23 +215,6 @@ export function GoogleChromeController() {
       clearInterval(interval);
     };
   }, [debugOpen]);
-
-  const scheduleNextRun = useCallback((min: number, max: number) => {
-    const delayMs = (min + Math.random() * Math.max(0, max - min)) * 60_000;
-    const fireAt = Date.now() + delayMs;
-    setNextRunAt(String(fireAt));
-    void writeDebugLog(
-      `Next Google Chrome run scheduled for ${new Date(fireAt).toLocaleString()}; it will run without this tab open.`,
-      "step",
-    );
-    ensureScheduledChromeRun(fireAt, () => {
-      void writeDebugLog("Scheduled Google Chrome execution fired in the background.", "step")
-        .finally(() => {
-          setNextRunAt("");
-          void runRef.current();
-        });
-    });
-  }, [setNextRunAt, writeDebugLog]);
 
   const run = useCallback(async () => {
     if (runLock.current) return;
@@ -381,11 +337,9 @@ export function GoogleChromeController() {
     const userLimit = stopLimitsEnabled ? parsePositive(maxUsers) ?? undefined : undefined;
 
     runLock.current = true;
-    stopRequested.current = false;
     setRunning(true);
     setNextRunAt("");
     await writeDebugLog(`Selected ${selectedSource.name} source for this run.`, "step");
-    clearScheduledChromeRun();
 
     try {
       const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/run`, {
@@ -396,16 +350,22 @@ export function GoogleChromeController() {
           sourceType: selectedSource.type,
           messages: messageOptions,
           amount,
+          amountMin: minAmount,
+          amountMax: maxAmount,
           delayMinSeconds,
           delayMaxSeconds,
           maxUsers: userLimit,
           stopAfterMinutes,
           skipAlreadyMessaged,
+          continueWhereLeftOff,
           alreadyMessagedUrls,
           processedUrls,
           startIndex,
           startScrollPasses,
           girlsOnly,
+          scheduleEnabled,
+          scheduleMinMinutes: minInterval,
+          scheduleMaxMinutes: maxInterval,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -439,19 +399,14 @@ export function GoogleChromeController() {
     } finally {
       runLock.current = false;
       setRunning(false);
-      if (!stopRequested.current && scheduleEnabled && minInterval !== null && maxInterval !== null) {
-        scheduleNextRun(minInterval, maxInterval);
-      }
     }
   }, [
     amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
-    scheduleNextRun, setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
+    setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
     stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
   ]);
-  runRef.current = run;
-
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
       `${new Date(entry.at).toLocaleString()} [${entry.kind.toUpperCase()}] ${entry.message}`,
@@ -466,8 +421,6 @@ export function GoogleChromeController() {
   }, [debugEntries]);
 
   const stop = useCallback(async () => {
-    stopRequested.current = true;
-    clearScheduledChromeRun();
     setNextRunAt("");
     if (!runLock.current) setRunning(false);
     try {
@@ -476,23 +429,20 @@ export function GoogleChromeController() {
   }, [setNextRunAt]);
 
   useEffect(() => {
-    if (!scheduleEnabled || !nextRunAt || !isDesktopApp) return;
-    const dueAt = Number(nextRunAt);
-    if (!Number.isFinite(dueAt)) return;
-    ensureScheduledChromeRun(dueAt, () => {
-      void writeDebugLog("Scheduled Google Chrome execution fired in the background.", "step")
-        .finally(() => {
-          setNextRunAt("");
-          void runRef.current();
-        });
-    });
-  }, [isDesktopApp, nextRunAt, scheduleEnabled, setNextRunAt, writeDebugLog]);
-
-  useEffect(() => {
-    if (scheduleEnabled) return;
-    clearScheduledChromeRun();
-    if (nextRunAt) setNextRunAt("");
-  }, [nextRunAt, scheduleEnabled, setNextRunAt]);
+    if (!isDesktopApp) return;
+    const minMinutes = parsePositive(intervalMin);
+    const maxMinutes = parsePositive(intervalMax);
+    const enabled = scheduleEnabled && minMinutes !== null && maxMinutes !== null && maxMinutes >= minMinutes;
+    fetch(`/api/browser/${PROFILE_ID}/send-dms/schedule`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled,
+        minMinutes: enabled ? minMinutes : undefined,
+        maxMinutes: enabled ? maxMinutes : undefined,
+      }),
+    }).catch(() => {});
+  }, [intervalMax, intervalMin, isDesktopApp, scheduleEnabled]);
 
   const CheckRow = ({ id, checked, onCheckedChange, children }: {
     id: string;

@@ -5903,7 +5903,8 @@ export async function runGoogleChromeDm(
       );
       await waitAtRandomCheckpoint(30, 45, "before refreshing the Followers page");
       if (isStopped()) return;
-      const savedPosition = isFollowersPage()
+      let savedPosition = followersListPosition;
+      savedPosition = isFollowersPage()
         ? await session.page.evaluate(captureGoogleChromeDmFollowersScroll).catch(() => followersListPosition)
         : followersListPosition;
       if (savedPosition && Number.isFinite(savedPosition.top)) {
@@ -5943,11 +5944,38 @@ export async function runGoogleChromeDm(
           "step",
         );
       } catch (error: any) {
-        candidates = [];
         if (isStopped()) return;
+        const refreshError = String(error?.message ?? error);
+        if (/detached Frame|Execution context was destroyed/i.test(refreshError)) {
+          emit(
+            "Facebook replaced a page frame during refresh; reloading the member list and resuming without repeating a message.",
+            "step",
+          );
+          try {
+            await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+            candidates = await waitForFollowerRows("recovering the member list after a frame change");
+            if (savedPosition) {
+              await session.page.evaluate(restoreGoogleChromeDmFollowersScroll, savedPosition).catch(() => null);
+              candidates = await waitForFollowerRows("restoring the member list after a frame change");
+            }
+            result.scrollPasses = scrollPasses;
+            emit(
+              `Recovered the member list after a frame change; ${candidates.length} visible profiles are ready.`,
+              "ok",
+            );
+            return;
+          } catch (recoveryError: any) {
+            log(
+              `[googleChromeDm:${profileId}] Member-list frame recovery did not complete: ` +
+              `${String(recoveryError?.message ?? recoveryError).slice(0, 180)}`,
+              "browser",
+            );
+          }
+        }
+        candidates = [];
         log(
           `[googleChromeDm:${profileId}] Followers refresh did not produce readable rows; ` +
-          `the run remains active (${String(error?.message ?? error).slice(0, 180)})`,
+          `the run remains active (${refreshError.slice(0, 180)})`,
           "browser",
         );
         emit("Followers are not readable yet; the run remains active and will check again.", "step");
