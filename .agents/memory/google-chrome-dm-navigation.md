@@ -57,3 +57,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - A single no-scroll result is not proof that Facebook finished lazy-loading the Followers list; wait through repeated unchanged bottom checks before refreshing.
 - **Why:** the list can pause at the rendered bottom while Facebook is still taking longer to append more rows, and refreshing resets the visible list position.
 - **How to apply:** compare scroll extents and visible profile identities across spaced checks; resume scrolling if new rows become available, and only refresh after a stable no-growth window.
+- Delayed Chrome cleanup must verify it still owns the current session before closing or deleting it.
+- **Why:** a scheduled run can replace an already-closed Chrome session while an older WebSocket-detach timer is pending; the stale timer must not close the replacement during startup.
+- **How to apply:** capture the session identity in cleanup timers and condition map deletion on the same identity after awaited shutdown work.

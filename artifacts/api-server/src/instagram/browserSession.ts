@@ -2326,8 +2326,23 @@ export async function getOrCreateSession(
   if (existing?.proxyKey === newProxyKey) {
     if (!isStandaloneGoogleChrome || (existing.browser.isConnected() && !existing.page.isClosed())) return existing;
     log(`[getOrCreate:${profileId}] standalone Chrome window was closed — replacing its stale session`, "browser");
+    if ((existing as any)._detachTimer) {
+      clearTimeout((existing as any)._detachTimer);
+      (existing as any)._detachTimer = null;
+    }
+    if ((existing as any)._keepaliveInterval) {
+      clearInterval((existing as any)._keepaliveInterval);
+      (existing as any)._keepaliveInterval = null;
+    }
+    if (existing.housekeepLoop) {
+      clearInterval(existing.housekeepLoop);
+      existing.housekeepLoop = null;
+    }
     sessions.delete(profileId);
-    try { await existing.browser.close(); } catch {}
+    // This browser is already disconnected or its page is closed. Do not await
+    // shutdown here: the await left a gap where a simultaneous stream reconnect
+    // could launch another Chrome before this caller claimed _launchingProfiles.
+    void existing.browser.close().catch(() => {});
     existing = undefined;
   }
 
@@ -3448,8 +3463,11 @@ export function detachWS(profileId: number, ws: WebSocket) {
   // kill Chrome then to prevent zombie processes.
   if ((session as any)._detachTimer) clearTimeout((session as any)._detachTimer);
   (session as any)._detachTimer = setTimeout(() => {
-    const s = sessions.get(profileId);
-    if (!s || s.ws) return; // new WS connected — leave Chrome alive
+    const current = sessions.get(profileId);
+    // This timer belongs to the session whose WebSocket detached. A scheduled
+    // run can replace a closed Chrome session before the grace period expires;
+    // never let the old timer close that replacement.
+    if (current !== session || current.ws) return;
     closeSession(profileId).catch(() => {});
   }, 10000);
 }
@@ -7230,6 +7248,14 @@ export async function closeSession(profileId: number, opts?: { skipCookieSave?: 
   }
   const s = sessions.get(profileId);
   if (!s) return;
+  if ((s as any)._detachTimer) {
+    clearTimeout((s as any)._detachTimer);
+    (s as any)._detachTimer = null;
+  }
+  if ((s as any)._keepaliveInterval) {
+    clearInterval((s as any)._keepaliveInterval);
+    (s as any)._keepaliveInterval = null;
+  }
   if (s.frameLoop) clearInterval(s.frameLoop);
   if (s.housekeepLoop) { clearInterval(s.housekeepLoop); s.housekeepLoop = null; }
   await stopScreencast(profileId).catch(() => {});
@@ -7256,7 +7282,9 @@ export async function closeSession(profileId: number, opts?: { skipCookieSave?: 
       new Promise<void>(r => setTimeout(r, 8_000)),
     ]);
   } catch {}
-  sessions.delete(profileId);
+  // Cookie saving and browser shutdown await CDP operations. Do not erase a
+  // newer session that may have replaced this one while those operations ran.
+  if (sessions.get(profileId) === s) sessions.delete(profileId);
   log(`Chrome closed for profile ${profileId}`, "browser");
 }
 

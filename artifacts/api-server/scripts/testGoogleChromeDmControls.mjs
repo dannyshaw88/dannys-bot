@@ -944,6 +944,12 @@ assert.match(googleChromeControllerSource, /setServerRunActive\(result\.active\)
 assert.match(instagramRoutesSource, /send-dms\/status/);
 assert.match(instagramRoutesSource, /active: isGoogleChromeDmRunActive\(profileId\)/);
 assert.match(browserSource, /export function isGoogleChromeDmRunActive\(profileId: number\)/);
+assert.match(browserSource, /if \(current !== session \|\| current\.ws\) return;/,
+  "an old detached WebSocket timer cannot close a replacement Chrome session");
+assert.match(browserSource, /if \(sessions\.get\(profileId\) === s\) sessions\.delete\(profileId\);/,
+  "a slow close operation cannot remove a newer Chrome session from the session map");
+assert.match(browserSource, /sessions\.delete\(profileId\);\s+\/\/ This browser is already disconnected[\s\S]*?void existing\.browser\.close\(\)\.catch\(\(\) => \{\}\);/,
+  "stale-session cleanup does not yield before claiming the Chrome launch lock");
 console.log("PASS: Google Chrome controls restore active state from the server after remounts.");
 const collectStart = browserSource.indexOf("const collectEligibleProfiles = async () => session.page.evaluate");
 const collectEnd = browserSource.indexOf("\n    const collectGroupMembers = async () =>", collectStart);
