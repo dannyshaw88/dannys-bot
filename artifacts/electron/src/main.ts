@@ -76,9 +76,40 @@ let databaseDirWatcher: fs.FSWatcher | null = null;
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let desktopActivityTimer: NodeJS.Timeout | null = null;
+let lastDesktopActivityAllowed: boolean | null = null;
+const DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS = 5 * 60;
 
 let splashWin: BrowserWindow | null = null;
 let splashIconDataUrl = "";
+
+function reportDesktopActivity(port: number, idleSeconds = powerMonitor.getSystemIdleTime()): void {
+  const allowed = idleSeconds < DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS;
+  if (allowed !== lastDesktopActivityAllowed) {
+    appendToMainLog(
+      `[DESKTOP-ACTIVITY] ${allowed ? "resumed" : "paused"} idleSeconds=${idleSeconds} thresholdSeconds=${DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS}`,
+    );
+    lastDesktopActivityAllowed = allowed;
+  }
+  void fetch(`http://127.0.0.1:${port}/api/mobile/desktop-activity`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idleSeconds }),
+  }).then((response) => {
+    if (!response.ok) {
+      appendToMainLog(`[DESKTOP-ACTIVITY] report rejected status=${response.status}`);
+    }
+  }).catch((error: any) => {
+    appendToMainLog(`[DESKTOP-ACTIVITY] report unavailable: ${error?.message ?? String(error)}`);
+  });
+}
+
+function startDesktopActivityMonitor(port: number): void {
+  if (desktopActivityTimer) return;
+  reportDesktopActivity(port);
+  desktopActivityTimer = setInterval(() => reportDesktopActivity(port), 2_000);
+  desktopActivityTimer.unref?.();
+}
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -1225,6 +1256,8 @@ async function createWindow() {
       powerMonitor.removeListener("resume", onResume);
       powerMonitor.removeListener("unlock-screen", onUnlock);
     });
+    powerMonitor.removeListener("suspend", onSuspend);
+    powerMonitor.on("suspend", () => reportDesktopActivity(serverPort, DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS));
   }
   // One outstanding renderer probe at most: a stuck UI must not accumulate
   // queued JavaScript requests. Only slow/missed probes are written to disk.
@@ -1298,6 +1331,7 @@ async function createWindow() {
 
   try {
     await waitForServer(serverPort);
+    startDesktopActivityMonitor(serverPort);
     win.loadURL(`http://127.0.0.1:${serverPort}`);
   } catch {
     let logContent = "(no output captured)";
@@ -1956,6 +1990,10 @@ app.whenReady().then(() => {
 
 app.on("before-quit", (event) => {
   isQuitting = true;
+  if (desktopActivityTimer) {
+    clearInterval(desktopActivityTimer);
+    desktopActivityTimer = null;
+  }
   // Destroy the tray icon immediately so it disappears from the Windows system
   // tray right away. Without this explicit destroy() the icon lingers after the
   // process exits and produces an error when the user right-clicks the ghost icon.
