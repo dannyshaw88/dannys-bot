@@ -142,7 +142,7 @@
 - [Google Chrome tool notes](additional-memory-pointers.md) — click parity, DM status display, resource profile, list continuation, and chat-history detection grouped there
 - [Button overlay positioning](button-overlay-positioning.md) — position toolbar overlays through wrappers so shared Button elevation does not override their layout
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
-- [Google Chrome DM navigation](google-chrome-dm-navigation.md) — colour-only blue control must be label-gated for Sign up/Log in skips; return to Followers via repeated Back; occluded Chrome needs bounded paint waits and backgrounding flags
+- [Google Chrome DM navigation and diagnostics](google-chrome-dm-navigation.md) — navigation safety plus correlated run logs, timer drift, browser state, and safe URL redaction
 - [Google Chrome DM send confirmation](google-chrome-dm-send-confirmation.md) — confirm sends by re-querying the live document (composer nodes detach on submit); page-evaluated functions must be self-contained
 - [Verified screen wake](verified-screen-wake.md) — an injected wake key is not proof the panel lit; read the display and use the power key only when it reads off
 - [Durable HST tool decisions](hst-durable-tool-logs.md) — persist chance decisions, tool dispatches, outcomes, and errors in the software log, not only temporary slot logs

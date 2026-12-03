@@ -46,6 +46,7 @@ import {
   inspectGoogleChromePageStructure,
 } from "./googleChromePageInspector";
 import {
+  appendGoogleChromeDmDiagnostic,
   appendGoogleChromeDmDebugLog,
   inferGoogleChromeDmDebugKind,
   type GoogleChromeDmDebugKind,
@@ -88,19 +89,31 @@ interface ElectronSessionState {
   lastLoginSuccessAt?: number;
 }
 const electronSessions = new Map<number, ElectronSessionState>();
+const activeGoogleChromeDmDiagnosticRunIds = new Map<number, string>();
 
 function log(msg: string, category?: string) {
   const ts = new Date().toISOString().replace("T", " ").slice(0, 19);
-  console.log(`[${ts}] [browser] ${msg}`);
   const match = msg.match(/^\[googleChromeDm:(\d+)\]\s*(.*)$/s)
     ?? msg.match(/^\[(?:launch-timing|getOrCreate):(\d+)\]\s*(.*)$/s);
+  let output = msg;
   if (match) {
+    const profileId = Number(match[1]);
+    const runId = msg.startsWith(`[googleChromeDm:`)
+      ? activeGoogleChromeDmDiagnosticRunIds.get(profileId)
+      : undefined;
+    const body = runId && !match[2].startsWith(`[run=${runId}]`)
+      ? `[run=${runId}] ${match[2]}`
+      : match[2];
+    output = msg.startsWith(`[googleChromeDm:`)
+      ? `[googleChromeDm:${profileId}] ${body}`
+      : msg;
     const explicitKind = category?.startsWith("googleChromeDmStatus:")
       ? category.slice("googleChromeDmStatus:".length) as GoogleChromeDmDebugKind
       : null;
-    const inferredKind: GoogleChromeDmDebugKind = inferGoogleChromeDmDebugKind(match[2]);
-    appendGoogleChromeDmDebugLog(Number(match[1]), match[2], explicitKind ?? inferredKind);
+    const inferredKind: GoogleChromeDmDebugKind = inferGoogleChromeDmDebugKind(body);
+    appendGoogleChromeDmDebugLog(profileId, body, explicitKind ?? inferredKind);
   }
+  console.log(`[${ts}] [browser] ${output}`);
 }
 
 // ── EB challenge classifier ───────────────────────────────────────────────────
@@ -5156,6 +5169,7 @@ type GoogleChromeDmOptions = {
   excludedNameTokens?: string[];
   startIndex?: number;
   startScrollPasses?: number;
+  diagnosticRunId?: string;
 };
 
 type GoogleChromeDmResult = {
@@ -5278,6 +5292,10 @@ export async function runGoogleChromeDm(
     throw new Error("Set a positive successful-message target before starting Send DMs");
   }
 
+  const runStartedAt = Date.now();
+  const diagnosticRunId = options.diagnosticRunId
+    ?? `${process.pid}-${runStartedAt.toString(36)}-engine`;
+  activeGoogleChromeDmDiagnosticRunIds.set(profileId, diagnosticRunId);
   const run = reservation ?? { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);
   const emit = (message: string, kind: "step" | "ok" | "fail" | "stop" = "step") => {
@@ -5289,6 +5307,114 @@ export async function runGoogleChromeDm(
     attemptedUrls: [], sentUrls: [], processedUrls: [],
     nextIndex: Math.max(0, Math.floor(options.startIndex ?? 0)),
     scrollPasses: 0, stopped: false,
+  };
+  const pageDiagnostic = session.page as any;
+  const pageDiagnosticListeners: Array<{ event: string; listener: (...args: any[]) => void }> = [];
+  let detachedFrameEvents = 0;
+  let suppressedFrameDetachEvents = 0;
+  let pageErrorEvents = 0;
+  let suppressedPageErrorEvents = 0;
+  const listenForPageDiagnostic = (event: string, listener: (...args: any[]) => void) => {
+    try {
+      if (typeof pageDiagnostic?.on !== "function") return;
+      pageDiagnostic.on(event, listener);
+      pageDiagnosticListeners.push({ event, listener });
+    } catch (error: any) {
+      appendGoogleChromeDmDiagnostic(profileId, "page-diagnostic-listener-unavailable", {
+        runId: diagnosticRunId,
+        event,
+        errorName: String(error?.name ?? "Error"),
+        errorMessage: String(error?.message ?? error).slice(0, 250),
+      });
+    }
+  };
+  listenForPageDiagnostic("framedetached", (frame: any) => {
+    detachedFrameEvents++;
+    if (detachedFrameEvents > 30) {
+      suppressedFrameDetachEvents++;
+      return;
+    }
+    appendGoogleChromeDmDiagnostic(profileId, "browser-frame-detached", {
+      runId: diagnosticRunId,
+      frameNumber: detachedFrameEvents,
+      mainFrame: frame === pageDiagnostic.mainFrame?.(),
+      frameUrl: typeof frame?.url === "function" ? frame.url() : null,
+      pageUrl: typeof pageDiagnostic?.url === "function" ? pageDiagnostic.url() : null,
+      pageClosed: typeof pageDiagnostic?.isClosed === "function" ? pageDiagnostic.isClosed() : null,
+    }, "fail");
+  });
+  listenForPageDiagnostic("framenavigated", (frame: any) => {
+    if (frame !== pageDiagnostic.mainFrame?.()) return;
+    appendGoogleChromeDmDiagnostic(profileId, "browser-main-frame-navigation", {
+      runId: diagnosticRunId,
+      pageUrl: typeof frame?.url === "function" ? frame.url() : null,
+      frameDetachedCount: detachedFrameEvents,
+    });
+  });
+  listenForPageDiagnostic("pageerror", (error: any) => {
+    pageErrorEvents++;
+    if (pageErrorEvents > 25) {
+      suppressedPageErrorEvents++;
+      return;
+    }
+    appendGoogleChromeDmDiagnostic(profileId, "browser-page-javascript-error", {
+      runId: diagnosticRunId,
+      eventNumber: pageErrorEvents,
+      errorName: String(error?.name ?? "Error"),
+      errorMessage: String(error?.message ?? error).slice(0, 500),
+      pageUrl: typeof pageDiagnostic?.url === "function" ? pageDiagnostic.url() : null,
+    }, "fail");
+  });
+  listenForPageDiagnostic("error", (error: any) => {
+    appendGoogleChromeDmDiagnostic(profileId, "browser-page-crash", {
+      runId: diagnosticRunId,
+      errorName: String(error?.name ?? "Error"),
+      errorMessage: String(error?.message ?? error).slice(0, 500),
+      pageUrl: typeof pageDiagnostic?.url === "function" ? pageDiagnostic.url() : null,
+    }, "error");
+  });
+  listenForPageDiagnostic("close", () => {
+    appendGoogleChromeDmDiagnostic(profileId, "browser-page-closed-during-run", {
+      runId: diagnosticRunId,
+      processId: process.pid,
+      durationMs: Date.now() - runStartedAt,
+    }, "error");
+  });
+  const readPageDiagnosticState = async (): Promise<Record<string, unknown>> => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const state: Record<string, unknown> = {
+      browserConnected: typeof (session as any).browser?.isConnected === "function"
+        ? (session as any).browser.isConnected()
+        : null,
+      pageClosed: typeof pageDiagnostic?.isClosed === "function" ? pageDiagnostic.isClosed() : null,
+      pageUrl: typeof pageDiagnostic?.url === "function" ? pageDiagnostic.url() : null,
+    };
+    if (state.pageClosed === true || typeof pageDiagnostic?.evaluate !== "function") {
+      state.documentProbe = "unavailable";
+      return state;
+    }
+    try {
+      const probe = Promise.resolve(pageDiagnostic.evaluate(() => ({
+        readyState: (globalThis as any).document?.readyState ?? "unavailable",
+        visibilityState: (globalThis as any).document?.visibilityState ?? "unavailable",
+        hidden: (globalThis as any).document?.hidden ?? null,
+        hasFocus: (globalThis as any).document?.hasFocus?.() ?? null,
+        frameCount: (globalThis as any).window?.frames?.length ?? null,
+        iframeCount: (globalThis as any).document?.querySelectorAll?.("iframe")?.length ?? null,
+        online: (globalThis as any).navigator?.onLine ?? null,
+      })));
+      const timeoutResult = new Promise<"timeout">(resolve => {
+        timeout = setTimeout(() => resolve("timeout"), 1500);
+      });
+      const result = await Promise.race([probe, timeoutResult]);
+      state.documentProbe = result === "timeout" ? "timed-out-after-1500ms" : result;
+    } catch (error: any) {
+      state.documentProbe = "failed";
+      state.documentProbeError = String(error?.message ?? error).slice(0, 300);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+    return state;
   };
 
   const cleanUrl = (value: string) => {
@@ -5538,8 +5664,30 @@ export async function runGoogleChromeDm(
   let dmWorkTab: Page | null = null;
   pausedScreencastProfiles.add(profileId);
   try {
+    appendGoogleChromeDmDiagnostic(profileId, "run-engine-start", {
+      runId: diagnosticRunId,
+      processId: process.pid,
+      processUptimeMs: Math.round(process.uptime() * 1000),
+      platform: process.platform,
+      sourceType,
+      targetUrl: targetUrl.href,
+      successfulMessageTarget: amount,
+      startingCursor: result.nextIndex,
+      startingScrollPasses: options.startScrollPasses ?? 0,
+      continueWhereLeftOff: (options.processedUrls?.length ?? 0) > 0 || (options.startIndex ?? 0) > 0,
+      alreadyMessagedCount: alreadyMessaged.size,
+      savedProcessedCount: processedUrlByKey.size,
+      messageVariantCount: messages.length,
+      delayMinSeconds: delayMin,
+      delayMaxSeconds: delayMax,
+      listenerCount: pageDiagnosticListeners.length,
+    });
     await stopScreencast(profileId).catch(() => {});
     await installGoogleChromeDmBackgroundVisibility(session.page);
+    appendGoogleChromeDmDiagnostic(profileId, "run-page-state-after-background-setup", {
+      runId: diagnosticRunId,
+      state: await readPageDiagnosticState(),
+    });
     emit("Run started.");
     if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
@@ -5559,6 +5707,13 @@ export async function runGoogleChromeDm(
     await captureWorkflowProbe("configured-url-domcontentloaded");
     const facebookCookies = await session.page.cookies("https://www.facebook.com");
     senderAccount = facebookCookies.find(cookie => cookie.name === "c_user")?.value ?? "";
+    appendGoogleChromeDmDiagnostic(profileId, "facebook-authentication-check", {
+      runId: diagnosticRunId,
+      authenticatedAccountVerified: /^\d+$/.test(senderAccount),
+      facebookCookieCount: facebookCookies.length,
+      hasCsrfCookie: facebookCookies.some(cookie => cookie.name === "xs"),
+      pageState: await readPageDiagnosticState(),
+    }, /^\d+$/.test(senderAccount) ? "ok" : "fail");
     if (!/^\d+$/.test(senderAccount)) {
       throw new Error("The configured URL opened, but the signed-in Facebook account could not be verified; no messages were sent.");
     }
@@ -5843,6 +5998,16 @@ export async function runGoogleChromeDm(
     let scrollPasses = 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
     let candidates = await collectSourceProfiles();
+    appendGoogleChromeDmDiagnostic(profileId, "source-initial-scan-complete", {
+      runId: diagnosticRunId,
+      sourceType,
+      candidateCount: candidates.length,
+      cursor: result.nextIndex,
+      startScrollPasses,
+      savedProcessedCount: processedUrlByKey.size,
+      alreadyMessagedCount: alreadyMessaged.size,
+      pageState: await readPageDiagnosticState(),
+    }, candidates.length > 0 ? "ok" : "step");
     if (startScrollPasses > 0 && !isStopped()) {
       emit(`Restoring the saved Followers position (${startScrollPasses} scrolls).`);
       for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
@@ -5896,6 +6061,19 @@ export async function runGoogleChromeDm(
       return { rows };
     };
     const refreshFollowersPage = async (reason: string): Promise<void> => {
+      appendGoogleChromeDmDiagnostic(profileId, "source-refresh-start", {
+        runId: diagnosticRunId,
+        reason,
+        sourceType,
+        currentPageUrl: session.page.url(),
+        sent: result.sent,
+        target: targetSends,
+        attempted: result.attempted,
+        cursor: result.nextIndex,
+        scrollPasses,
+        visibleCandidateCount: candidates.length,
+        pageState: await readPageDiagnosticState(),
+      });
       emit(
         `No additional Followers rows became available after ${result.sent}/${targetSends} confirmed messages; ` +
         `keeping the run active and refreshing to check for more users (${reason}).`,
@@ -5943,9 +6121,26 @@ export async function runGoogleChromeDm(
           `${result.sent}/${targetSends} confirmed messages so far, at the saved list position.`,
           "step",
         );
+        appendGoogleChromeDmDiagnostic(profileId, "source-refresh-complete", {
+          runId: diagnosticRunId,
+          visibleCandidateCount: candidates.length,
+          savedPositionRestored: !!savedPosition,
+          cursor: result.nextIndex,
+          scrollPasses,
+          pageState: await readPageDiagnosticState(),
+        });
       } catch (error: any) {
         if (isStopped()) return;
         const refreshError = String(error?.message ?? error);
+        appendGoogleChromeDmDiagnostic(profileId, "source-refresh-error", {
+          runId: diagnosticRunId,
+          errorName: String(error?.name ?? "Error"),
+          errorCode: error?.code ?? null,
+          errorMessage: refreshError.slice(0, 800),
+          stack: String(error?.stack ?? "").split("\n").slice(0, 6).join("\n"),
+          frameDetachEvents: detachedFrameEvents,
+          pageState: await readPageDiagnosticState(),
+        }, "error");
         if (/detached Frame|Execution context was destroyed/i.test(refreshError)) {
           emit(
             "Facebook replaced a page frame during refresh; reloading the member list and resuming without repeating a message.",
@@ -5963,8 +6158,24 @@ export async function runGoogleChromeDm(
               `Recovered the member list after a frame change; ${candidates.length} visible profiles are ready.`,
               "ok",
             );
+            appendGoogleChromeDmDiagnostic(profileId, "source-refresh-frame-recovered", {
+              runId: diagnosticRunId,
+              visibleCandidateCount: candidates.length,
+              savedPositionAvailable: !!savedPosition,
+              scrollPasses,
+              pageState: await readPageDiagnosticState(),
+            }, "ok");
             return;
           } catch (recoveryError: any) {
+            appendGoogleChromeDmDiagnostic(profileId, "source-refresh-frame-recovery-failed", {
+              runId: diagnosticRunId,
+              errorName: String(recoveryError?.name ?? "Error"),
+              errorCode: recoveryError?.code ?? null,
+              errorMessage: String(recoveryError?.message ?? recoveryError).slice(0, 800),
+              stack: String(recoveryError?.stack ?? "").split("\n").slice(0, 6).join("\n"),
+              frameDetachEvents: detachedFrameEvents,
+              pageState: await readPageDiagnosticState(),
+            }, "error");
             log(
               `[googleChromeDm:${profileId}] Member-list frame recovery did not complete: ` +
               `${String(recoveryError?.message ?? recoveryError).slice(0, 180)}`,
@@ -6124,7 +6335,10 @@ export async function runGoogleChromeDm(
     const openDmWorkTab = async (): Promise<Page | null> => {
       if (dmWorkTab && !dmWorkTab.isClosed()) return dmWorkTab;
       try {
-        const workTab = await session.browser.newPage();
+        // Puppeteer defaults newPage() to a foreground tab. Create this profile
+        // tab in the background so Windows does not raise Chrome over the user's
+        // current application while the automation moves between profiles.
+        const workTab = await (session.browser as any).newPage({ background: true }) as Page;
         await installGoogleChromeDmBackgroundVisibility(workTab);
         const tabMeta = buildUAMetadata(session.userAgent);
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
@@ -7155,9 +7369,39 @@ export async function runGoogleChromeDm(
     }
     result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
     result.scrollPasses = scrollPasses;
+    appendGoogleChromeDmDiagnostic(profileId, "run-engine-result", {
+      runId: diagnosticRunId,
+      durationMs: Date.now() - runStartedAt,
+      target: targetSends,
+      sent: result.sent,
+      attempted: result.attempted,
+      skipped: result.skipped,
+      failed: result.failed,
+      totalEligible: result.totalEligible,
+      stopped: result.stopped,
+      notice: result.notice,
+      cursor: result.nextIndex,
+      scrollPasses: result.scrollPasses,
+      processedCount: result.processedUrls.length,
+      frameDetachEvents: detachedFrameEvents,
+      suppressedFrameDetachEvents,
+      pageErrorEvents,
+      suppressedPageErrorEvents,
+      pageState: await readPageDiagnosticState(),
+    }, result.stopped ? "stop" : result.sent >= targetSends ? "ok" : result.failed > 0 ? "fail" : "step");
     return result;
   } catch (error: any) {
     const reason = String(error?.message ?? error ?? "unknown error").slice(0, 500);
+    appendGoogleChromeDmDiagnostic(profileId, "run-engine-threw", {
+      runId: diagnosticRunId,
+      durationMs: Date.now() - runStartedAt,
+      errorName: String(error?.name ?? "Error"),
+      errorCode: error?.code ?? null,
+      errorMessage: reason,
+      stack: String(error?.stack ?? "").split("\n").slice(0, 8).join("\n"),
+      frameDetachEvents: detachedFrameEvents,
+      pageState: await readPageDiagnosticState(),
+    }, "error");
     emit(`Run aborted: ${reason}`, "fail");
     throw error;
   } finally {
@@ -7176,7 +7420,46 @@ export async function runGoogleChromeDm(
       }
     }
     for (const cleanup of [...activeChatTraceCleanups]) cleanup();
+    for (const { event, listener } of pageDiagnosticListeners) {
+      try {
+        if (typeof pageDiagnostic?.off === "function") pageDiagnostic.off(event, listener);
+        else if (typeof pageDiagnostic?.removeListener === "function") pageDiagnostic.removeListener(event, listener);
+      } catch {}
+    }
+    if (suppressedFrameDetachEvents > 0) {
+      appendGoogleChromeDmDiagnostic(profileId, "browser-frame-detach-events-suppressed", {
+        runId: diagnosticRunId,
+        recorded: Math.min(detachedFrameEvents, 30),
+        suppressed: suppressedFrameDetachEvents,
+      });
+    }
+    if (suppressedPageErrorEvents > 0) {
+      appendGoogleChromeDmDiagnostic(profileId, "browser-page-error-events-suppressed", {
+        runId: diagnosticRunId,
+        recorded: Math.min(pageErrorEvents, 25),
+        suppressed: suppressedPageErrorEvents,
+      });
+    }
+    appendGoogleChromeDmDiagnostic(profileId, "run-engine-cleanup", {
+      runId: diagnosticRunId,
+      durationMs: Date.now() - runStartedAt,
+      sent: result.sent,
+      attempted: result.attempted,
+      skipped: result.skipped,
+      failed: result.failed,
+      stopped: result.stopped,
+      activeRunOwnedBeforeRelease: activeGoogleChromeDmRuns.get(profileId) === run,
+      sessionPageCount: session.pages.length,
+      screencastWasPaused: pausedScreencastProfiles.has(profileId),
+      frameDetachEvents: detachedFrameEvents,
+      pageErrorEvents,
+      suppressedPageErrorEvents,
+      processId: process.pid,
+    });
     activeGoogleChromeDmRuns.delete(profileId);
+    if (activeGoogleChromeDmDiagnosticRunIds.get(profileId) === diagnosticRunId) {
+      activeGoogleChromeDmDiagnosticRunIds.delete(profileId);
+    }
     pausedScreencastProfiles.delete(profileId);
     startScreencast(profileId).catch(() => {});
   }

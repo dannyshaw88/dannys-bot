@@ -981,7 +981,8 @@ assert.doesNotMatch(googleChromeControllerSource, /disabled=\{!running && !nextR
 assert.match(googleChromeControllerSource, /send-dms\/status/);
 assert.match(googleChromeControllerSource, /setServerRunActive\(result\.active\)/);
 assert.match(instagramRoutesSource, /send-dms\/status/);
-assert.match(instagramRoutesSource, /active: isGoogleChromeDmRunActive\(profileId\)/);
+assert.match(instagramRoutesSource, /const active = isGoogleChromeDmRunActive\(profileId\)/);
+assert.match(instagramRoutesSource, /active,/);
 assert.match(browserSource, /export function isGoogleChromeDmRunActive\(profileId: number\)/);
 assert.match(browserSource, /if \(current !== session \|\| current\.ws\) return;/,
   "an old detached WebSocket timer cannot close a replacement Chrome session");
@@ -1430,7 +1431,7 @@ globalThis.__chromeDmFixture = {
   diagnoseMessageTarget,
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
-  composerUnavailable: false, browserLogs: [], pausedScreencastProfiles: new Set(),
+  composerUnavailable: false, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
   autoStopAtEnd: true,
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
@@ -1477,6 +1478,8 @@ const COOKIES_DIR = globalThis.__chromeDmFixture.historyDirectory;
 const path = globalThis.__chromeDmFixture.path;
 const GOOGLE_CHROME_BROWSER_PROFILE_ID = 10000000;
 const activeGoogleChromeDmRuns = new Map();
+const activeGoogleChromeDmDiagnosticRunIds = new Map();
+const appendGoogleChromeDmDiagnostic = (...args) => globalThis.__chromeDmFixture.diagnosticLogs.push(args);
 globalThis.__chromeDmFixture.activeRuns = activeGoogleChromeDmRuns;
 const pausedScreencastProfiles = globalThis.__chromeDmFixture.pausedScreencastProfiles;
 const fixtureSession = {

@@ -79,6 +79,81 @@ export function appendGoogleChromeDmDebugLog(
   }
 }
 
+function describeDiagnosticUrl(value: string): Record<string, unknown> {
+  try {
+    const url = new URL(value);
+    const stablePathParts = new Set([
+      "about", "account", "accounts", "direct", "followers", "friends", "groups",
+      "home", "inbox", "likes", "members", "messages", "people", "photos",
+      "posts", "profile.php", "reels", "search", "watch",
+    ]);
+    const path = url.pathname.split("/").filter(Boolean).map(part => {
+      const normalized = part.toLowerCase();
+      if (stablePathParts.has(normalized)) return normalized;
+      return /^\d+$/.test(part) ? ":id" : ":segment";
+    });
+    return {
+      host: url.hostname,
+      path: `/${path.join("/")}`,
+      queryKeys: [...new Set([...url.searchParams.keys()])].sort().slice(0, 20),
+    };
+  } catch {
+    return { value: "[invalid-url]" };
+  }
+}
+
+function sanitizeDiagnosticValue(key: string, value: unknown, depth = 0): unknown {
+  const normalizedKey = key.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  if ([
+    "message", "messages", "messagetext", "messagebody", "text", "password",
+    "cookie", "cookies", "token", "accesstoken", "authorization", "secret",
+    "credential", "credentials", "email", "username", "recipient", "recipienturl",
+  ].includes(normalizedKey)) {
+    return "[omitted]";
+  }
+  if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "string") {
+    if (/(^|url|href|location|target)$/i.test(key)) return describeDiagnosticUrl(value);
+    return value
+      .replace(/https?:\/\/[^\s"'<>]+/gi, "[url omitted]")
+      .replace(/\b((?:access[_-]?token|auth(?:orization)?|cookie|password|secret|session)=)[^&\s,;]+/gi, "$1[redacted]")
+      .replace(/\s+/g, " ")
+      .slice(0, 500);
+  }
+  if (depth >= 4) return "[depth-limit]";
+  if (Array.isArray(value)) {
+    return value.slice(0, 30).map(item => sanitizeDiagnosticValue("", item, depth + 1));
+  }
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .slice(0, 50)
+        .map(([childKey, childValue]) => [
+          childKey,
+          sanitizeDiagnosticValue(childKey, childValue, depth + 1),
+        ]),
+    );
+  }
+  return String(value).slice(0, 200);
+}
+
+/** Append a structured troubleshooting event while omitting message and account secrets. */
+export function appendGoogleChromeDmDiagnostic(
+  profileId: number,
+  event: string,
+  details: Record<string, unknown> = {},
+  kind: GoogleChromeDmDebugKind = "step",
+): void {
+  const safeDetails = sanitizeDiagnosticValue("details", details);
+  appendGoogleChromeDmDebugLog(
+    profileId,
+    `[DIAG] ${event} ${JSON.stringify(safeDetails)}`,
+    kind,
+  );
+}
+
 export function readGoogleChromeDmDebugLog(profileId: number): GoogleChromeDmDebugEntry[] {
   return loadEntries(profileId).map(entry => ({ ...entry }));
 }

@@ -15,15 +15,21 @@ const scheduler = await import(moduleUrl);
 
 let fired = 0;
 let fireToken = 0;
-const first = scheduler.scheduleGoogleChromeDmRun(15, token => {
+let fireTiming = null;
+const first = scheduler.scheduleGoogleChromeDmRun(15, (token, timing) => {
   fired++;
   fireToken = token;
+  fireTiming = timing;
 });
 assert.equal(scheduler.getGoogleChromeDmScheduledAt(), first.fireAt);
+assert.equal(scheduler.getGoogleChromeDmScheduleDetails().token, first.token);
 await new Promise(resolve => setTimeout(resolve, 30));
 assert.equal(fired, 1, "the backend timer fires once");
 assert.equal(scheduler.isGoogleChromeDmScheduleCurrent(fireToken), true);
 assert.equal(scheduler.getGoogleChromeDmScheduledAt(), null, "the timer clears when it fires");
+assert.equal(fireTiming.scheduledAt, first.fireAt);
+assert.ok(fireTiming.firedAt >= fireTiming.scheduledAt);
+assert.ok(fireTiming.driftMs >= 0);
 
 let cancelledCallbackRan = false;
 scheduler.scheduleGoogleChromeDmRun(40, () => { cancelledCallbackRan = true; });
@@ -47,8 +53,9 @@ assert.match(routeSource, /scheduleGoogleChromeDmRun/,
   "the API route owns the repeat timer");
 assert.match(routeSource, /Scheduled Google Chrome execution fired in the API server/,
   "scheduled executions are recorded by the backend");
-assert.match(routeSource, /if \(body\._backgroundScheduled !== true\) await chromeSession\.page\.bringToFront\(\)/,
-  "a scheduled execution does not restore the minimized Chrome window");
+assert.match(routeSource, /const backgroundScheduled = body\._backgroundScheduled === true/);
+assert.doesNotMatch(routeSource, /chromeSession\.page\.bringToFront\(\)/,
+  "manual and scheduled runs never bring Chrome over the user's active window");
 
 const controllerSource = await readFile(
   new URL("../../dannys-bot/src/components/GoogleChromeController.tsx", import.meta.url),
@@ -58,4 +65,28 @@ assert.match(controllerSource, /send-dms\/schedule/,
   "the UI syncs the repeat preference to the API");
 assert.doesNotMatch(controllerSource, /scheduledChromeRun|ensureScheduledChromeRun/,
   "the repeat timer no longer depends on the UI renderer");
+for (const event of [
+  "api-process-started",
+  "schedule-armed",
+  "schedule-fired",
+  "scheduled-run-result",
+  "schedule-rearm-skipped",
+  "run-request-threw",
+  "schedule-enabled-without-timer",
+]) {
+  assert.ok(routeSource.includes(`"${event}"`), `API logs the ${event} lifecycle event`);
+}
+const browserSource = await readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8");
+assert.match(browserSource, /session\.browser as any\)\.newPage\(\{\s*background:\s*true\s*\}\)/,
+  "each recipient tab is created in the background instead of activating Chrome");
+for (const event of [
+  "facebook-authentication-check",
+  "browser-frame-detached",
+  "browser-page-closed-during-run",
+  "source-refresh-error",
+  "run-engine-result",
+  "run-engine-cleanup",
+]) {
+  assert.ok(browserSource.includes(`"${event}"`), `browser logs the ${event} lifecycle event`);
+}
 console.log("Google Chrome backend scheduler checks passed.");
