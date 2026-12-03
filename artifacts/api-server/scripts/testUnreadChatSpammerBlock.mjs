@@ -142,7 +142,7 @@ try {
   const profile = state([
     node("Mezza 12", "profile_display_name", [80, 120, 300, 170]),
     node("Snap Score", "profile_snap_score", [80, 190, 260, 230]),
-    node("More options", "profile_more_options", [800, 100, 850, 150], true, "android.widget.ImageButton"),
+    node("", "com.snapchat.android:id/unified_profile_icon_button_action_menu", [950, 119, 1055, 224], false, "android.widget.ImageView"),
   ]);
   const profileMenu = state([
     node("Manage Friendship", "manage_friendship", [100, 500, 600, 580], true, "android.widget.TextView"),
@@ -184,7 +184,7 @@ try {
     globalThis.phoneTest.taps.map(tap => tap.resourceId),
     [
       "chat_header_container",
-      "profile_more_options",
+      "unified_profile_icon_button_action_menu",
       "manage_friendship",
       "manage_friendship_block",
       "block_dialog_confirm",

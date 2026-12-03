@@ -63,6 +63,8 @@ function uniqueExactAction(
 function topRightOverflowAction(
   nodes: UiNode[],
 ): UiNode | undefined {
+  const menuResource = (node: UiNode) =>
+    /(?:^|[_-])unified_profile_icon_button_action_menu(?:$|[_-])/i.test(shortResourceId(node));
   const semantic = (node: UiNode) =>
     [node.text, node.desc].some(value =>
       /^(?:more(?:\s+options?)?|options|⋯|…|\.{3})$/i.test(value.trim()),
@@ -72,7 +74,10 @@ function topRightOverflowAction(
 
   const candidates = uniqueBounds(nodes
     .filter(semantic)
-    .map(node => clickTargetForLabel(nodes, node))
+    // This exact Snapchat resource ID is the visible overflow action in some
+    // app builds, although its accessibility node is not marked clickable.
+    // Use its live node bounds only when no clickable container was exposed.
+    .map(node => clickTargetForLabel(nodes, node) ?? (menuResource(node) ? node : undefined))
     .filter((node): node is UiNode => Boolean(node)));
   return candidates.length === 1 ? candidates[0] : undefined;
 }
