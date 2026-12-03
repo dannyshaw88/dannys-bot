@@ -60,3 +60,7 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Delayed Chrome cleanup must verify it still owns the current session before closing or deleting it.
 - **Why:** a scheduled run can replace an already-closed Chrome session while an older WebSocket-detach timer is pending; the stale timer must not close the replacement during startup.
 - **How to apply:** capture the session identity in cleanup timers and condition map deletion on the same identity after awaited shutdown work.
+
+- The standalone Google Chrome repeat timer must outlive its Settings tab component; leaving that tab must not cancel a pending run, and completion state must persist even while the component is unmounted.
+- **Why:** the user reported scheduled runs only firing after returning to the Google Chrome tab.
+- **How to apply:** own the pending timer outside the tab component, clear it only on explicit Stop or when scheduling is disabled, and persist progress synchronously from background-triggered state updates.

@@ -10,6 +10,39 @@ const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
 type DebugEntry = { at: number; kind: DebugKind; message: string };
 
+type ScheduledChromeRun = {
+  fireAt: number;
+  timer: ReturnType<typeof setTimeout>;
+  callback: () => void;
+};
+
+let scheduledChromeRun: ScheduledChromeRun | null = null;
+
+function ensureScheduledChromeRun(fireAt: number, callback: () => void): void {
+  if (scheduledChromeRun?.fireAt === fireAt) {
+    scheduledChromeRun.callback = callback;
+    return;
+  }
+  if (scheduledChromeRun) clearTimeout(scheduledChromeRun.timer);
+
+  const scheduled: ScheduledChromeRun = {
+    fireAt,
+    timer: setTimeout(() => {
+      if (scheduledChromeRun !== scheduled) return;
+      scheduledChromeRun = null;
+      scheduled.callback();
+    }, Math.max(0, fireAt - Date.now())),
+    callback,
+  };
+  scheduledChromeRun = scheduled;
+}
+
+function clearScheduledChromeRun(): void {
+  if (!scheduledChromeRun) return;
+  clearTimeout(scheduledChromeRun.timer);
+  scheduledChromeRun = null;
+}
+
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -28,7 +61,14 @@ function usePersistentBrowserSetting<T extends string | boolean>(key: string, in
     } catch {}
   }, [key, value]);
 
-  return [value, setValue] as const;
+  const setPersistentValue = useCallback((next: T) => {
+    setValue(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {}
+  }, [key]);
+
+  return [value, setPersistentValue] as const;
 }
 
 const parsePositive = (value: string) => {
@@ -78,7 +118,6 @@ export function GoogleChromeController() {
   const runLock = useRef(false);
   const stopRequested = useRef(false);
   const runRef = useRef<() => Promise<void>>(async () => {});
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debugScrollRef = useRef<HTMLDivElement>(null);
   const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
   const scheduledRunTime = Number(nextRunAt);
@@ -205,10 +244,21 @@ export function GoogleChromeController() {
   }, [debugOpen]);
 
   const scheduleNextRun = useCallback((min: number, max: number) => {
-    if (timerRef.current) clearTimeout(timerRef.current);
     const delayMs = (min + Math.random() * Math.max(0, max - min)) * 60_000;
-    setNextRunAt(String(Date.now() + delayMs));
-  }, [setNextRunAt]);
+    const fireAt = Date.now() + delayMs;
+    setNextRunAt(String(fireAt));
+    void writeDebugLog(
+      `Next Google Chrome run scheduled for ${new Date(fireAt).toLocaleString()}; it will run without this tab open.`,
+      "step",
+    );
+    ensureScheduledChromeRun(fireAt, () => {
+      void writeDebugLog("Scheduled Google Chrome execution fired in the background.", "step")
+        .finally(() => {
+          setNextRunAt("");
+          void runRef.current();
+        });
+    });
+  }, [setNextRunAt, writeDebugLog]);
 
   const run = useCallback(async () => {
     if (runLock.current) return;
@@ -335,10 +385,7 @@ export function GoogleChromeController() {
     setRunning(true);
     setNextRunAt("");
     await writeDebugLog(`Selected ${selectedSource.name} source for this run.`, "step");
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
+    clearScheduledChromeRun();
 
     try {
       const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/run`, {
@@ -420,10 +467,7 @@ export function GoogleChromeController() {
 
   const stop = useCallback(async () => {
     stopRequested.current = true;
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
+    clearScheduledChromeRun();
     setNextRunAt("");
     if (!runLock.current) setRunning(false);
     try {
@@ -435,32 +479,20 @@ export function GoogleChromeController() {
     if (!scheduleEnabled || !nextRunAt || !isDesktopApp) return;
     const dueAt = Number(nextRunAt);
     if (!Number.isFinite(dueAt)) return;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      setNextRunAt("");
-      void runRef.current();
-    }, Math.max(0, dueAt - Date.now()));
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [isDesktopApp, nextRunAt, scheduleEnabled, setNextRunAt]);
+    ensureScheduledChromeRun(dueAt, () => {
+      void writeDebugLog("Scheduled Google Chrome execution fired in the background.", "step")
+        .finally(() => {
+          setNextRunAt("");
+          void runRef.current();
+        });
+    });
+  }, [isDesktopApp, nextRunAt, scheduleEnabled, setNextRunAt, writeDebugLog]);
 
   useEffect(() => {
     if (scheduleEnabled) return;
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
+    clearScheduledChromeRun();
     if (nextRunAt) setNextRunAt("");
   }, [nextRunAt, scheduleEnabled, setNextRunAt]);
-
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
 
   const CheckRow = ({ id, checked, onCheckedChange, children }: {
     id: string;
