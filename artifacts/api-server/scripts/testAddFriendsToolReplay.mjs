@@ -107,6 +107,23 @@ try {
   assert(retainedDismissal.done.logs.some(line => /moving Yes 119/.test(line)));
   console.log("PASS: Dismiss ignores a retained old title and positions the exact next contact.");
 
+  const retainedDismissedAddRow = await execute(contacts, "Entourage Mike Hunt", "dismiss", {
+    requestedCount: 2, retainDismissedAddRow: true,
+  });
+  assert.deepEqual(retainedDismissedAddRow.done.completedStep, {
+    action: "dismiss", friendName: "Entourage Mike Hunt",
+  });
+  assert.deepEqual(retainedDismissedAddRow.done.actions.map(action => action.action), ["dismiss"],
+    "A retained stale Add row must not trigger a second action on the dismissed contact.");
+  assert.equal(model.contactsFrom(retainedDismissedAddRow.done.nodes).find(card => card.name === "Yes 119").top, 506,
+    "The exact next contact must be aligned before the tool continues.");
+  assert(retainedDismissedAddRow.done.logs.some(line =>
+    line.includes("still exposes Entourage Mike Hunt's Add row") &&
+    line.includes("exact next contact Yes 119 was verified") &&
+    line.includes("continuing without another Add tap"),
+  ), "A stale dismissed Add row must be logged but must not abort a verified next-contact transition.");
+  console.log("PASS: a stale Add row after Hide is marked attempted and does not stop the exact next contact.");
+
   const singleRequestedAdd = await execute(contacts, "Entourage Mike Hunt", "add", {
     requestedCount: 1, stopAfterSteps: 1,
   });

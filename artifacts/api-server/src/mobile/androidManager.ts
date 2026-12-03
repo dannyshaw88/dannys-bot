@@ -5788,7 +5788,41 @@ export async function wakeScreenVerified(serial: string): Promise<VerifiedWakeRe
 export type ScreenTimeoutLease = {
   previousTimeoutMs: string;
   changed: boolean;
+  verified: boolean;
+  effectiveTimeoutMs: string | null;
+  leaseId: string;
 };
+
+type ActiveScreenTimeoutLease = {
+  previousTimeoutMs: string;
+  changed: boolean;
+  verified: boolean;
+  effectiveTimeoutMs: string | null;
+  leaseIds: Set<string>;
+};
+
+const activeScreenTimeoutLeases = new Map<string, ActiveScreenTimeoutLease>();
+const screenTimeoutLeaseLocks = new Map<string, Promise<void>>();
+let nextScreenTimeoutLeaseId = 0;
+
+async function withScreenTimeoutLeaseLock<T>(
+  serial: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const previous = screenTimeoutLeaseLocks.get(serial) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  screenTimeoutLeaseLocks.set(serial, current);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    release();
+    if (screenTimeoutLeaseLocks.get(serial) === current) {
+      screenTimeoutLeaseLocks.delete(serial);
+    }
+  }
+}
 
 /**
  * Keep a physical display alive while an automation cycle is starting.
@@ -5800,47 +5834,144 @@ export type ScreenTimeoutLease = {
  * the caller.
  */
 export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTimeoutLease> {
-  const tools = await detectToolsetAsync();
-  const adb = requireTool(tools.adb, "adb");
-  let previousTimeoutMs = "30000";
-  try {
-    const result = await execFileP(
-      adb,
-      ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
-      { encoding: "utf8", timeout: 3000 } as any,
-    );
-    const value = String(result.stdout ?? "").trim();
-    if (/^\d+$/.test(value)) previousTimeoutMs = value;
-  } catch {
-    // Use the same conservative fallback as the mirror session.
-  }
+  return withScreenTimeoutLeaseLock(serial, async () => {
+    const leaseId = `${serial}:${++nextScreenTimeoutLeaseId}`;
+    const active = activeScreenTimeoutLeases.get(serial);
+    if (active) {
+      active.leaseIds.add(leaseId);
+      return {
+        previousTimeoutMs: active.previousTimeoutMs,
+        changed: active.changed,
+        verified: active.verified,
+        effectiveTimeoutMs: active.effectiveTimeoutMs,
+        leaseId,
+      };
+    }
 
-  try {
-    await execFileP(
-      adb,
-      ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", "2147483647"],
-      { encoding: "utf8", timeout: 5000 } as any,
-    );
-    return { previousTimeoutMs, changed: true };
-  } catch {
-    // Waking and unlocking can still work on devices that reject this
-    // setting, so don't turn the lease safeguard into a cycle failure.
-    return { previousTimeoutMs, changed: false };
-  }
+    const tools = await detectToolsetAsync();
+    const adb = requireTool(tools.adb, "adb");
+    const requestedTimeoutMs = "2147483647";
+    let previousTimeoutMs = "30000";
+    try {
+      const result = await execFileP(
+        adb,
+        ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
+        { encoding: "utf8", timeout: 3000 } as any,
+      );
+      const value = String(result.stdout ?? "").trim();
+      if (/^\d+$/.test(value)) previousTimeoutMs = value;
+    } catch {
+      // Keep the existing fallback for devices whose original value is unreadable.
+    }
+
+    let changed = false;
+    if (previousTimeoutMs !== requestedTimeoutMs) {
+      try {
+        await execFileP(
+          adb,
+          ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", requestedTimeoutMs],
+          { encoding: "utf8", timeout: 5000 } as any,
+        );
+        changed = true;
+      } catch {
+        // A read-back below distinguishes a rejected setting from an effective lease.
+      }
+    }
+
+    let effectiveTimeoutMs: string | null = null;
+    try {
+      const result = await execFileP(
+        adb,
+        ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
+        { encoding: "utf8", timeout: 3000 } as any,
+      );
+      const value = String(result.stdout ?? "").trim();
+      if (/^\d+$/.test(value)) effectiveTimeoutMs = value;
+    } catch {
+      // Leave the value unreadable so the caller can report that the lease is unverified.
+    }
+
+    const verified = effectiveTimeoutMs === requestedTimeoutMs;
+    const leaseState: ActiveScreenTimeoutLease = {
+      previousTimeoutMs,
+      changed,
+      verified,
+      effectiveTimeoutMs,
+      leaseIds: new Set([leaseId]),
+    };
+    activeScreenTimeoutLeases.set(serial, leaseState);
+    logger.info({
+      serial,
+      previousTimeoutMs,
+      requestedTimeoutMs,
+      effectiveTimeoutMs,
+      changed,
+      verified,
+      leaseReferences: 1,
+    }, "[mobile-screen-state] screen timeout lease acquired");
+    if (!verified) {
+      logger.warn({
+        serial,
+        requestedTimeoutMs,
+        effectiveTimeoutMs,
+      }, "[mobile-screen-state] screen timeout lease could not be verified");
+    }
+
+    return {
+      previousTimeoutMs,
+      changed,
+      verified,
+      effectiveTimeoutMs,
+      leaseId,
+    };
+  });
 }
 
 export async function restoreScreenTimeoutLease(
   serial: string,
   lease: ScreenTimeoutLease,
 ): Promise<void> {
-  if (!lease.changed) return;
-  const tools = await detectToolsetAsync();
-  const adb = requireTool(tools.adb, "adb");
-  await execFileP(
-    adb,
-    ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", lease.previousTimeoutMs],
-    { encoding: "utf8", timeout: 5000 } as any,
-  );
+  await withScreenTimeoutLeaseLock(serial, async () => {
+    const active = activeScreenTimeoutLeases.get(serial);
+    if (!active || !active.leaseIds.delete(lease.leaseId)) return;
+    if (active.leaseIds.size > 0) {
+      logger.info({
+        serial,
+        leaseReferences: active.leaseIds.size,
+        verified: active.verified,
+      }, "[mobile-screen-state] screen timeout lease released; another owner remains");
+      return;
+    }
+
+    activeScreenTimeoutLeases.delete(serial);
+    if (!active.changed) return;
+
+    const tools = await detectToolsetAsync();
+    const adb = requireTool(tools.adb, "adb");
+    await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", active.previousTimeoutMs],
+      { encoding: "utf8", timeout: 5000 } as any,
+    );
+    const result = await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
+      { encoding: "utf8", timeout: 3000 } as any,
+    );
+    const restoredTimeoutMs = String(result.stdout ?? "").trim();
+    if (restoredTimeoutMs !== active.previousTimeoutMs) {
+      logger.warn({
+        serial,
+        expectedTimeoutMs: active.previousTimeoutMs,
+        restoredTimeoutMs,
+      }, "[mobile-screen-state] screen timeout restore did not match the saved value");
+    } else {
+      logger.info({
+        serial,
+        restoredTimeoutMs,
+      }, "[mobile-screen-state] screen timeout lease restored");
+    }
+  });
 }
 
 export async function sleepScreen(serial: string): Promise<void> {

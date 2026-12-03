@@ -77,6 +77,7 @@ try {
     omitDismissFor: input.action === "skip" ? input.friendName : undefined,
     moveSectionHeadings: input.moveSectionHeadings === true,
     retainDismissedTitle: input.retainDismissedTitle === true,
+    retainDismissedAddRow: input.retainDismissedAddRow === true,
   });
   model.setDevice(device);
   let completedStep = null;

@@ -65,6 +65,12 @@ function topRightOverflowAction(
 ): UiNode | undefined {
   const menuResource = (node: UiNode) =>
     /(?:^|[_-])unified_profile_icon_button_action_menu(?:$|[_-])/i.test(shortResourceId(node));
+  const exactMenus = uniqueBounds(nodes.filter(menuResource));
+  if (exactMenus.length === 1) {
+    return clickTargetForLabel(nodes, exactMenus[0]) ?? exactMenus[0];
+  }
+  if (exactMenus.length > 1) return undefined;
+
   const semantic = (node: UiNode) =>
     [node.text, node.desc].some(value =>
       /^(?:more(?:\s+options?)?|options|⋯|…|\.{3})$/i.test(value.trim()),
@@ -203,16 +209,20 @@ export async function blockUnreadSpammerFromOpenChat(
       context,
       state,
       current =>
-        !findChatComposer(current.nodes, screenHeight) &&
         hasContactProfileSurface(current) &&
         Boolean(topRightOverflowAction(current.nodes)),
       `${displayName}'s profile and top-right options control`,
     );
     if (
-      findChatComposer(state.nodes, screenHeight) ||
       !hasContactProfileSurface(state) ||
       !topRightOverflowAction(state.nodes)
     ) {
+      context.onLog(
+        `Reply to Unread Chats: profile check for ${JSON.stringify(displayName)} ` +
+        `profileSurface=${hasContactProfileSurface(state)} ` +
+        `chatComposerStillExposed=${Boolean(findChatComposer(state.nodes, screenHeight))} ` +
+        `topRightOptions=${Boolean(topRightOverflowAction(state.nodes))}.`,
+      );
       return failure(state, "the profile and its top-right three-dot control were not both confirmed.");
     }
 

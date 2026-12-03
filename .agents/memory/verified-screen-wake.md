@@ -22,3 +22,18 @@ press raw KEYCODE_POWER (26) — a power press is safe there precisely because t
 screen is confirmed off, never when the state is unknown. Log the outcome (and
 any unreadable state) so a blind cycle is visible in the debug log rather than
 treated as success.
+
+Every feature that temporarily changes `screen_off_timeout` must acquire and
+release the same per-device lease. Independent mirror and automation owners can
+otherwise restore an old short timeout while an unattended HST cycle is still
+using the display. Verify the effective value after setting it and record the
+read-back in the cycle log.
+
+**Why:** the same phone can be owned by both a mirror session and an automation
+cycle. An independent mirror cleanup can restore the short timeout while the
+cycle is still waiting on Snapchat.
+
+**How to apply:** route every temporary screen-timeout write through the shared,
+reference-counted lease; only the final owner restores the saved setting. Keep
+the timeout read-back and screen-state probe in diagnostics so an OS rejection
+is distinguishable from a lease-owner race.

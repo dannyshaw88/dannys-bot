@@ -456,18 +456,9 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
     if (context.isAborted()) return false;
     const afterDismiss = await dump(context.serial);
     if (context.isAborted()) return false;
-    if (
-      requireDismissControl &&
-      findAddCandidates(afterDismiss.nodes).candidates.some(candidate =>
-        candidate.friendKey === selectedFriend.friendKey,
-      )
-    ) {
-      context.onLog(
-        `Add Friends stopped: Snapchat still exposes ${friendName}'s Add row after tapping Hide; ` +
-        `refusing to scroll past or send an Add request.`,
-      );
-      return false;
-    }
+    const dismissedFriendStillExposed = findAddCandidates(afterDismiss.nodes).candidates.some(candidate =>
+      candidate.friendKey === selectedFriend.friendKey,
+    );
     context.onLog(
       `Add Friends: dismissed ${friendName} (${matchDescription}); aligning the first remaining contact ` +
       `to the dismissed contact's former top position.`,
@@ -495,6 +486,13 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
       );
       await context.onAddFriendsStepComplete?.({ action: "dismiss", friendName });
       return false;
+    }
+    if (dismissedFriendStillExposed) {
+      context.onLog(
+        `Add Friends: the fresh snapshot still exposes ${friendName}'s Add row after Hide; ` +
+        `that contact is marked attempted, and the exact next contact ${expectedNextName} was verified ` +
+        `at the target position, so continuing without another Add tap.`,
+      );
     }
     await context.onAddFriendsStepComplete?.({ action: "dismiss", friendName });
     return !context.isAborted();

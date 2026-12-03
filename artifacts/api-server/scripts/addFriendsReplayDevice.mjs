@@ -2,7 +2,7 @@ import sharp from "sharp";
 
 /** Only emulates Android/Snapchat responses. Tool decisions live in runAddFriends. */
 export class AddFriendsReplayDevice {
-  constructor({ model, nodes, width, height, emit, movementScale = 1, omitDismissFor, moveSectionHeadings = false, retainDismissedTitle = false }) {
+  constructor({ model, nodes, width, height, emit, movementScale = 1, omitDismissFor, moveSectionHeadings = false, retainDismissedTitle = false, retainDismissedAddRow = false }) {
     this.model = model;
     this.nodes = nodes;
     this.width = width;
@@ -14,6 +14,7 @@ export class AddFriendsReplayDevice {
     this.omitDismissFor = omitDismissFor;
     this.moveSectionHeadings = moveSectionHeadings;
     this.retainDismissedTitle = retainDismissedTitle;
+    this.retainDismissedAddRow = retainDismissedAddRow;
     this.operations = 0;
   }
   scene() { return { nodes: this.nodes, width: this.width, height: this.height }; }
@@ -76,12 +77,26 @@ export class AddFriendsReplayDevice {
       this.nodes = this.model.dismissReplayContact(this.nodes, name, this.width);
       // Some accessibility snapshots retain the old title on a feedback card.
       // It must never be mistaken for the next unprocessed contact.
-      if (this.retainDismissedTitle && title) {
+      if ((this.retainDismissedTitle || this.retainDismissedAddRow) && title) {
         const feedbackRowIndex = this.nodes.findIndex(node =>
           this.model.shortId(node) === "scu_search_friend_cell" &&
           node.bounds[1] === group.row.bounds[1],
         );
-        if (feedbackRowIndex >= 0) this.nodes.splice(feedbackRowIndex + 1, 0, { ...title, bounds: [...title.bounds] });
+        if (feedbackRowIndex >= 0) {
+          const retainedNodes = [{ ...title, bounds: [...title.bounds] }];
+          if (this.retainDismissedAddRow) {
+            const oldAdd = group.children.find(node => this.model.shortId(node) === "scu_search_action_button");
+            if (oldAdd) {
+              retainedNodes.push({
+                ...oldAdd,
+                text: "Add",
+                desc: "Add",
+                bounds: [...oldAdd.bounds],
+              });
+            }
+          }
+          this.nodes.splice(feedbackRowIndex + 1, 0, ...retainedNodes);
+        }
       }
     }
     else {

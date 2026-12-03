@@ -1626,29 +1626,40 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let lastFrameCompletedAt = 0;
       let lastSlowCaptureDiagnosticAt = 0;
 
-      // Helper: fire-and-forget ADB shell command (non-blocking)
-      const adbShell = (...args: string[]) =>
-        spawn(adbPath, ["-s", serial, "shell", ...args], { stdio: "ignore" });
-
-      // Disable screen timeout for this session so the phone stays awake.
-      // We save the original value and restore it on disconnect.
-      let originalScreenTimeout = "30000"; // fallback default
+      let screenTimeoutLease: android.ScreenTimeoutLease | null = null;
       try {
-        const st = await execFileP(adbPath, ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"], {
-          encoding: "utf8",
-          timeout: 3000,
-        } as any);
-        const val = String(st.stdout ?? "").trim();
-        if (val && /^\d+$/.test(val)) originalScreenTimeout = val;
-      } catch { /* ignore */ }
-      try {
-        await execFileP(adbPath, [
-          "-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", "2147483647",
-        ], { encoding: "utf8", timeout: 5000 } as any);
-        logger.info({ serial, originalScreenTimeout }, "[mobile-ws] screen timeout disabled for session");
+        screenTimeoutLease = await android.beginScreenTimeoutLease(serial);
+        logger.info({
+          serial,
+          previousTimeoutMs: screenTimeoutLease.previousTimeoutMs,
+          effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
+          verified: screenTimeoutLease.verified,
+        }, "[mobile-ws] screen timeout lease acquired");
+        if (!screenTimeoutLease.verified) {
+          logger.warn({ serial, effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs }, "[mobile-ws] screen timeout lease is unverified");
+        }
       } catch (error: any) {
         logger.warn({ serial, error: error?.message ?? String(error) }, "[mobile-ws] could not extend screen timeout before mirror wake");
       }
+      const releaseScreenTimeoutLease = () => {
+        const lease = screenTimeoutLease;
+        if (!lease) return;
+        screenTimeoutLease = null;
+        void android.restoreScreenTimeoutLease(serial, lease).catch((error: any) => {
+          logger.warn({ serial, error: error?.message ?? String(error) }, "[mobile-ws] screen timeout lease release failed");
+        });
+      };
+      ws.on("close", (code, reason) => {
+        logger.info({ serial, code, reason: reason?.toString() }, "[mobile-ws] client disconnected");
+        running = false;
+        releaseScreenTimeoutLease();
+      });
+      ws.on("error", (err) => {
+        logger.error({ serial, err }, "[mobile-ws] WebSocket error");
+        running = false;
+        releaseScreenTimeoutLease();
+      });
+
       // On a new manual Power On, the client intentionally waits for this
       // protected startup path instead of sending WAKEUP concurrently with
       // stream setup. The H.264 endpoint follows the same lease-then-wake order.
@@ -1658,18 +1669,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       } catch (error: any) {
         logger.warn({ serial, error: error?.message ?? String(error) }, "[mobile-ws] display readiness failed");
       }
-
-      ws.on("close", (code, reason) => {
-        logger.info({ serial, code, reason: reason?.toString() }, "[mobile-ws] client disconnected");
-        running = false;
-        // Restore original screen timeout
-        try { adbShell("settings", "put", "system", "screen_off_timeout", originalScreenTimeout); } catch { /* ignore */ }
-        logger.info({ serial, originalScreenTimeout }, "[mobile-ws] screen timeout restored");
-      });
-      ws.on("error", (err) => {
-        logger.error({ serial, err }, "[mobile-ws] WebSocket error");
-        running = false;
-      });
 
       logger.info({ serial, adbPath }, "[mobile-ws] starting screencap loop");
       (async () => {
@@ -1823,15 +1822,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // Used by the automation cycle to push real-time progress messages into
   // the client's Log panel without a separate channel.
   const videoSessionWS = new Map<string, import('ws').WebSocket>();
-  // Keep the temporary screen-timeout override alive across overlapping
-  // reconnects. One WebSocket closing must not restore the phone's short OEM
-  // timeout underneath another mirror connection that is still active.
-  const mirrorScreenTimeoutLeases = new Map<string, {
-    previousTimeoutMs: string;
-    refCount: number;
-    changed: boolean;
-  }>();
-
   // Maps serial → set of connected log-stream WebSocket clients.
   // Log-stream is a lightweight, always-on channel (no video frames) that
   // lets the frontend receive automation log messages regardless of whether
@@ -1983,7 +1973,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // Keep the screen awake for the duration of the mirror session — same
       // trick as the PNG endpoint, but doubly important here: if the display
       // actually powers off, screenrecord stops producing frames entirely.
-      let screenTimeoutLeaseHeld = false;
+      let screenTimeoutLease: android.ScreenTimeoutLease | null = null;
       let displayReadinessComplete = false;
       let displayScreenOn: boolean | null = null;
       let wakePowerFallbackUsed = false;
@@ -1996,54 +1986,38 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // report noisy asleep/error states in the middle of otherwise healthy
       // automation.
       let initialWakeRetryTimer: ReturnType<typeof setTimeout> | null = null;
-      const existingTimeoutLease = mirrorScreenTimeoutLeases.get(serial);
-      if (existingTimeoutLease) {
-        existingTimeoutLease.refCount++;
-        screenTimeoutLeaseHeld = true;
-      } else {
-        let originalScreenTimeout = "30000";
-        try {
-          const st = await execFileP(adbPath, ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"], {
-            encoding: "utf8",
-            timeout: 3000,
-          } as any);
-          const val = String(st.stdout ?? "").trim();
-          if (val && /^\d+$/.test(val)) originalScreenTimeout = val;
-        } catch (error: any) {
-          mirrorDiagnostic(serial, "could not read current screen timeout; using fallback", {
-            error: error?.message ?? String(error),
-            fallbackTimeoutMs: originalScreenTimeout,
-          });
-        }
-
-        let changed = false;
-        if (originalScreenTimeout !== "2147483647") {
-          try {
-            await execFileP(adbPath, [
-              "-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", "2147483647",
-            ], { encoding: "utf8", timeout: 5000 } as any);
-            changed = true;
-          } catch (error) {
-            logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout; using WAKEUP keepalive");
-            mirrorDiagnostic(serial, "could not extend screen timeout; relying on wake keepalive", {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-        mirrorScreenTimeoutLeases.set(serial, {
-          previousTimeoutMs: originalScreenTimeout,
-          refCount: 1,
-          changed,
+      try {
+        screenTimeoutLease = await android.beginScreenTimeoutLease(serial);
+        mirrorDiagnostic(serial, "screen timeout lease acquired", {
+          timeoutChanged: screenTimeoutLease.changed,
+          previousTimeoutMs: screenTimeoutLease.previousTimeoutMs,
+          effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
+          verified: screenTimeoutLease.verified,
         });
-        screenTimeoutLeaseHeld = true;
+        if (!screenTimeoutLease.verified) {
+          logger.warn({
+            serial,
+            effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
+          }, "[mobile-video] screen timeout lease is unverified");
+        }
+      } catch (error) {
+        logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout");
+        mirrorDiagnostic(serial, "could not extend screen timeout", {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
-      const activeTimeoutLease = mirrorScreenTimeoutLeases.get(serial);
-      mirrorDiagnostic(serial, "screen timeout lease acquired", {
-        sharedWithExistingMirror: Boolean(existingTimeoutLease),
-        leaseReferences: activeTimeoutLease?.refCount ?? 0,
-        timeoutChanged: activeTimeoutLease?.changed ?? false,
-        previousTimeoutMs: activeTimeoutLease?.previousTimeoutMs ?? null,
-      });
+      const releaseScreenTimeoutLease = () => {
+        const lease = screenTimeoutLease;
+        if (!lease) return;
+        screenTimeoutLease = null;
+        void android.restoreScreenTimeoutLease(serial, lease).catch((error: any) => {
+          mirrorDiagnostic(serial, "screen timeout lease release failed", {
+            error: error?.message ?? String(error),
+          });
+        });
+      };
+      ws.once("close", releaseScreenTimeoutLease);
+      ws.once("error", releaseScreenTimeoutLease);
 
       // Protect the display first, then complete its single wake check while
       // stale-process cleanup runs. Start screenrecord only after that check
@@ -2138,28 +2112,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           initialWakeRetryTimer = null;
         }
         try { currentChild?.kill(); } catch { /* ignore */ }
-        if (screenTimeoutLeaseHeld) {
-          const timeoutLease = mirrorScreenTimeoutLeases.get(serial);
-          if (timeoutLease) {
-            timeoutLease.refCount--;
-            if (timeoutLease.refCount <= 0) {
-              mirrorScreenTimeoutLeases.delete(serial);
-              if (timeoutLease.changed) {
-                void execFileP(adbPath, [
-                  "-s", serial, "shell", "settings", "put", "system",
-                  "screen_off_timeout", timeoutLease.previousTimeoutMs,
-                ], { encoding: "utf8", timeout: 5000 } as any)
-                  .then(() => mirrorDiagnostic(serial, "screen timeout restored", {
-                    timeoutMs: timeoutLease.previousTimeoutMs,
-                  }))
-                  .catch((error: any) => mirrorDiagnostic(serial, "screen timeout restore failed", {
-                    error: error?.message ?? String(error),
-                  }));
-              }
-            }
-          }
-          screenTimeoutLeaseHeld = false;
-        }
+        releaseScreenTimeoutLease();
         logger.info({ serial, reason }, "[mobile-video] session cleaned up");
       };
       ws.on("close", (code, reason) => cleanup(
@@ -8380,9 +8333,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // screen-size/input work.
       screenTimeoutLease = await timeStartupPhase(serial, "screen-timeout-lease", () => android.beginScreenTimeoutLease(serial));
       tLog(
-        screenTimeoutLease.changed
+        screenTimeoutLease.verified
           ? `▶ Screen timeout held open for wake/unlock (previously ${screenTimeoutLease.previousTimeoutMs}ms)`
-          : "▶ Screen timeout hold unavailable — continuing with device setting",
+          : `⚠ Screen timeout hold was not verified (read back ${screenTimeoutLease.effectiveTimeoutMs ?? "unreadable"}ms); continuing with the device's current setting`,
       );
       tLog("▶ Waking screen…");
       logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_WAKEUP(224)" }, "[mobile-screen-state] intentional command");

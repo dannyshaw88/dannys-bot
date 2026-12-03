@@ -143,6 +143,8 @@ try {
     node("Mezza 12", "profile_display_name", [80, 120, 300, 170]),
     node("Snap Score", "profile_snap_score", [80, 190, 260, 230]),
     node("", "com.snapchat.android:id/unified_profile_icon_button_action_menu", [950, 119, 1055, 224], false, "android.widget.ImageView"),
+    node("More options", "profile_unrelated_more_options", [500, 100, 550, 150], true, "android.widget.ImageButton"),
+    node("Send a Chat", "chat_input_text_field", [40, 1400, 600, 1480], false, "android.widget.EditText"),
   ]);
   const profileMenu = state([
     node("Manage Friendship", "manage_friendship", [100, 500, 600, 580], true, "android.widget.TextView"),
@@ -194,6 +196,10 @@ try {
   assert.equal(globalThis.phoneTest.taps.some(tap => /back/i.test(tap.reason)), false);
   assert(logs.some(message => message.includes("returned to Unread after blocking")));
   assert(logs.some(message => message.includes("differs from the live chat header")));
+  assert(
+    !globalThis.phoneTest.taps.some(tap => tap.resourceId === "profile_unrelated_more_options"),
+    "the exact Snapchat profile menu resource must win over unrelated generic More options controls",
+  );
 
   const emojiChat = state([
     node("😎", "com.snapchat.android:id/0_resource_name_obfuscated", [100, 40, 260, 90]),
