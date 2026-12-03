@@ -5816,6 +5816,10 @@ export async function runGoogleChromeDm(
     const collectSourceProfiles = sourceType === "groupMembers"
       ? collectGroupMembers
       : collectEligibleProfiles;
+    const scrollSourceList = async () => sourceType === "groupMembers"
+      ? session.page.evaluate(scrollGoogleChromeDmGroupMembersPage)
+      : session.page.evaluate(scrollGoogleChromeDmFollowers);
+    const sourceListLabel = sourceType === "groupMembers" ? "Group Members" : "Followers";
     const diagnoseFollowersPage = async () => session.page.evaluate(() => {
       const doc = (globalThis as any).document;
       const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
@@ -6009,35 +6013,48 @@ export async function runGoogleChromeDm(
       pageState: await readPageDiagnosticState(),
     }, candidates.length > 0 ? "ok" : "step");
     if (startScrollPasses > 0 && !isStopped()) {
-      emit(`Restoring the saved Followers position (${startScrollPasses} scrolls).`);
+      emit(`Restoring the saved ${sourceListLabel} position (${startScrollPasses} scrolls).`);
       for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
-        const scrollState = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+        const scrollState = await scrollSourceList();
         if (!scrollState.scrolled) {
+          appendGoogleChromeDmDiagnostic(profileId, "source-position-restore-ended", {
+            runId: diagnosticRunId,
+            sourceType,
+            restoredScrolls: restored,
+            requestedScrolls: startScrollPasses,
+            scrollTarget: scrollState.target,
+            scrollTop: scrollState.top,
+            scrollMaxTop: scrollState.maxTop,
+            visibleCandidateCount: candidates.length,
+            savedProcessedCount: processedUrlByKey.size,
+          });
           log(
-            `[googleChromeDm:${profileId}] Saved Followers position reached the list end after ` +
-            `${restored} of ${startScrollPasses} scrolls.`,
+            `[googleChromeDm:${profileId}] Saved ${sourceListLabel} position reached the list end after ` +
+            `${restored} of ${startScrollPasses} scrolls ` +
+            `(target=${scrollState.target}, top=${scrollState.top}/${scrollState.maxTop}, ` +
+            `${candidates.length} profiles visible).`,
             "browser",
           );
           break;
         }
         scrollPasses++;
         result.scrollPasses = scrollPasses;
-        candidates = await waitForFollowerRows("restoring the saved Followers position");
+        candidates = await waitForFollowerRows(`restoring the saved ${sourceListLabel} position`);
       }
       log(
-        `[googleChromeDm:${profileId}] Restored Followers position after ${scrollPasses} scrolls; ` +
+        `[googleChromeDm:${profileId}] Restored ${sourceListLabel} position after ${scrollPasses} scrolls; ` +
         `${candidates.length} profiles are visible.`,
         "browser",
       );
     } else if (!candidates.length && !isStopped() && sourceType !== "groupMembers") {
       // Search the next Followers viewport immediately instead of waiting for
       // the empty opening viewport to time out before the first scroll.
-      const initialScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+      const initialScroll = await scrollSourceList();
       if (initialScroll.scrolled) {
         scrollPasses++;
         result.scrollPasses = scrollPasses;
         emit("Scrolled the Followers list to search the next viewport.");
-        await waitAtRandomCheckpoint(5, 10, "after scrolling the configured Followers page");
+        await waitAtRandomCheckpoint(5, 10, `after scrolling the configured ${sourceListLabel} page`);
       }
     }
     if (isStopped()) return result;
@@ -6075,7 +6092,7 @@ export async function runGoogleChromeDm(
         pageState: await readPageDiagnosticState(),
       });
       emit(
-        `No additional Followers rows became available after ${result.sent}/${targetSends} confirmed messages; ` +
+        `No additional ${sourceListLabel} rows became available after ${result.sent}/${targetSends} confirmed messages; ` +
         `keeping the run active and refreshing to check for more users (${reason}).`,
         "step",
       );
@@ -6117,7 +6134,7 @@ export async function runGoogleChromeDm(
         result.scrollPasses = scrollPasses;
         await captureWorkflowProbe("followers-refresh-settled");
         emit(
-          `Followers page refreshed with ${candidates.length} visible profiles; ` +
+          `${sourceListLabel} page refreshed with ${candidates.length} visible profiles; ` +
           `${result.sent}/${targetSends} confirmed messages so far, at the saved list position.`,
           "step",
         );
@@ -6470,14 +6487,26 @@ export async function runGoogleChromeDm(
           await refreshFollowersPage("restoring the configured page");
           continue;
         }
-        const scrollState = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+        const scrollState = await scrollSourceList();
         await captureWorkflowProbe("followers-scroll");
         if (!scrollState.scrolled) {
+          appendGoogleChromeDmDiagnostic(profileId, "source-list-scroll-ended", {
+            runId: diagnosticRunId,
+            sourceType,
+            scrollTarget: scrollState.target,
+            scrollTop: scrollState.top,
+            scrollMaxTop: scrollState.maxTop,
+            visibleCandidateCount: candidates.length,
+            discoveredCount: discovered.size,
+            savedProcessedCount: processedUrlByKey.size,
+            successfulMessages: result.sent,
+            successfulMessageTarget: targetSends,
+          });
           const endWaitStartedAt = Date.now();
           let endWaits = 0;
           const endState = await waitForGoogleChromeDmFollowersEnd(
             async () => {
-              const nextScroll = await session.page.evaluate(scrollGoogleChromeDmFollowers);
+              const nextScroll = await scrollSourceList();
               if (nextScroll.scrolled) {
                 return {
                   scrolled: true,
@@ -6502,7 +6531,7 @@ export async function runGoogleChromeDm(
               await waitAtRandomCheckpoint(
                 12,
                 15,
-                `waiting for Facebook to load more Followers (check ${endWaits})`,
+                `waiting for Facebook to load more ${sourceListLabel} rows (check ${endWaits})`,
               );
             },
           );
@@ -6510,21 +6539,34 @@ export async function runGoogleChromeDm(
           if (endState.scrolled) {
             scrollPasses++;
             result.scrollPasses = scrollPasses;
-            await waitAtRandomCheckpoint(5, 10, "after delayed Followers rows became scrollable");
+            await waitAtRandomCheckpoint(5, 10, `after delayed ${sourceListLabel} rows became scrollable`);
             if (isStopped()) break;
             const settled = await loadSettledViewport();
             candidates = settled.rows;
             await captureWorkflowProbe("followers-delayed-load-settled");
             log(
-              `[googleChromeDm:${profileId}] Facebook exposed more Followers after ` +
+              `[googleChromeDm:${profileId}] Facebook exposed more ${sourceListLabel} rows after ` +
               `${Date.now() - endWaitStartedAt}ms; continuing without refreshing the list.`,
               "browser",
             );
             continue;
           }
           if (!endState.exhausted) break;
+          appendGoogleChromeDmDiagnostic(profileId, "source-list-exhausted", {
+            runId: diagnosticRunId,
+            sourceType,
+            stableProbes: endState.probes,
+            durationMs: Date.now() - endWaitStartedAt,
+            scrollPasses,
+            visibleCandidateCount: candidates.length,
+            discoveredCount: discovered.size,
+            eligibleCount: result.totalEligible,
+            savedProcessedCount: processedUrlByKey.size,
+            successfulMessages: result.sent,
+            successfulMessageTarget: targetSends,
+          });
           log(
-            `[googleChromeDm:${profileId}] No additional Followers rows became scrollable or appeared across ` +
+            `[googleChromeDm:${profileId}] No additional ${sourceListLabel} rows became scrollable or appeared across ` +
             `${endState.probes} checks over ${Date.now() - endWaitStartedAt}ms, after ${scrollPasses} scrolls; ` +
             `${discovered.size} profiles seen, ${result.totalEligible} eligible, ` +
             `${result.sent}/${targetSends} confirmed messages.`,

@@ -163,6 +163,54 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
 }
 
 {
+  const root = { scrollTop: 0, scrollHeight: 800, clientHeight: 800 };
+  const nestedList = {
+    scrollTop: 0,
+    scrollHeight: 1800,
+    clientHeight: 600,
+    getBoundingClientRect: () => ({ x: 10, y: 10, width: 500, height: 600, right: 510, bottom: 610 }),
+  };
+  globalThis.document = {
+    scrollingElement: root,
+    documentElement: root,
+    querySelectorAll: selector => selector === "*" ? [nestedList] : [],
+  };
+  globalThis.window = { innerHeight: 800, scrollY: 0, scrollTo() {} };
+  globalThis.getComputedStyle = element => ({
+    overflowY: element === nestedList ? "auto" : "visible",
+  });
+  const { scrollGoogleChromeDmGroupMembersPage } =
+    await loadBrowserFunctions("../src/instagram/googleChromeDmGroupMembers.ts");
+  const result = scrollGoogleChromeDmGroupMembersPage();
+  assert.equal(result.scrolled, true);
+  assert.equal(result.target, "nested-list", "Group Members must advance its inner list after the page ends");
+  assert.equal(result.top, 468);
+  console.log("PASS: Group Members scanning advances its nested lazy-loaded member list.");
+}
+
+{
+  const browserSession = await fs.readFile(
+    new URL("../src/instagram/browserSession.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    browserSession,
+    /const scrollSourceList = async \(\) => sourceType === "groupMembers"\s*\? session\.page\.evaluate\(scrollGoogleChromeDmGroupMembersPage\)\s*:\s*session\.page\.evaluate\(scrollGoogleChromeDmFollowers\)/,
+    "source scrolling must select the Group Members-specific scroller when that source is active",
+  );
+  assert.equal(
+    (browserSession.match(/session\.page\.evaluate\(scrollGoogleChromeDmFollowers\)/g) ?? []).length,
+    1,
+    "the generic Followers scroller should only be called by the source-aware selector",
+  );
+  assert.ok(
+    (browserSession.match(/await scrollSourceList\(\)/g) ?? []).length >= 3,
+    "saved-position restore, normal scanning, and list-end probes must share source-aware scrolling",
+  );
+  console.log("PASS: saved-position restore, Group Members scanning, and exhaustion probes share source-aware scrolling.");
+}
+
+{
   const heading = new ElementFixture("h2", { role: "heading" }, "Page heading");
   const link = new ElementFixture(
     "a",
