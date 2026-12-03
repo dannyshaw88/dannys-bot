@@ -23,6 +23,11 @@ const oldPhoneSystemOnlyTree = `<hierarchy>
   <node package="com.snapchat.android" resource-id="content" text="" content-desc=""/>
   <node package="com.snapchat.android" resource-id="0_resource_name_obfuscated" text="" content-desc=""/>
   <node package="com.snapchat.android" resource-id="base_open_view" text="" content-desc=""/>
+  <node package="com.snapchat.android" resource-id="status_bar_container" text="" content-desc=""/>
+  <node package="com.snapchat.android" resource-id="phone_status_bar_contents_container" text="" content-desc=""/>
+  <node package="com.snapchat.android" resource-id="clock" text="21:10" content-desc=""/>
+  <node package="com.snapchat.android" resource-id="vpn" text="" content-desc="VPN on."/>
+  <node package="com.snapchat.android" resource-id="battery_image" text="" content-desc="Battery 79 percent."/>
   <node package="com.android.systemui" resource-id="status_bar" text="" content-desc=""/>
   <node package="com.android.systemui" resource-id="clock" text="21:10" content-desc=""/>
   <node package="com.android.systemui" resource-id="battery_image" text="" content-desc="Battery 79 percent."/>

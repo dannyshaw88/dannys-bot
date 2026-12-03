@@ -3,6 +3,8 @@ const GENERIC_RESOURCE_IDS = new Set([
   "base_open_view",
   "content",
 ]);
+const SYSTEM_RESOURCE_ID =
+  /^(?:status_bar(?:_.*)?|phone_status_bar_.*|clock(?:_.*)?|leftside|system_icon_area|system_icons|moreicon|signal_cluster(?:_.*)?|mobile_(?:signal_group.*|combo|type)|carrier|no_sims(?:_.*)?|wifi_(?:combo|inout|signal)|vpn|battery(?:_.*)?|scrim_(?:behind|in_front))$/i;
 
 function attribute(attributes: string, name: string): string {
   return attributes.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1] ?? "";
@@ -22,6 +24,10 @@ export function countUsefulAccessibilityNodes(xml: string): number {
     const text = attribute(attributes, "text").trim();
     const description = attribute(attributes, "content-desc").trim();
     const resourceId = (attribute(attributes, "resource-id").split("/").pop() ?? "").trim();
+    // Some Android builds attach status-bar nodes to the foreground app's
+    // package in the merged hierarchy. Their IDs must not make an otherwise
+    // empty app tree look useful and suppress the UiAutomator2 fallback.
+    if (SYSTEM_RESOURCE_ID.test(resourceId)) continue;
     if (text || description || (resourceId && !GENERIC_RESOURCE_IDS.has(resourceId.toLowerCase()))) {
       count++;
     }
