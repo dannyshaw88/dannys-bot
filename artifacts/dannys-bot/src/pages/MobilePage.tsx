@@ -5634,19 +5634,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         setNextRunAt(null);
         return;
       }
-      const desktopActivity = await getDesktopActivityStatus();
-      if (_hstStop.has(key)) {
-        setRunning(false);
-        return;
-      }
-      if (!desktopActivity.active) {
-        setRunning(false);
-        const resumeCheckMs = 60_000;
-        srvLog(`${_dbgTag} — PC activity gate paused the cycle (idleSeconds=${desktopActivity.idleSeconds ?? "unknown"}, thresholdSeconds=${desktopActivity.thresholdSeconds}, reason=${desktopActivity.reason ?? "inactive"})`);
-        onLog?.(`[HST] ${_dbgTag} — paused until the PC is active`);
-        scheduleNext(resumeCheckMs);
-        return;
-      }
       // Guard: if the phone changed or disconnected while the timer was waiting,
       // skip this cycle entirely.  Do NOT reschedule — if the phone is gone the
       // loop self-terminates here; when it reconnects the effect restarts via
@@ -5771,7 +5758,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       srvLog(`${_dbgTag} — sending POST /automation-cycle (serial=${serial}, count=${count})`);
       let retryBusy = false;
       let serverWindowRetryAt: number | null = null;
-      let desktopActivityRetry = false;
       try {
         const r = await automationCycleRequest(`/api/mobile/devices/${encodeURIComponent(serial)}/automation-cycle`, {
           method: "POST",
@@ -6023,10 +6009,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
               ? `[HST] ${_dbgTag} — Start From needs two different valid HH:MM times; no work started`
               : `[HST] ${_dbgTag} — outside its Start From window; waiting until it opens`);
             srvLog(`${_dbgTag} — server refused cycle outside Start From window (invalid=${body.invalidScheduleWindow === true}, nextOpenAt=${serverWindowRetryAt ?? "none"})`);
-          } else if (body?.desktopInactive === true || body?.abortReason === "desktop-idle") {
-            desktopActivityRetry = true;
-            onLog?.(`[HST] ${_dbgTag} — paused until the PC is active`);
-            srvLog(`${_dbgTag} — cycle paused by the PC activity gate (idleSeconds=${body?.idleSeconds ?? "unknown"})`);
           } else if (r.status === 409) {
             // Server already has a cycle running (e.g. we just remounted while
             // one was in progress). Not an error — retry shortly instead of
@@ -6040,10 +6022,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             const acctTag = slotUsername ? `@${slotUsername} — ` : "";
             onLog?.(`${acctTag}Cycle failed — ${body?.error ?? r.status}${body?.steps?.length ? ` (reached: ${body.steps.join(", ")})` : ""}`);
           }
-        } else if (body?.abortReason === "desktop-idle") {
-          desktopActivityRetry = true;
-          onLog?.(`[HST] ${_dbgTag} — PC became inactive; cycle stopped`);
-          srvLog(`${_dbgTag} — cycle stopped by the PC activity gate`);
         } else {
           {
             const acctTag = slotUsername ? `@${slotUsername} — ` : "";
@@ -6091,8 +6069,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       const safeMax = Math.max(1, Math.max(s2.cycleIntervalMin, s2.cycleIntervalMax));
       const gapMs = serverWindowRetryAt !== null
         ? Math.max(0, serverWindowRetryAt - Date.now())
-        : desktopActivityRetry
-          ? 60_000
         : retryBusy
           ? 10_000 + Math.random() * 10_000
           : (safeMin + Math.random() * (safeMax - safeMin)) * 60_000;

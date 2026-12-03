@@ -76,50 +76,9 @@ let databaseDirWatcher: fs.FSWatcher | null = null;
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
-let desktopActivityTimer: NodeJS.Timeout | null = null;
-let lastDesktopActivityAllowed: boolean | null = null;
-let desktopActivityReportInFlight = false;
-let lastDesktopActivityReportErrorAt = 0;
-const DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS = 5 * 60;
 
 let splashWin: BrowserWindow | null = null;
 let splashIconDataUrl = "";
-
-function reportDesktopActivity(port: number, idleSeconds = powerMonitor.getSystemIdleTime()): void {
-  if (desktopActivityReportInFlight) return;
-  desktopActivityReportInFlight = true;
-  const allowed = idleSeconds < DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS;
-  if (allowed !== lastDesktopActivityAllowed) {
-    appendToMainLog(
-      `[DESKTOP-ACTIVITY] ${allowed ? "resumed" : "paused"} idleSeconds=${idleSeconds} thresholdSeconds=${DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS}`,
-    );
-    lastDesktopActivityAllowed = allowed;
-  }
-  void fetch(`http://127.0.0.1:${port}/api/mobile/desktop-activity`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idleSeconds }),
-  }).then((response) => {
-    if (!response.ok) {
-      appendToMainLog(`[DESKTOP-ACTIVITY] report rejected status=${response.status}`);
-    }
-  }).catch((error: any) => {
-    const now = Date.now();
-    if (now - lastDesktopActivityReportErrorAt >= 30_000) {
-      appendToMainLog(`[DESKTOP-ACTIVITY] report unavailable: ${error?.message ?? String(error)}`);
-      lastDesktopActivityReportErrorAt = now;
-    }
-  }).finally(() => {
-    desktopActivityReportInFlight = false;
-  });
-}
-
-function startDesktopActivityMonitor(port: number): void {
-  if (desktopActivityTimer) return;
-  reportDesktopActivity(port);
-  desktopActivityTimer = setInterval(() => reportDesktopActivity(port), 2_000);
-  desktopActivityTimer.unref?.();
-}
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -1256,7 +1215,6 @@ async function createWindow() {
     usbDiagnosticsTimer.unref();
     const onSuspend = () => {
       appendToMainLog("[USB-POWER-DIAG] Windows suspend event");
-      reportDesktopActivity(serverPort, DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS);
     };
     const onResume = () => { appendToMainLog("[USB-POWER-DIAG] Windows resume event"); usbDiagnostics.sample("resume"); };
     const onUnlock = () => { appendToMainLog("[USB-POWER-DIAG] Windows session unlocked"); usbDiagnostics.sample("session-unlock"); };
@@ -1342,7 +1300,6 @@ async function createWindow() {
 
   try {
     await waitForServer(serverPort);
-    startDesktopActivityMonitor(serverPort);
     win.loadURL(`http://127.0.0.1:${serverPort}`);
   } catch {
     let logContent = "(no output captured)";
@@ -2001,10 +1958,6 @@ app.whenReady().then(() => {
 
 app.on("before-quit", (event) => {
   isQuitting = true;
-  if (desktopActivityTimer) {
-    clearInterval(desktopActivityTimer);
-    desktopActivityTimer = null;
-  }
   // Destroy the tray icon immediately so it disappears from the Windows system
   // tray right away. Without this explicit destroy() the icon lingers after the
   // process exits and produces an error when the user right-clicks the ghost icon.

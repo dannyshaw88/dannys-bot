@@ -48,38 +48,6 @@ const _hstStarting = new Set<string>();
 
 type HstDebugFields = Record<string, string | number | boolean | null | undefined>;
 
-export async function getDesktopActivityStatus(): Promise<{
-  active: boolean;
-  idleSeconds: number | null;
-  thresholdSeconds: number;
-  reason?: string;
-}> {
-  try {
-    const response = await fetch("/api/mobile/desktop-activity", { cache: "no-store" });
-    const body = await response.json().catch(() => null);
-    if (response.ok && body && typeof body.active === "boolean") {
-      return {
-        active: body.active,
-        idleSeconds: typeof body.idleSeconds === "number" ? body.idleSeconds : null,
-        thresholdSeconds: typeof body.thresholdSeconds === "number" ? body.thresholdSeconds : 300,
-      };
-    }
-    return {
-      active: false,
-      idleSeconds: null,
-      thresholdSeconds: 300,
-      reason: body?.error ?? `status=${response.status}`,
-    };
-  } catch (error: any) {
-    return {
-      active: false,
-      idleSeconds: null,
-      thresholdSeconds: 300,
-      reason: error?.message ?? "activity status unavailable",
-    };
-  }
-}
-
 /**
  * Background HST work runs outside MobilePage, so its console output is not
  * forwarded through the UI's onLog callback. Send every ownership/timer
@@ -428,19 +396,6 @@ async function runCycleBg(
   }
   _hstPendingImmediate.delete(key);
 
-  const desktopActivity = await getDesktopActivityStatus();
-  if (!desktopActivity.active) {
-    logBackgroundHst("cycle-paused-desktop-inactive", serial, slotIdx, {
-      key,
-      idleSeconds: desktopActivity.idleSeconds,
-      thresholdSeconds: desktopActivity.thresholdSeconds,
-      reason: desktopActivity.reason,
-      resumeCheckMs: 60_000,
-    });
-    scheduleNextBg(serial, slotIdx, key, 60_000);
-    return;
-  }
-
   // Fetch current settings from the server.
   let s: Record<string, unknown>;
   logBackgroundHst("cycle-settings-fetch-start", serial, slotIdx, { key });
@@ -541,19 +496,6 @@ async function runCycleBg(
     });
     _hstStop.delete(key);
     releaseCollisionSlot(serial, collisionLease, true);
-    return;
-  }
-  const postCollisionDesktopActivity = await getDesktopActivityStatus();
-  if (!postCollisionDesktopActivity.active) {
-    releaseCollisionSlot(serial, collisionLease, true);
-    logBackgroundHst("cycle-paused-desktop-inactive-after-queue", serial, slotIdx, {
-      key,
-      idleSeconds: postCollisionDesktopActivity.idleSeconds,
-      thresholdSeconds: postCollisionDesktopActivity.thresholdSeconds,
-      reason: postCollisionDesktopActivity.reason,
-      resumeCheckMs: 60_000,
-    });
-    scheduleNextBg(serial, slotIdx, key, 60_000);
     return;
   }
   const postCollisionWindow = getSnapchatRunWindowStatus(window);
@@ -792,16 +734,6 @@ async function runCycleBg(
       status: cycleResponse.status,
       ok: cycleResponse.ok,
     });
-    if (cycleBody?.desktopInactive === true || cycleBody?.abortReason === "desktop-idle") {
-      logBackgroundHst("cycle-paused-desktop-inactive-at-server", serial, slotIdx, {
-        key,
-        cycleId,
-        idleSeconds: cycleBody.idleSeconds ?? null,
-        resumeCheckMs: 60_000,
-      });
-      scheduleNextBg(serial, slotIdx, key, 60_000);
-      return;
-    }
     if (cycleBody?.slotDisabled === true) {
       _hstStop.add(key);
       _hstNextRunAt.delete(key);

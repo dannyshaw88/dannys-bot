@@ -36,7 +36,6 @@ import { fixAiSlop } from "../instagram/fixAiSlop";
 import { getRuntimeSnapshot } from "../diagnostics/runtimeSnapshot";
 import { timeStartupPhase } from "../diagnostics/startupTiming";
 import { AutomationCycleJobs } from "../mobile/automationCycleJobs";
-import { DesktopActivityGate } from "../mobile/desktopActivityGate";
 import {
   alterJpegBuffer,
   type AlterationLevel,
@@ -5880,7 +5879,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // after the next cycle has already started cannot kill the new cycle.
   const automationCycleCurrentId  = new Map<string, string>(); // serial → running cycle ID
   const automationCycleAbortedId  = new Map<string, string>(); // serial → ID that was aborted
-  const automationCycleAbortReason = new Map<string, "desktop-idle">();
   type MobileFollowedUser = { username: string; source: string; followedAt: string };
   // Session history is intentionally scoped to the physical device + stable
   // account slot. It backs the Follow panel and the per-cycle skip set; it is
@@ -7685,52 +7683,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   });
 
   const cycleJobs = new AutomationCycleJobs();
-  const desktopActivityGate = new DesktopActivityGate();
-  let lastDesktopActivityState: boolean | null = null;
-
-  const applyDesktopActivityState = () => {
-    const status = desktopActivityGate.status();
-    if (lastDesktopActivityState !== status.active) {
-      logger.info({
-        active: status.active,
-        idleSeconds: status.idleSeconds,
-        reported: status.reported,
-        reportAgeMs: status.reportAgeMs,
-        thresholdSeconds: status.thresholdSeconds,
-      }, "[desktop-activity] HST permission changed");
-      lastDesktopActivityState = status.active;
-    }
-    if (!status.active) {
-      for (const [serial, cycleId] of automationCycleCurrentId) {
-        if (!automationCycleInProgress.has(serial)) continue;
-        automationCycleAbortedId.set(serial, cycleId);
-        automationCycleAbortReason.set(serial, "desktop-idle");
-        cycleJobs.abort(serial, cycleId);
-      }
-    }
-    return status;
-  };
-
-  // If the Electron desktop process stops reporting, stop any active phone
-  // cycles as well as refusing new ones. This is deliberately fail-closed.
-  const desktopActivityWatchdog = setInterval(applyDesktopActivityState, 2_000);
-  desktopActivityWatchdog.unref?.();
-
-  app.get("/api/mobile/desktop-activity", (_req: Request, res: Response) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(applyDesktopActivityState());
-  });
-
-  app.post("/api/mobile/desktop-activity", (req: Request, res: Response) => {
-    const idleSeconds = req.body?.idleSeconds;
-    if (typeof idleSeconds !== "number" || !Number.isFinite(idleSeconds) || idleSeconds < 0) {
-      res.status(400).json({ ok: false, error: "A finite, non-negative idleSeconds value is required" });
-      return;
-    }
-    desktopActivityGate.report(idleSeconds);
-    res.json({ ok: true, ...applyDesktopActivityState() });
-  });
-
   app.get("/api/mobile/devices/:serial/automation-cycle/jobs/:cycleId", (req: Request, res: Response) => {
     const job = cycleJobs.get(p(req, "serial"), p(req, "cycleId"));
     res.setHeader("Cache-Control", "no-store");
@@ -7763,17 +7715,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
 
   const executeAutomationCycle = async (req: Request, res: Response): Promise<void> => {
     const serial = p(req, "serial");
-    const desktopActivity = applyDesktopActivityState();
-    if (!desktopActivity.active) {
-      res.status(423).json({
-        ok: false,
-        desktopInactive: true,
-        idleSeconds: desktopActivity.idleSeconds,
-        thresholdSeconds: desktopActivity.thresholdSeconds,
-        error: "Automation paused until the PC is active",
-      });
-      return;
-    }
     let snapchatWindowCloseLogTimer: ReturnType<typeof setTimeout> | null = null;
     // Reject a Snapchat cycle before even querying ADB if this slot is outside
     // its saved PC-local operating window. The request's slot ID is preferred
@@ -7920,7 +7861,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     // the following cycle until the next opening.
     automationCycleCurrentId.set(serial, incomingCycleId);
     automationCycleAbortedId.delete(serial); // clear any abort from a previous cycle
-    automationCycleAbortReason.delete(serial);
     if (snapchatWindow?.closesAt !== null && snapchatWindow?.closesAt !== undefined) {
       const windowCloseAt = snapchatWindow.closesAt;
       snapchatWindowCloseLogTimer = setTimeout(() => {
@@ -10485,7 +10425,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         automationCycleCurrentId.get(serial) !== undefined &&
         automationCycleAbortedId.get(serial) === automationCycleCurrentId.get(serial);
       const aborted = e?.message === "cycle-aborted" || abortRequested;
-      const abortReason = automationCycleAbortReason.get(serial);
       const deviceUnavailable = android.isAndroidDeviceUnavailableError(e);
       const cycleFailure = deviceUnavailable
         ? (e instanceof android.AndroidDeviceUnavailableError
@@ -10567,7 +10506,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       res.status(aborted ? 200 : deviceUnavailable ? 503 : 400).json({
         ok: aborted,
         aborted,
-        abortReason,
         deviceUnavailable,
         error: aborted ? undefined : cycleFailure,
         steps,
@@ -10609,7 +10547,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       checkFeedInProgress.delete(serial);
       automationCycleCurrentId.delete(serial);
       automationCycleAbortedId.delete(serial);
-      automationCycleAbortReason.delete(serial);
       // Clear mirror-live when the cycle ends so the farm grid restores the
       // slot wallpaper instead of continuing to poll a stale screencap stream.
       mirrorLive.delete(serial);
@@ -10617,17 +10554,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   };
 
   app.post("/api/mobile/devices/:serial/automation-cycle", async (req: Request, res: Response): Promise<void> => {
-    const desktopActivity = applyDesktopActivityState();
-    if (!desktopActivity.active) {
-      res.status(423).json({
-        ok: false,
-        desktopInactive: true,
-        idleSeconds: desktopActivity.idleSeconds,
-        thresholdSeconds: desktopActivity.thresholdSeconds,
-        error: "Automation paused until the PC is active",
-      });
-      return;
-    }
     if (req.body?.background !== true) {
       await executeAutomationCycle(req, res);
       return;
