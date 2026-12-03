@@ -5153,6 +5153,11 @@ type GoogleChromeDmResult = {
 
 const activeGoogleChromeDmRuns = new Map<number, { stopped: boolean }>();
 
+export function isGoogleChromeDmRunActive(profileId: number): boolean {
+  return profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID &&
+    (activeGoogleChromeDmRuns.has(profileId) || _launchingProfiles.has(profileId));
+}
+
 export function reserveGoogleChromeDmRun(profileId: number): { stopped: boolean } {
   if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
     throw new Error("Send DMs is only available in the standalone Google Chrome browser");

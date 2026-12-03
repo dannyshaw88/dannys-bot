@@ -930,12 +930,21 @@ const googleChromeControllerSource = await fs.readFile(
   new URL("../../dannys-bot/src/components/GoogleChromeController.tsx", import.meta.url),
   "utf8",
 );
+const instagramRoutesSource = await fs.readFile(
+  new URL("../src/routes/instagram.ts", import.meta.url),
+  "utf8",
+);
 assert.match(browserSource, /Google Chrome is still starting; a second browser window was not opened/);
 assert.match(browserSource, /Google Chrome startup was cancelled by Stop/);
 assert.match(browserSource, /blocked a duplicate browser launch/);
 assert.match(googleChromeControllerSource, /onClick=\{\(\) => void stop\(\)\}/);
 assert.doesNotMatch(googleChromeControllerSource, /disabled=\{!running && !nextRunAt\}/);
-console.log("PASS: Stop stays clickable after UI errors, cancels pending Chrome startup, and blocks duplicate windows.");
+assert.match(googleChromeControllerSource, /send-dms\/status/);
+assert.match(googleChromeControllerSource, /setServerRunActive\(result\.active\)/);
+assert.match(instagramRoutesSource, /send-dms\/status/);
+assert.match(instagramRoutesSource, /active: isGoogleChromeDmRunActive\(profileId\)/);
+assert.match(browserSource, /export function isGoogleChromeDmRunActive\(profileId: number\)/);
+console.log("PASS: Google Chrome controls restore active state from the server after remounts.");
 const collectStart = browserSource.indexOf("const collectEligibleProfiles = async () => session.page.evaluate");
 const collectEnd = browserSource.indexOf("\n    const collectGroupMembers = async () =>", collectStart);
 assert(collectStart > 0 && collectEnd > collectStart);
@@ -995,8 +1004,10 @@ assert.match(browserSource, /--disable-backgrounding-occluded-windows/);
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion/);
 assert.doesNotMatch(browserSource.slice(start, end), /\.screenshot\s*\(/,
   "the Send DMs flow must not require a foreground compositor screenshot");
-assert.match(googleChromeControllerSource, /disabled=\{running \|\| hasScheduledRun \|\| !isDesktopApp\}/,
-  "Play stays disabled while a repeated run is scheduled");
+assert.match(googleChromeControllerSource, /disabled=\{!runStatusLoaded \|\| chromeRunActive \|\| hasScheduledRun \|\| !isDesktopApp\}/,
+  "Play stays disabled while a run or repeated schedule is active");
+assert.match(googleChromeControllerSource, /disabled=\{!runStatusLoaded \|\| \(!chromeRunActive && !hasScheduledRun\)\}/,
+  "Stop is disabled when no run or scheduled run is active");
 assert.match(googleChromeControllerSource, /Next run scheduled for .*Press Stop to cancel/s,
   "the user can see that the next scheduled batch is pending");
 assert.match(googleChromeControllerSource, /button-export-google-chrome-debug-log/,

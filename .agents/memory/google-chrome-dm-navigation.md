@@ -38,6 +38,9 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - A scheduled repeat remains active between batches: show its next-run time, keep Play disabled, and leave Stop available to cancel it. The debug log must be manually scrollable and downloadable without jumping back to its end on every poll.
 - **Why:** the user interpreted an enabled Play button and a moving log as the run stopping unexpectedly.
 - **How to apply:** represent the pending schedule in the Google Chrome controls and only follow the log tail when the user chooses to scroll there.
+- The standalone Google Chrome controls must recover actual run activity from the API on mount and while open. Disable Play during a live run; disable Stop only when no run or scheduled repeat can be stopped.
+- **Why:** component-local React state resets on remount even when the backend automation continues, making the buttons disagree with the live Chrome run.
+- **How to apply:** combine server-reported activity with local optimistic state and pending schedule state; refresh the server state periodically and when the window regains focus.
 
 - A Send-DMs run is complete only after its configured number of outgoing messages is visibly confirmed in the matching chats. Exhausted lists must be refreshed and searched again; a failed recipient is marked handled for this run and skipped, not retried in a loop. Only the user's Stop or a safety-critical session failure may end the run below target.
 - **Why:** the user found a run finish after zero sends despite a three-user minimum target; the 45–70% chance is per cycle, not a substitute for a confirmed-send count.

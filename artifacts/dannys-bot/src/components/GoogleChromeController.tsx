@@ -48,6 +48,8 @@ export function GoogleChromeController() {
   const [inspectorError, setInspectorError] = useState("");
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
   const [running, setRunning] = useState(false);
+  const [serverRunActive, setServerRunActive] = useState(false);
+  const [runStatusLoaded, setRunStatusLoaded] = useState(false);
 
   const [urlEnabled, setUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.urlEnabled", false);
   const [url, setUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.url", "");
@@ -81,6 +83,46 @@ export function GoogleChromeController() {
   const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
   const scheduledRunTime = Number(nextRunAt);
   const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
+  const chromeRunActive = running || serverRunActive;
+
+  useEffect(() => {
+    let mounted = true;
+    let inFlight = false;
+    let timeout: number | undefined;
+    const refreshRunStatus = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      const controller = new AbortController();
+      timeout = window.setTimeout(() => controller.abort(), 2000);
+      try {
+        const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/status`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.ok !== true || typeof result.active !== "boolean") {
+          throw new Error("Google Chrome run status is unavailable.");
+        }
+        if (mounted) setServerRunActive(result.active);
+      } catch {
+        // Keep the last known server state; the run endpoint still guards against duplicates.
+      } finally {
+        if (mounted) setRunStatusLoaded(true);
+        if (timeout !== undefined) window.clearTimeout(timeout);
+        timeout = undefined;
+        inFlight = false;
+      }
+    };
+    void refreshRunStatus();
+    const interval = window.setInterval(() => void refreshRunStatus(), 1000);
+    window.addEventListener("focus", refreshRunStatus);
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+      if (timeout !== undefined) window.clearTimeout(timeout);
+      window.removeEventListener("focus", refreshRunStatus);
+    };
+  }, []);
 
   const capturePageStructure = async () => {
     setInspectorOpen(true);
@@ -470,16 +512,20 @@ export function GoogleChromeController() {
         <Button
           variant="ghost"
           size="icon"
-          className={`h-14 w-14 text-green-600 ${running ? "opacity-40" : ""}`}
+          className={`h-14 w-14 text-green-600 ${chromeRunActive || hasScheduledRun ? "opacity-40" : ""}`}
           onClick={() => void run()}
-          disabled={running || hasScheduledRun || !isDesktopApp}
-          title={!isDesktopApp
+          disabled={!runStatusLoaded || chromeRunActive || hasScheduledRun || !isDesktopApp}
+          title={!runStatusLoaded
+            ? "Checking Google Chrome run status"
+            : !isDesktopApp
             ? "Open the Aura Farming desktop app to launch Google Chrome"
+            : chromeRunActive
+              ? "A Google Chrome run is already active"
             : hasScheduledRun
               ? `Next run scheduled for ${new Date(scheduledRunTime).toLocaleTimeString()}`
               : "Play"}
           aria-label="Play"
-          aria-pressed={running || hasScheduledRun}
+          aria-pressed={chromeRunActive || hasScheduledRun}
           data-testid="button-google-chrome-play"
         >
           <Play className="h-6 w-6" fill="currentColor" />
@@ -487,11 +533,14 @@ export function GoogleChromeController() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-14 w-14 text-red-600"
+          className={`h-14 w-14 text-red-600 ${chromeRunActive || hasScheduledRun ? "" : "opacity-40"}`}
           onClick={() => void stop()}
-          title="Stop Google Chrome run or cancel its startup"
+          disabled={!runStatusLoaded || (!chromeRunActive && !hasScheduledRun)}
+          title={chromeRunActive || hasScheduledRun
+            ? "Stop Google Chrome run or cancel its startup"
+            : "Google Chrome is stopped"}
           aria-label="Stop"
-          aria-pressed={running || !!nextRunAt}
+          aria-pressed={chromeRunActive || hasScheduledRun}
           data-testid="button-google-chrome-stop"
         >
           <Square className="h-5 w-5" fill="currentColor" />

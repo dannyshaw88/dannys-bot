@@ -63,6 +63,7 @@ import {
   browserReload,
   browserSetFiles,
   inspectGoogleChromePage,
+  isGoogleChromeDmRunActive,
   reserveGoogleChromeDmRun,
   releaseGoogleChromeDmRun,
   runGoogleChromeDm,
@@ -4825,6 +4826,16 @@ export async function registerInstagramRoutes(
       return;
     }
     res.json({ ok: true, entries: readGoogleChromeDmDebugLog(profileId) });
+  });
+
+  app.get("/api/browser/:profileId/send-dms/status", (req, res): void => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Send DMs status is only available for standalone Google Chrome" });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, active: isGoogleChromeDmRunActive(profileId) });
   });
 
   app.post("/api/browser/:profileId/send-dms/debug", (req, res): void => {
