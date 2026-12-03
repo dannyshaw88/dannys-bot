@@ -2,10 +2,12 @@ import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { center, dump, exactClickable, nodeLabel, shortResourceId, tapNode, treeLacksSnapchat } from "../runtime";
 import {
+  clickableHeaderTarget,
   comparableContactName,
   contactNameFromNode,
   findChatComposer,
   hasContactProfileSurface,
+  openChatHeader,
 } from "./replyUnreadChatIdentity";
 
 type BlockResult =
@@ -13,13 +15,6 @@ type BlockResult =
   | { ok: false; state: UiState; reason: string };
 
 const normalized = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
-
-function sameContactName(left: string, right: string): boolean {
-  const normalizedLeft = comparableContactName(left);
-  const normalizedRight = comparableContactName(right);
-  if (normalizedLeft || normalizedRight) return normalizedLeft === normalizedRight;
-  return normalized(left) === normalized(right);
-}
 
 function containsPoint(node: UiNode, x: number, y: number): boolean {
   return x >= node.bounds[0] && x <= node.bounds[2] && y >= node.bounds[1] && y <= node.bounds[3];
@@ -29,20 +24,6 @@ function uniqueBounds(nodes: UiNode[]): UiNode[] {
   const byBounds = new Map<string, UiNode>();
   for (const node of nodes) byBounds.set(node.bounds.join(","), node);
   return [...byBounds.values()];
-}
-
-function findMatchingChatHeader(nodes: UiNode[], displayName: string): UiNode | undefined {
-  const matching = uniqueBounds(nodes.filter(node =>
-    !/button|edittext/i.test(node.className) &&
-    sameContactName(contactNameFromNode(node) ?? "", displayName),
-  ));
-  const headerNamed = matching.filter(node =>
-    /(?:chat|conversation).*(?:header|title|name)|(?:header|title|name).*(?:chat|conversation)/i.test(
-      shortResourceId(node),
-    ),
-  );
-  if (headerNamed.length === 1) return headerNamed[0];
-  return matching.length === 1 ? matching[0] : undefined;
 }
 
 function clickTargetForLabel(nodes: UiNode[], labelNode: UiNode): UiNode | undefined {
@@ -96,12 +77,12 @@ function topRightOverflowAction(
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-function hasBlockConfirmationFor(nodes: UiNode[], displayName: string): boolean {
-  const target = normalized(displayName);
-  if (!target) return false;
+function hasBlockConfirmationFor(nodes: UiNode[], ...contactNames: string[]): boolean {
+  const targets = contactNames.map(comparableContactName).filter(Boolean);
+  if (!targets.length) return false;
   return nodes.some(node => {
-    const value = normalized(nodeLabel(node));
-    return /^block\b/.test(value) && value.includes(target);
+    const value = comparableContactName(nodeLabel(node));
+    return /^block\b/.test(value) && targets.every(target => value.includes(target));
   });
 }
 
@@ -177,19 +158,24 @@ export async function blockUnreadSpammerFromOpenChat(
       return failure(state, "the right-edge row action did not open a confirmed Snapchat chat.");
     }
 
-    const header = findMatchingChatHeader(state.nodes, displayName);
+    // Use the exact same live header lookup and tap target as the reply identity
+    // flow. The display name in the Unread row may be truncated or differ from
+    // the chat header's accessible label.
+    const header = openChatHeader(state.nodes, screenHeight);
     const headerName = header ? contactNameFromNode(header) : undefined;
-    if (!header || !headerName || !sameContactName(headerName, displayName)) {
+    if (!header || !headerName) {
       context.onLog(
         `Reply to Unread Chats: block safety check failed for ${JSON.stringify(displayName)}; ` +
-        `live chat header=${JSON.stringify(headerName ?? null)}.`,
+        `the shared live-header selector found no contact name.`,
       );
-      return failure(state, "the live chat header did not match the selected Unread contact.");
+      return failure(state, "the shared live chat header selector found no contact name.");
     }
-
-    const headerTarget = clickTargetForLabel(state.nodes, header);
-    if (!headerTarget) {
-      return failure(state, "the live chat header had no unique clickable accessibility container.");
+    const headerTarget = clickableHeaderTarget(state.nodes, header, screenHeight) ?? header;
+    if (comparableContactName(headerName) !== comparableContactName(displayName)) {
+      context.onLog(
+        `Reply to Unread Chats: Unread label ${JSON.stringify(displayName)} differs from the live chat header ` +
+        `${JSON.stringify(headerName)}; using the same header tap as reply identity and requiring both names in the Block confirmation.`,
+      );
     }
     context.onLog(
       `Reply to Unread Chats: opening ${JSON.stringify(displayName)} from its live chat header ` +
@@ -257,12 +243,12 @@ export async function blockUnreadSpammerFromOpenChat(
       context,
       state,
       current =>
-        hasBlockConfirmationFor(current.nodes, displayName) &&
+        hasBlockConfirmationFor(current.nodes, displayName, headerName) &&
         Boolean(uniqueExactAction(current.nodes, ["Block"])),
       `the named confirmation dialog for ${displayName}`,
     );
-    if (!hasBlockConfirmationFor(state.nodes, displayName)) {
-      return failure(state, `Snapchat did not show a Block confirmation naming ${displayName}.`);
+    if (!hasBlockConfirmationFor(state.nodes, displayName, headerName)) {
+      return failure(state, `Snapchat did not show a Block confirmation matching ${displayName} and ${headerName}.`);
     }
     const confirmBlock = uniqueExactAction(state.nodes, ["Block"]);
     if (!confirmBlock) return failure(state, "the final Block button was absent or ambiguous.");
