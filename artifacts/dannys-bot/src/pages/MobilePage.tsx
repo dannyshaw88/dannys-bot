@@ -6,7 +6,7 @@ import React, { useState, useEffect, useCallback, useRef, useImperativeHandle, u
 import { useLocation, useParams, useSearch } from "wouter";
 import { adjacentFarmDevice, type FarmNavigationDevice } from "@/lib/farmDeviceNavigation";
 import { automationCycleRequest } from "@/lib/automationCycleRequest";
-import { _hstTimers, _hstStop, _hstNextRunAt, _hstUiMounted, getDesktopActivityStatus, registerHstToggleHandler } from "@/lib/hstRunner";
+import { _hstTimers, _hstStop, _hstNextRunAt, _hstUiMounted, registerHstToggleHandler } from "@/lib/hstRunner";
 import { persistHstToggle, type HstToggleEvent } from "@/lib/hstToggleCoordinator";
 import {
   requestCollisionSlot,
@@ -5703,16 +5703,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
           onLog?.(`[HST-DBG] ${_dbgTag} — stopped while waiting for collision-preventer; releasing slot`);
           releaseSlot?.(lease, true);
           cycleCollisionLease = null;
-          return;
-        }
-        const queuedDesktopActivity = await getDesktopActivityStatus();
-        if (!queuedDesktopActivity.active) {
-          onLog?.(`[HST] ${_dbgTag} — PC became inactive while queued; no phone actions started`);
-          srvLog(`${_dbgTag} — queued cycle released because PC became inactive (idleSeconds=${queuedDesktopActivity.idleSeconds ?? "unknown"})`);
-          releaseSlot?.(lease, true);
-          cycleCollisionLease = null;
-          setRunning(false);
-          scheduleNext(60_000);
           return;
         }
         if (slotPlatformRef.current === "snapchat") {
