@@ -510,19 +510,6 @@ async function runCycleBg(
     _hstNextRunAt.delete(key);
     return;
   }
-  const postCollisionDesktopActivity = await getDesktopActivityStatus();
-  if (!postCollisionDesktopActivity.active) {
-    releaseCollisionSlot(serial, collisionLease, true);
-    logBackgroundHst("cycle-paused-desktop-inactive-after-queue", serial, slotIdx, {
-      key,
-      idleSeconds: postCollisionDesktopActivity.idleSeconds,
-      thresholdSeconds: postCollisionDesktopActivity.thresholdSeconds,
-      reason: postCollisionDesktopActivity.reason,
-      resumeCheckMs: 60_000,
-    });
-    scheduleNextBg(serial, slotIdx, key, 60_000);
-    return;
-  }
   const feedMin = Math.max(1, Math.min(Number(s.feedScrollMin ?? 1), Number(s.feedScrollMax ?? 10)));
   const feedMax = Math.max(feedMin, Number(s.feedScrollMax ?? 10));
   const count   = Math.floor(Math.random() * (feedMax - feedMin + 1)) + feedMin;
@@ -554,6 +541,19 @@ async function runCycleBg(
     });
     _hstStop.delete(key);
     releaseCollisionSlot(serial, collisionLease, true);
+    return;
+  }
+  const postCollisionDesktopActivity = await getDesktopActivityStatus();
+  if (!postCollisionDesktopActivity.active) {
+    releaseCollisionSlot(serial, collisionLease, true);
+    logBackgroundHst("cycle-paused-desktop-inactive-after-queue", serial, slotIdx, {
+      key,
+      idleSeconds: postCollisionDesktopActivity.idleSeconds,
+      thresholdSeconds: postCollisionDesktopActivity.thresholdSeconds,
+      reason: postCollisionDesktopActivity.reason,
+      resumeCheckMs: 60_000,
+    });
+    scheduleNextBg(serial, slotIdx, key, 60_000);
     return;
   }
   const postCollisionWindow = getSnapchatRunWindowStatus(window);
@@ -792,6 +792,16 @@ async function runCycleBg(
       status: cycleResponse.status,
       ok: cycleResponse.ok,
     });
+    if (cycleBody?.desktopInactive === true || cycleBody?.abortReason === "desktop-idle") {
+      logBackgroundHst("cycle-paused-desktop-inactive-at-server", serial, slotIdx, {
+        key,
+        cycleId,
+        idleSeconds: cycleBody.idleSeconds ?? null,
+        resumeCheckMs: 60_000,
+      });
+      scheduleNextBg(serial, slotIdx, key, 60_000);
+      return;
+    }
     if (cycleBody?.slotDisabled === true) {
       _hstStop.add(key);
       _hstNextRunAt.delete(key);

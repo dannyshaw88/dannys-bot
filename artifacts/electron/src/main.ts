@@ -78,12 +78,16 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let desktopActivityTimer: NodeJS.Timeout | null = null;
 let lastDesktopActivityAllowed: boolean | null = null;
+let desktopActivityReportInFlight = false;
+let lastDesktopActivityReportErrorAt = 0;
 const DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS = 5 * 60;
 
 let splashWin: BrowserWindow | null = null;
 let splashIconDataUrl = "";
 
 function reportDesktopActivity(port: number, idleSeconds = powerMonitor.getSystemIdleTime()): void {
+  if (desktopActivityReportInFlight) return;
+  desktopActivityReportInFlight = true;
   const allowed = idleSeconds < DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS;
   if (allowed !== lastDesktopActivityAllowed) {
     appendToMainLog(
@@ -100,7 +104,13 @@ function reportDesktopActivity(port: number, idleSeconds = powerMonitor.getSyste
       appendToMainLog(`[DESKTOP-ACTIVITY] report rejected status=${response.status}`);
     }
   }).catch((error: any) => {
-    appendToMainLog(`[DESKTOP-ACTIVITY] report unavailable: ${error?.message ?? String(error)}`);
+    const now = Date.now();
+    if (now - lastDesktopActivityReportErrorAt >= 30_000) {
+      appendToMainLog(`[DESKTOP-ACTIVITY] report unavailable: ${error?.message ?? String(error)}`);
+      lastDesktopActivityReportErrorAt = now;
+    }
+  }).finally(() => {
+    desktopActivityReportInFlight = false;
   });
 }
 
@@ -1244,7 +1254,10 @@ async function createWindow() {
     usbDiagnostics.sample("startup");
     const usbDiagnosticsTimer = setInterval(() => usbDiagnostics.sample("periodic"), 5 * 60_000);
     usbDiagnosticsTimer.unref();
-    const onSuspend = () => { appendToMainLog("[USB-POWER-DIAG] Windows suspend event"); };
+    const onSuspend = () => {
+      appendToMainLog("[USB-POWER-DIAG] Windows suspend event");
+      reportDesktopActivity(serverPort, DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS);
+    };
     const onResume = () => { appendToMainLog("[USB-POWER-DIAG] Windows resume event"); usbDiagnostics.sample("resume"); };
     const onUnlock = () => { appendToMainLog("[USB-POWER-DIAG] Windows session unlocked"); usbDiagnostics.sample("session-unlock"); };
     powerMonitor.on("suspend", onSuspend);
@@ -1256,8 +1269,6 @@ async function createWindow() {
       powerMonitor.removeListener("resume", onResume);
       powerMonitor.removeListener("unlock-screen", onUnlock);
     });
-    powerMonitor.removeListener("suspend", onSuspend);
-    powerMonitor.on("suspend", () => reportDesktopActivity(serverPort, DESKTOP_ACTIVITY_IDLE_LIMIT_SECONDS));
   }
   // One outstanding renderer probe at most: a stuck UI must not accumulate
   // queued JavaScript requests. Only slow/missed probes are written to disk.

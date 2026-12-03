@@ -5635,6 +5635,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         return;
       }
       const desktopActivity = await getDesktopActivityStatus();
+      if (_hstStop.has(key)) {
+        setRunning(false);
+        return;
+      }
       if (!desktopActivity.active) {
         setRunning(false);
         const resumeCheckMs = 60_000;
@@ -6036,6 +6040,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             const acctTag = slotUsername ? `@${slotUsername} — ` : "";
             onLog?.(`${acctTag}Cycle failed — ${body?.error ?? r.status}${body?.steps?.length ? ` (reached: ${body.steps.join(", ")})` : ""}`);
           }
+        } else if (body?.abortReason === "desktop-idle") {
+          desktopActivityRetry = true;
+          onLog?.(`[HST] ${_dbgTag} — PC became inactive; cycle stopped`);
+          srvLog(`${_dbgTag} — cycle stopped by the PC activity gate`);
         } else {
           {
             const acctTag = slotUsername ? `@${slotUsername} — ` : "";
