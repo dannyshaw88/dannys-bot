@@ -27,6 +27,20 @@ export function nextUnreadChatRow<T extends { key: string; isSpammer: boolean }>
   return candidates[0];
 }
 
+export function nextUnreadChatRowForRun<T extends { key: string; isSpammer: boolean }>(
+  rows: T[],
+  visited: Set<string>,
+  blockSpammers: boolean,
+  repliesRemaining: number,
+): T | undefined {
+  if (repliesRemaining <= 0) {
+    return blockSpammers
+      ? nextUnreadChatRow(rows.filter(row => row.isSpammer), visited, false)
+      : undefined;
+  }
+  return nextUnreadChatRow(rows, visited, blockSpammers);
+}
+
 /** Return the uniquely named conversation icon inside this live row. */
 export function findUnreadChatActionIcon(rowNodes: UiNode[], marker: UiNode): UiNode | undefined {
   const rowBounds = marker.bounds;

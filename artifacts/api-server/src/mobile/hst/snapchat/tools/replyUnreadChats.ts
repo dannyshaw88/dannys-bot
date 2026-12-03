@@ -38,7 +38,7 @@ import { blockUnreadSpammerFromOpenChat } from "./replyUnreadChatBlockSpammer";
 import {
   findUnreadChatActionIcon,
   isNinePlusNewSnapsLabel,
-  nextUnreadChatRow,
+  nextUnreadChatRowForRun,
   shouldIncludeUnreadStatus,
 } from "./replyUnreadChatSpamRules";
 
@@ -680,7 +680,7 @@ async function runReplyUnreadChatsAttempt(
 ): Promise<void> {
   const { enabled, replyGoal, replyToEverything, blockSpammers } = context.tools.replyUnreadChats;
   const promptFingerprint = `sha256:${createHash("sha256").update(replyGoal, "utf8").digest("hex").slice(0, 16)}`;
-  if (!enabled || requested === 0) return;
+  if (!enabled || (requested === 0 && !blockSpammers)) return;
   logAction(context, blockSpammers
     ? `Reply to up to ${requested} unread contacts; block eligible spam rows`
     : `Reply to up to ${requested} unread chats`);
@@ -692,7 +692,7 @@ async function runReplyUnreadChatsAttempt(
   );
   context.onLog(`Reply to Unread Chats: Block Spammers is ${blockSpammers ? "on (only the exact 9+ new Snaps label qualifies)" : "off"}.`);
   context.onLog(blockSpammers
-    ? `Reply to Unread Chats: target ${requested} contact action(s); each confirmed reply or block counts once.`
+    ? `Reply to Unread Chats: target ${requested} replies; eligible spam blocks are additional and do not reduce that target.`
     : `Reply to Unread Chats: target ${requested} unread contact(s), one reply per contact.`);
   if (!context.slotId && replyGoal.trim()) {
     context.onLog("Reply to Unread Chats stopped: this Snapchat slot has no stable saved ID for private history.");
@@ -834,14 +834,13 @@ async function runReplyUnreadChatsAttempt(
 
   let replied = 0;
   let blocked = 0;
-  let handled = 0;
   let noMoreEligible = false;
   const visited = new Set<string>();
   const readUnreadRows = (nodes: UiNode[]) =>
     unreadChatRows(nodes, replyToEverything, blockSpammers)
       .filter(row => Boolean(replyGoal.trim()) || row.isSpammer);
   try {
-  while (handled < requested && !context.isAborted()) {
+  while (!context.isAborted()) {
     let rows = readUnreadRows(list.nodes);
     for (let retry = 0; rows.length === 0 && retry < 4 && !context.isAborted(); retry++) {
       await context.sleep(500, "exact");
@@ -864,10 +863,14 @@ async function runReplyUnreadChatsAttempt(
       rows = readUnreadRows(list.nodes);
     }
     context.onLog(`Reply to Unread Chats: found ${rows.length} conversation row(s) from recognized unread labels.`);
-    const row = nextUnreadChatRow(rows, visited, blockSpammers);
+    const row = nextUnreadChatRowForRun(rows, visited, blockSpammers, requested - replied);
     if (!row) {
-      noMoreEligible = true;
-      context.onLog("Reply to Unread Chats: no recognized unread-chat label remains in the list.");
+      if (replied < requested) {
+        noMoreEligible = true;
+        context.onLog("Reply to Unread Chats: no recognized reply-eligible unread chat remains in the list.");
+      } else if (blockSpammers) {
+        context.onLog("Reply to Unread Chats: reply target reached and no unprocessed 9+ new Snaps rows remain.");
+      }
       break;
     }
     const identity = row.key;
@@ -985,7 +988,6 @@ async function runReplyUnreadChatsAttempt(
         break;
       }
       blocked++;
-      handled++;
       list = blockResult.state;
       context.onProgress();
       context.onLog(
@@ -1400,7 +1402,6 @@ async function runReplyUnreadChatsAttempt(
       );
     }
     replied++;
-    handled++;
     context.onMetric?.("snapchat_replies");
     const linksSent = countLinksInText(enteredReply);
     if (linksSent > 0) {
@@ -1420,7 +1421,7 @@ async function runReplyUnreadChatsAttempt(
       context.onLog("Reply to Unread Chats stopped: Snapchat did not return to the chat list after exiting the conversation.");
       break;
     }
-    if (handled < requested) {
+    if (replied < requested) {
       context.onLog("Reply to Unread Chats: continuing in the existing Unread list without tapping Chat or Unread again.");
     }
   }
@@ -1440,15 +1441,15 @@ async function runReplyUnreadChatsAttempt(
   }
   const remainingReason = context.isAborted()
     ? "the automation was aborted before this unread contact was reached."
-    : handled >= requested
-      ? `the selected run target of ${requested} contact actions was reached before this contact was processed.`
+    : replied >= requested
+      ? `the selected run target of ${requested} replies was reached before this contact was processed.`
       : "the run stopped before this unread contact could be processed.";
   for (const row of readUnreadRows(list.nodes)) {
     if (visited.has(row.key)) continue;
     if (row.isSpammer && blockSpammers) {
       context.onLog(
         `Reply to Unread Chats: leaving ${JSON.stringify(row.displayName)} pending for a later run; ` +
-        `the target of ${requested} contact action(s) was reached or the current run stopped.`,
+        `the current run stopped before its eligible spam block was confirmed.`,
       );
       continue;
     }
@@ -1456,12 +1457,11 @@ async function runReplyUnreadChatsAttempt(
   }
   if (blockSpammers) {
     context.onLog(
-      `Reply to Unread Chats: confirmed ${replied} reply/replies and ${blocked} spam block(s); ` +
-      `${handled}/${requested} requested contact action(s) completed.`,
+      `Reply to Unread Chats: confirmed ${replied}/${requested} replies and ${blocked} additional spam block(s).`,
     );
-    logAction(context, handled === requested
-      ? `${replied} replies sent; ${blocked} spammers blocked`
-      : `${handled} of ${requested} contact action(s) completed; ${
+    logAction(context, replied === requested
+      ? `${replied} replies sent; ${blocked} additional spam blocks confirmed`
+      : `${replied} of ${requested} replies sent; ${blocked} spam blocks confirmed; ${
         noMoreEligible ? "no more eligible unread chats" : context.isAborted() ? "cycle stopped" : "tool stopped early"
       }`);
   } else {

@@ -98,6 +98,26 @@ try {
   const spamRow = { key: "spam", isSpammer: true };
   assert.equal(rules.nextUnreadChatRow([normalRow, spamRow], new Set(), true), spamRow);
   assert.equal(rules.nextUnreadChatRow([normalRow, spamRow], new Set(), false), normalRow);
+  assert.equal(rules.nextUnreadChatRowForRun([normalRow, spamRow], new Set(), true, 5), spamRow);
+  assert.equal(rules.nextUnreadChatRowForRun([normalRow, spamRow], new Set([spamRow.key]), true, 5), normalRow);
+  assert.equal(rules.nextUnreadChatRowForRun([normalRow, spamRow], new Set(), true, 0), spamRow);
+  assert.equal(rules.nextUnreadChatRowForRun([normalRow, spamRow], new Set([spamRow.key]), true, 0), undefined);
+  assert.equal(rules.nextUnreadChatRowForRun([normalRow, spamRow], new Set(), false, 0), undefined);
+  const fiveReplyRows = [
+    ...Array.from({ length: 5 }, (_, index) => ({ key: `reply-${index}`, isSpammer: false })),
+    ...Array.from({ length: 5 }, (_, index) => ({ key: `spam-${index}`, isSpammer: true })),
+  ];
+  const processedRows = new Set();
+  for (let index = 0; index < 5; index++) {
+    const selected = rules.nextUnreadChatRowForRun(fiveReplyRows, processedRows, true, 5);
+    assert(selected?.isSpammer, "all qualifying spam blocks happen before normal replies");
+    processedRows.add(selected.key);
+  }
+  for (let index = 0; index < 5; index++) {
+    const selected = rules.nextUnreadChatRowForRun(fiveReplyRows, processedRows, true, 5 - index);
+    assert(selected && !selected.isSpammer, "five blocks must not consume the five-reply target");
+    processedRows.add(selected.key);
+  }
 
   const rowMarker = node("", "ff_item", [10, 100, 620, 240]);
   const chatIcon = node("", "feed_chat_button", [560, 150, 610, 200], false, "android.widget.ImageView");
