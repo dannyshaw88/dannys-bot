@@ -184,7 +184,7 @@ try {
     globalThis.phoneTest.taps.map(tap => tap.resourceId),
     [
       "chat_header_container",
-      "unified_profile_icon_button_action_menu",
+      "com.snapchat.android:id/unified_profile_icon_button_action_menu",
       "manage_friendship",
       "manage_friendship_block",
       "block_dialog_confirm",
