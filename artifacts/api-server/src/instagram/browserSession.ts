@@ -25,6 +25,7 @@ import {
   waitForGoogleChromeDmFollowersEnd,
 } from "./googleChromeDmFollowers";
 import { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } from "./googleChromeDmComposer";
+import { installGoogleChromeDmBackgroundVisibility } from "./googleChromeDmBackground";
 import {
   clearGoogleChromeDmContacts,
   clearGoogleChromeDmPendingContacts,
@@ -2587,6 +2588,9 @@ export async function getOrCreateSession(
   // the Puppeteer screenshot always matches the canvas size exactly.
   if (!isStandaloneGoogleChrome) {
     await page.setViewport({ width: 1280, height: 760 });
+  }
+  if (isStandaloneGoogleChrome) {
+    await installGoogleChromeDmBackgroundVisibility(page);
   }
 
   // Authenticate proxy if credentials supplied — HTTP proxies only.
@@ -5535,11 +5539,12 @@ export async function runGoogleChromeDm(
   pausedScreencastProfiles.add(profileId);
   try {
     await stopScreencast(profileId).catch(() => {});
+    await installGoogleChromeDmBackgroundVisibility(session.page);
     emit("Run started.");
     if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
     }
-    emit("Paused browser screenshots for background-safe automation.");
+    emit("Kept Facebook automation pages active while Chrome is minimized; paused browser screenshots.");
     if ((options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0) {
       emit(
         "Time and user limits will not end this run before its successful-message target; press Stop to end it early.",
@@ -6092,6 +6097,7 @@ export async function runGoogleChromeDm(
       if (dmWorkTab && !dmWorkTab.isClosed()) return dmWorkTab;
       try {
         const workTab = await session.browser.newPage();
+        await installGoogleChromeDmBackgroundVisibility(workTab);
         const tabMeta = buildUAMetadata(session.userAgent);
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
         await workTab.setViewport({ width: 1280, height: 760 });

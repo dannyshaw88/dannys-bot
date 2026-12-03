@@ -9,6 +9,45 @@ const source = await fs.readFile(new URL("../src/instagram/googleChromeDmControl
 const { code } = await transform(source, { loader: "ts", format: "esm" });
 const { findGoogleChromeDmControl: find, findGoogleChromeDmMessageButton: findMessageButton, isGoogleChromeDmSignupControl: isSignupControl, isGoogleChromeDmWhatsappControl: isWhatsappControl, closeGoogleChromeDmChats: closeChats, diagnoseGoogleChromeDmMessageTarget: diagnoseMessageTarget } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug-"));
+{
+  const backgroundSource = await fs.readFile(
+    new URL("../src/instagram/googleChromeDmBackground.ts", import.meta.url),
+    "utf8",
+  );
+  const backgroundBuild = await transform(backgroundSource, { loader: "ts", format: "esm" });
+  const { installGoogleChromeDmBackgroundVisibility } = await import(
+    `data:text/javascript;base64,${Buffer.from(backgroundBuild.code).toString("base64")}`,
+  );
+  const visibilityEvents = [];
+  globalThis.document = {
+    hidden: true,
+    visibilityState: "hidden",
+    hasFocus: () => false,
+    dispatchEvent: event => visibilityEvents.push(event.type),
+  };
+  let registeredForNextNavigation;
+  const mockPage = {
+    evaluateOnNewDocument: async callback => { registeredForNextNavigation = callback; },
+    evaluate: async callback => callback(),
+  };
+  await installGoogleChromeDmBackgroundVisibility(mockPage);
+  assert.equal(document.hidden, false, "the minimized page reports visible to Facebook");
+  assert.equal(document.visibilityState, "visible", "the minimized page keeps its live DOM active");
+  assert.equal(document.hasFocus(), true, "the background page does not appear unfocused");
+  assert.deepEqual(visibilityEvents, ["visibilitychange"], "notify Facebook that the page is active");
+  assert.equal(typeof registeredForNextNavigation, "function", "future navigations receive the same visibility behavior");
+  globalThis.document = {
+    hidden: true,
+    visibilityState: "hidden",
+    hasFocus: () => false,
+    dispatchEvent: event => visibilityEvents.push(event.type),
+  };
+  registeredForNextNavigation();
+  assert.equal(document.hidden, false, "the next navigation also reports visible while minimized");
+  assert.equal(document.visibilityState, "visible", "the next navigation retains its live DOM");
+  delete globalThis.document;
+  console.log("PASS: standalone Google Chrome automation pages stay logically visible when minimized.");
+}
 const previousDebugDir = process.env.EQUINOX_DATA_DIR;
 process.env.EQUINOX_DATA_DIR = debugDir;
 const debugLogSource = await fs.readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
@@ -1008,6 +1047,9 @@ const end = browserSource.indexOf("// ── Send a DM through the live browser 
 assert(start >= 0 && end > start);
 assert.match(browserSource, /--disable-backgrounding-occluded-windows/);
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion/);
+assert.match(browserSource, /if \(isStandaloneGoogleChrome\)\s*\{\s*await installGoogleChromeDmBackgroundVisibility\(page\);/);
+assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(session\.page\);/);
+assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(workTab\);/);
 assert.doesNotMatch(browserSource.slice(start, end), /\.screenshot\s*\(/,
   "the Send DMs flow must not require a foreground compositor screenshot");
 assert.match(googleChromeControllerSource, /disabled=\{!runStatusLoaded \|\| chromeRunActive \|\| hasScheduledRun \|\| !isDesktopApp\}/,
@@ -1192,6 +1234,7 @@ const page = {
   close: async () => {},
   setUserAgent: async () => {},
   setViewport: async () => {},
+  evaluateOnNewDocument: async () => {},
   screenshot: async options => {
     if (options?.clip) chatScreenshotCount++;
     else viewportScreenshotCount++;
@@ -1421,6 +1464,10 @@ const sendTabsUpdate = () => {};
 const stopScreencast = async () => {};
 const startScreencast = async () => {};
 const applyStealthScripts = async () => {};
+const installGoogleChromeDmBackgroundVisibility = async page => {
+  await page.evaluateOnNewDocument(() => {});
+  await page.evaluate(() => {});
+};
 const installGoogleChromePageInspector = async () => {};
 const buildUAMetadata = () => undefined;
 const pendingFileChoosers = new Map();
