@@ -7985,6 +7985,17 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       cycleId: incomingCycleId,
       username: snapchatLoggedUsername,
     });
+    const logSnapchatToolEvent = (
+      fields: Record<string, unknown>,
+      level: "info" | "warn" = "info",
+    ) => {
+      const event = { ...snapchatLogFields(), ...fields };
+      // Keep the evidence in the message as well as Pino fields: the Windows
+      // log exporter preserves the message but may omit structured fields.
+      const message = `[snapchat-tool-event] ${JSON.stringify(event)}`;
+      if (level === "warn") logger.warn(event, message);
+      else logger.info(event, message);
+    };
     const snapchatToolState = (key: string, name: string) => {
       let state = snapchatToolLogState.get(key);
       if (!state) {
@@ -8013,14 +8024,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           const state = snapchatToolState(key, name);
           state.activation = decision as "activated" | "skipped";
           state.chancePct = Number(chance);
-          logger.info({
-            ...snapchatLogFields(),
+          logSnapchatToolEvent({
             event: "activation-decision",
             toolKey: key,
             tool: name,
             decision,
             chancePct: Number(chance),
-          }, "[snapchat-tool-event]");
+          });
         }
         return;
       }
@@ -8030,9 +8040,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         for (const [key, name] of snapchatToolLogNames) {
           if (key !== "addFriends" && key !== "acceptFriends") continue;
           snapchatToolState(key, name).skippedReason = reason;
-          logger.info({
-            ...snapchatLogFields(), event: "tool-skipped", toolKey: key, tool: name, reason,
-          }, "[snapchat-tool-event]");
+          logSnapchatToolEvent({ event: "tool-skipped", toolKey: key, tool: name, reason });
         }
         return;
       }
@@ -8044,9 +8052,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         if (tool) {
           const [key] = tool;
           snapchatToolState(key, name).skippedReason = reason;
-          logger.info({
-            ...snapchatLogFields(), event: "tool-skipped", toolKey: key, tool: name, reason,
-          }, "[snapchat-tool-event]");
+          logSnapchatToolEvent({ event: "tool-skipped", toolKey: key, tool: name, reason });
         }
       }
 
@@ -8065,9 +8071,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             const state = snapchatToolState(key, name);
             state.started = true;
             state.issue = error;
-            logger.warn({
-              ...snapchatLogFields(), event: "tool-error", toolKey: key, tool: name, error,
-            }, "[snapchat-tool-event]");
+            logSnapchatToolEvent({ event: "tool-error", toolKey: key, tool: name, error }, "warn");
           }
         }
         return;
@@ -8077,22 +8081,16 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const state = snapchatToolState(key, name);
       if (!state.started) {
         state.started = true;
-        logger.info({
-          ...snapchatLogFields(), event: "tool-started", toolKey: key, tool: name,
-        }, "[snapchat-tool-event]");
+        logSnapchatToolEvent({ event: "tool-started", toolKey: key, tool: name });
       }
 
       if (/(?:processed|added|accepted|confirmed|sent|uploaded|viewed|replied|completed|stopped|skipped|failed|error|could not|unable|no .* (?:controls|remain|available|found)|max follows|reached the requested)/i.test(msg)) {
         state.lastOutcome = msg;
         if (/(?:failed|error|could not|unable|stopped)/i.test(msg)) {
           state.issue = msg;
-          logger.warn({
-            ...snapchatLogFields(), event: "tool-diagnostic", toolKey: key, tool: name, detail: msg,
-          }, "[snapchat-tool-event]");
+          logSnapchatToolEvent({ event: "tool-diagnostic", toolKey: key, tool: name, detail: msg }, "warn");
         } else {
-          logger.info({
-            ...snapchatLogFields(), event: "tool-outcome", toolKey: key, tool: name, detail: msg,
-          }, "[snapchat-tool-event]");
+          logSnapchatToolEvent({ event: "tool-outcome", toolKey: key, tool: name, detail: msg });
         }
       }
     };
@@ -8626,19 +8624,18 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                          : state.activation === "activated"
                            ? "activated-no-dispatch-message"
                            : "not-observed";
-                 logger.info({
-                   ...snapchatLogFields(),
-                   event: "tool-cycle-summary",
-                   toolKey,
-                   tool: state.name,
-                   status,
-                   activation: state.activation ?? null,
-                   chancePct: state.chancePct ?? null,
-                   started: state.started,
-                   skippedReason: state.skippedReason ?? null,
-                   issue: state.issue ?? null,
-                   lastOutcome: state.lastOutcome ?? null,
-                 }, "[snapchat-tool-event]");
+                  logSnapchatToolEvent({
+                    event: "tool-cycle-summary",
+                    toolKey,
+                    tool: state.name,
+                    status,
+                    activation: state.activation ?? null,
+                    chancePct: state.chancePct ?? null,
+                    started: state.started,
+                    skippedReason: state.skippedReason ?? null,
+                    issue: state.issue ?? null,
+                    lastOutcome: state.lastOutcome ?? null,
+                  });
                }
              }
             const snapchatActionTotal = Object.values(snapchatMetricCounts).reduce((sum, count) => sum + count, 0);
