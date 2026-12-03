@@ -13,10 +13,10 @@ const tLogEnd = routes.indexOf("\n    // Screen state", tLogStart);
 assert(tLogStart >= 0 && tLogEnd > tLogStart);
 const tLogJs = transformSync(routes.slice(tLogStart, tLogEnd), { loader: "ts" }).code;
 const tLog = new Function(
-  "logger", "configuredSlot", "cycleStart", "serial", "incomingSlotIdx", "incomingCycleId",
+  "logger", "logSnapchatToolMessage", "configuredSlot", "cycleStart", "serial", "incomingSlotIdx", "incomingCycleId",
   "sendVideoLog", "pushDebugLogLine", "queueDebugScreenshot", "notebookStarted",
-  "appendSlotCycleNotebook", "slotId", `${tLogJs}; return tLog;`,
-)(logger, { platform: "snapchat" }, Date.now(), "test-phone", 1, "test-cycle",
+  "appendSlotCycleNotebook", "slotId", `let snapchatProfileSurfaceVerificationFailed = false; ${tLogJs}; return tLog;`,
+)(logger, () => {}, { platform: "snapchat" }, Date.now(), "test-phone", 1, "test-cycle",
   () => {}, () => {}, () => { throw new Error("Unexpected screenshot"); }, false, () => {}, "test-slot");
 for (const message of [
   "Snapchat account check: slot expects @target; current profile is @other.",
