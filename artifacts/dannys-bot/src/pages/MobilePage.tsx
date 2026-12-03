@@ -37,6 +37,7 @@ import {
   FolderOpen, Upload, Download, Fingerprint, ArrowLeft, Copy, CardSim, RotateCcw, NotebookPen,
   Palette, Plus, X, Keyboard, Heart, BarChart3, Eye, Compass, Sparkles, Shuffle,
   Users, Globe, BarChart2, ClipboardList, Bug, ImagePlus, Tablet, MonitorSmartphone, Settings2,
+  PanelsTopLeft,
 } from "lucide-react";
 import { FaInstagram, FaSnapchatGhost } from "react-icons/fa";
 
@@ -4317,7 +4318,8 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       {/* Nav bar */}
       {isReady && phone && (
         <div ref={navRef} className="relative flex items-center justify-center gap-2 px-2 py-2 bg-zinc-900 border-t border-white/6 shrink-0">
-          <NavBtn icon={<ChevronLeft className="w-3.5 h-3.5" />} label="Back"   onClick={() => sendKey(phone.serial, 4,   "Back",   onLog)} />
+          <NavBtn icon={<ChevronLeft className="w-3.5 h-3.5" />} label="Back"   onClick={() => sendKey(phone.serial, 4,   "Android Back", onLog)} />
+          <NavBtn icon={<PanelsTopLeft className="w-3.5 h-3.5" />} label="Recents" onClick={() => sendKey(phone.serial, 187, "Recent Apps / Floating Windows", onLog)} />
           <NavBtn icon={<ImagePlus className="w-3.5 h-3.5" />} label="Media" onClick={() => setShowManualMedia(v => !v)} />
           <NavBtn icon={<Home        className="w-3.5 h-3.5" />} label="Home"   onClick={() => sendKey(phone.serial, 3,   "Home",   onLog)} />
           <div className="w-px h-4 bg-white/10" />
