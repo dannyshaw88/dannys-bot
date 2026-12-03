@@ -78,11 +78,19 @@ function topRightOverflowAction(
 }
 
 function hasBlockConfirmationFor(nodes: UiNode[], ...contactNames: string[]): boolean {
-  const targets = contactNames.map(comparableContactName).filter(Boolean);
+  const targets = contactNames
+    .map(value => comparableContactName(value) || normalized(value))
+    .filter(Boolean);
   if (!targets.length) return false;
   return nodes.some(node => {
-    const value = comparableContactName(nodeLabel(node));
-    return /^block\b/.test(value) && targets.every(target => value.includes(target));
+    const rawValue = normalized(nodeLabel(node));
+    const comparableValue = comparableContactName(nodeLabel(node));
+    return /^block\b/.test(rawValue) && targets.every(target => {
+      const comparableTarget = comparableContactName(target);
+      return comparableTarget
+        ? comparableValue.includes(comparableTarget)
+        : rawValue.includes(normalized(target));
+    });
   });
 }
 

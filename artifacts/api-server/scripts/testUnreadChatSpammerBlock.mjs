@@ -135,7 +135,7 @@ try {
   );
 
   const chat = state([
-    node("Mezza 12", "chat_header_title", [100, 40, 260, 90]),
+    node("Mezza 12", "com.snapchat.android:id/0_resource_name_obfuscated", [100, 40, 260, 90]),
     node("", "chat_header_container", [20, 20, 340, 120], true, "android.view.ViewGroup"),
     node("Send a Chat", "chat_input_text_field", [40, 1400, 600, 1480], false, "android.widget.EditText"),
   ]);
@@ -175,7 +175,7 @@ try {
   };
   const successfulBlock = await blocker.blockUnreadSpammerFromOpenChat(
     context,
-    "Mezza 12",
+    "Mezza 1...",
     1600,
   );
   assert.equal(successfulBlock.ok, true, JSON.stringify(successfulBlock));
@@ -193,6 +193,29 @@ try {
   assert(globalThis.phoneTest.taps.every(tap => tap.exact), "every interaction uses one exact live-node tap");
   assert.equal(globalThis.phoneTest.taps.some(tap => /back/i.test(tap.reason)), false);
   assert(logs.some(message => message.includes("returned to Unread after blocking")));
+  assert(logs.some(message => message.includes("differs from the live chat header")));
+
+  const emojiChat = state([
+    node("😎", "com.snapchat.android:id/0_resource_name_obfuscated", [100, 40, 260, 90]),
+    node("", "chat_header_container", [20, 20, 340, 120], true, "android.view.ViewGroup"),
+    node("Send a Chat", "chat_input_text_field", [40, 1400, 600, 1480], false, "android.widget.EditText"),
+  ]);
+  const emojiProfile = state([
+    node("😎", "profile_display_name", [80, 120, 300, 170]),
+    node("Snap Score", "profile_snap_score", [80, 190, 260, 230]),
+    node("More options", "profile_more_options", [800, 100, 850, 150], true, "android.widget.ImageButton"),
+  ]);
+  globalThis.phoneTest = {
+    states: [emojiChat, emojiProfile, profileMenu, manageMenu, state([
+      node("Block 😎 - user123?", "block_dialog_title", [180, 450, 650, 540]),
+      node("Block", "block_dialog_confirm", [250, 700, 550, 760], true, "android.widget.Button"),
+    ]), unreadList],
+    stateIndex: 0,
+    taps: [],
+    transactions: 0,
+  };
+  const emojiBlock = await blocker.blockUnreadSpammerFromOpenChat(context, "😎", 1600);
+  assert.equal(emojiBlock.ok, true, "emoji-only contact names must still match the named confirmation");
 
   globalThis.phoneTest = {
     states: [
@@ -208,7 +231,7 @@ try {
     taps: [],
     transactions: 0,
   };
-  const ambiguousProfile = await blocker.blockUnreadSpammerFromOpenChat(context, "Mezza 12", 1600);
+  const ambiguousProfile = await blocker.blockUnreadSpammerFromOpenChat(context, "Mezza 1...", 1600);
   assert.equal(ambiguousProfile.ok, false);
   assert.equal(globalThis.phoneTest.taps.length, 1, "ambiguous options controls stop after the header opens the profile");
   assert(ambiguousProfile.reason.includes("three-dot control"));
@@ -222,7 +245,7 @@ try {
     taps: [],
     transactions: 0,
   };
-  const wrongContactConfirmation = await blocker.blockUnreadSpammerFromOpenChat(context, "Mezza 12", 1600);
+  const wrongContactConfirmation = await blocker.blockUnreadSpammerFromOpenChat(context, "Mezza 1...", 1600);
   assert.equal(wrongContactConfirmation.ok, false);
   assert.equal(globalThis.phoneTest.taps.length, 4, "a confirmation for another contact is never tapped");
   assert.equal(
