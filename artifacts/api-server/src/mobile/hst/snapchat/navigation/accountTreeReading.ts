@@ -83,12 +83,20 @@ export function screenSignature(state: UiState, limit = 10): string {
 
 export type ProfileUsernameReading = { value: string; source: string; authoritative: boolean };
 
+export function hasSnapchatProfileTabSignature(state: UiState): boolean {
+  const labels = state.nodes.flatMap(node => [node.text, node.desc]).join(" ").toLowerCase();
+  return /\bmy account\b/.test(labels) && /\bpublic profile\b/.test(labels);
+}
+
 // Snapchat's profile exposes the handle on a dedicated Username row. Different
 // builds name that row differently, so any username-named row that carries a
 // handle-shaped value is accepted, and a visible @handle is accepted as a last
 // resort - always reported with its source so a non-standard reading can never
 // silently trigger a logout.
-export function profileUsernameReading(state: UiState): ProfileUsernameReading | null {
+export function profileUsernameReading(
+  state: UiState,
+  expectedUsername?: string,
+): ProfileUsernameReading | null {
   const read = (node: UiNode | undefined) =>
     (node?.text.trim() || node?.desc.trim() || "").replace(/^@/, "").trim();
 
@@ -111,6 +119,26 @@ export function profileUsernameReading(state: UiState): ProfileUsernameReading |
       source: `visible @handle text ("${shortId(mention) || "no resource-id"}")`,
       authoritative: false,
     };
+  }
+
+  // Older Snapchat builds may expose the profile tabs and handle as plain
+  // accessibility text, but omit the newer profile-* resource IDs. Only accept
+  // the exact configured handle on the paired My account/Public Profile screen.
+  const expected = expectedUsername?.trim().replace(/^@/, "").toLowerCase() ?? "";
+  if (expected && hasSnapchatProfileTabSignature(state)) {
+    const exactVisibleHandle = state.nodes.find(node =>
+      [node.text, node.desc].some(value =>
+        HANDLE_VALUE.test(value.trim().replace(/^@/, "")) &&
+        value.trim().replace(/^@/, "").toLowerCase() === expected,
+      ),
+    );
+    if (exactVisibleHandle) {
+      return {
+        value: expected,
+        source: `exact visible handle on the Snapchat profile tabs ("${shortId(exactVisibleHandle) || "no resource-id"}")`,
+        authoritative: false,
+      };
+    }
   }
 
   return null;

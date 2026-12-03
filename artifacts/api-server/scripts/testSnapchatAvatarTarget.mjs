@@ -148,5 +148,28 @@ assert.equal(mentionOnly.value, "danny_test");
 assert.equal(reading.profileUsernameReading(state([node("profile_scroll_view", [0, 200, 720, 1500])])), null);
 assert.match(reading.profileSurfaceSignature(state([node("avatar", [10, 10, 90, 90])])), /avatar/);
 
+// 9. Older Snapchat layouts can expose the profile tabs and exact configured
+//    handle as plain text without the newer profile resource IDs.
+const olderProfile = state([
+  node("", [30, 360, 300, 420], { text: "My account" }),
+  node("", [300, 360, 600, 420], { text: "Public Profile" }),
+  node("", [40, 300, 320, 340], { text: "cpeters99x" }),
+]);
+assert.equal(reading.hasSnapchatProfileTabSignature(olderProfile), true);
+assert.deepEqual(
+  reading.profileUsernameReading(olderProfile, "cpeters99x"),
+  {
+    value: "cpeters99x",
+    source: 'exact visible handle on the Snapchat profile tabs ("no resource-id")',
+    authoritative: false,
+  },
+);
+assert.equal(reading.profileUsernameReading(olderProfile, "different_user"), null);
+assert.equal(
+  reading.hasSnapchatProfileTabSignature(state([node("", [0, 0, 200, 40], { text: "Public Profile" })])),
+  false,
+  "one profile tab alone must not identify the screen",
+);
+
 await fs.rm(directory, { recursive: true, force: true });
 console.log("Snapchat avatar target and username reading checks passed.");

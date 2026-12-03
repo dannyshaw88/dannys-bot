@@ -15,7 +15,7 @@ const tLogJs = transformSync(routes.slice(tLogStart, tLogEnd), { loader: "ts" })
 const tLog = new Function(
   "logger", "logSnapchatToolMessage", "configuredSlot", "cycleStart", "serial", "incomingSlotIdx", "incomingCycleId",
   "sendVideoLog", "pushDebugLogLine", "queueDebugScreenshot", "notebookStarted",
-  "appendSlotCycleNotebook", "slotId", `let snapchatProfileSurfaceVerificationFailed = false; ${tLogJs}; return tLog;`,
+  "appendSlotCycleNotebook", "slotId", `${tLogJs}; return tLog;`,
 )(logger, () => {}, { platform: "snapchat" }, Date.now(), "test-phone", 1, "test-cycle",
   () => {}, () => {}, () => { throw new Error("Unexpected screenshot"); }, false, () => {}, "test-slot");
 for (const message of [

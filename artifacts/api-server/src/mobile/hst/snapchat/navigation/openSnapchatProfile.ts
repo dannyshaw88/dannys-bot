@@ -4,6 +4,7 @@ import { center, dump, shortResourceId, tapNode } from "../runtime";
 import {
   avatarCandidates,
   describeTopLeftNodes,
+  hasSnapchatProfileTabSignature,
   screenSignature,
 } from "./accountTreeReading";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
@@ -20,7 +21,7 @@ export function isSnapchatProfileSurface(state: UiState): boolean {
     "profile-username",
     "profile_identity_section",
     "profile_scroll_view",
-  ].includes(shortResourceId(node)));
+  ].includes(shortResourceId(node))) || hasSnapchatProfileTabSignature(state);
 }
 
 export function overlappingAvatarBanner(

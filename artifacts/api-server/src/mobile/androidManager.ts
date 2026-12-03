@@ -12,6 +12,7 @@ import { resolveAdbTransportArgs } from "./adbTransportRegistry";
 import * as recorder from "./sessionRecorder";
 import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
 import { runUiautomator2Input } from "./uiautomator2Input";
+import { countUsefulAccessibilityNodes } from "./accessibilityTreeQuality";
 import {
   loadWhatsAppSentNumberIndex,
   normalizeWhatsAppPhoneNumber,
@@ -51,6 +52,8 @@ const whatsappPhonebookCache = new Map<string, {
   loadedAt: number;
   byName: Map<string, Set<string>>;
 }>();
+const lastUiDumpDriverFallbackAt = new Map<string, number>();
+const uiDumpDriverPreferred = new Set<string>();
 
 async function getWhatsAppPhonebook(
   adb: string,
@@ -12254,7 +12257,39 @@ function _sleep(ms: number): Promise<void> {
 export async function dumpUi(serial: string): Promise<string> {
   const tools = await detectToolsetAsync();
   const adb = requireTool(tools.adb, "adb");
-  return _uiDump(adb, serial);
+  const shellXml = await _uiDump(adb, serial);
+  if (!shellXml.includes("</hierarchy>")) return shellXml;
+  const shellUsefulNodes = countUsefulAccessibilityNodes(shellXml);
+  if (shellUsefulNodes > 0) return shellXml;
+
+  // Some older Android/app combinations return a complete XML document that
+  // contains only an empty app root and system UI. Preserve the shell result
+  // for normal screens, but ask UiAutomator2 for a second view when that dump
+  // has no usable app nodes. Prefer it only when it contains more real UI.
+  const lastAttemptAt = lastUiDumpDriverFallbackAt.get(serial) ?? 0;
+  if (!uiDumpDriverPreferred.has(serial) && Date.now() - lastAttemptAt < 3_000) {
+    return shellXml;
+  }
+  lastUiDumpDriverFallbackAt.set(serial, Date.now());
+  const driverXml = await uiautomator2DumpHierarchy(serial, 5_000);
+  const driverUsefulNodes = countUsefulAccessibilityNodes(driverXml);
+  if (driverXml.includes("</hierarchy>") && driverUsefulNodes > shellUsefulNodes) {
+    uiDumpDriverPreferred.add(serial);
+    recorder.addDump(serial, driverXml);
+    logger.info({
+      serial,
+      shellUsefulNodes,
+      driverUsefulNodes,
+    }, "[mobile-dump] using richer UiAutomator2 tree after shell returned no useful app nodes");
+    return driverXml;
+  }
+  logger.info({
+    serial,
+    shellUsefulNodes,
+    driverUsefulNodes,
+    driverDocumentComplete: driverXml.includes("</hierarchy>"),
+  }, "[mobile-dump] UiAutomator2 fallback did not provide a richer accessibility tree");
+  return shellXml;
 }
 
 /**
@@ -13136,9 +13171,9 @@ async function _uiDump(
  * "ERROR: could not get idle state." and writes nothing). Returns "" when the
  * driver is unavailable or returned no document.
  */
-export async function uiautomator2DumpHierarchy(serial: string): Promise<string> {
+export async function uiautomator2DumpHierarchy(serial: string, timeoutMs = 20_000): Promise<string> {
   try {
-    const result = await runUiautomator2Input(serial, { action: "dump_hierarchy" }, 20_000);
+    const result = await runUiautomator2Input(serial, { action: "dump_hierarchy" }, timeoutMs);
     const xml = (result as { xml?: unknown } | null)?.xml;
     return typeof xml === "string" ? xml : "";
   } catch (error) {

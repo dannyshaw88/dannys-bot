@@ -8049,11 +8049,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     };
     // tLog prefixes every log line with elapsed seconds so the user can see
     // exactly where each chunk of time is going in the Log tab.
-    let snapchatProfileSurfaceVerificationFailed = false;
     const tLog = (msg: string) => {
-      if (msg === "Snapchat tools not started: could not confirm the active Snapchat profile.") {
-        snapchatProfileSurfaceVerificationFailed = true;
-      }
       const totalSec = (Date.now() - cycleStart) / 1000;
       const mins = Math.floor(totalSec / 60);
       const secs = (totalSec % 60).toFixed(1);
@@ -8083,67 +8079,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       if (notebookStarted) {
         try { appendSlotCycleNotebook(serial, slotId, incomingCycleId, fullLine); }
         catch (error) { logger.warn({ err: error, serial, slotId }, "[mobile-cycle] notebook append failed"); }
-      }
-    };
-    const captureSnapchatAccountTreeEvidence = async (expectedUsername: string) => {
-      const xml = await android.dumpUi(serial).catch(() => "");
-      const readAttribute = (attributes: string, name: string) =>
-        attributes.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1] ?? "";
-      const decodeXml = (value: string) => value
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, "\"")
-        .replace(/&apos;/g, "'");
-      const nodes = [...xml.matchAll(/<node\b([^>]*)\/?>/g)].map(match => {
-        const attributes = match[1] ?? "";
-        return {
-          packageName: decodeXml(readAttribute(attributes, "package")),
-          resourceId: decodeXml(readAttribute(attributes, "resource-id")),
-          text: decodeXml(readAttribute(attributes, "text")),
-          description: decodeXml(readAttribute(attributes, "content-desc")),
-          bounds: readAttribute(attributes, "bounds"),
-        };
-      });
-      const expected = expectedUsername.trim().replace(/^@/, "").toLowerCase();
-      const snapchatNodes = nodes
-        .filter(node => /snapchat/i.test(node.packageName))
-        .slice(0, 40)
-        .map(node => {
-          const labels = [node.text, node.description].filter(value => {
-            const normalized = value.trim().replace(/^@/, "").toLowerCase();
-            return Boolean(normalized) && (
-              normalized === expected ||
-              /^@[a-z0-9._]{2,30}$/i.test(value.trim()) ||
-              /profile|username|my account|public profile/i.test(value)
-            );
-          });
-          return {
-            id: node.resourceId.split("/").pop() || node.resourceId || "(no id)",
-            bounds: node.bounds || "(no bounds)",
-            relevantLabels: labels.map(value => value.slice(0, 80)),
-          };
-        });
-      const packageCounts = Object.fromEntries(
-        [...new Set(nodes.map(node => node.packageName).filter(Boolean))]
-          .map(packageName => [packageName, nodes.filter(node => node.packageName === packageName).length]),
-      );
-      logger.info({
-        serial,
-        slotId,
-        slotIdx: incomingSlotIdx,
-        cycleId: incomingCycleId,
-        expectedUsername: expectedUsername || null,
-        xmlCharacters: xml.length,
-        packageCounts,
-        snapchatNodes,
-      }, "[snapchat-account-tree-evidence]");
-      tLog(
-        `Snapchat account verification failed; captured post-check UI tree (${xml.length} XML characters, ` +
-        `${nodes.length} nodes, Snapchat nodes=${snapchatNodes.length}).`,
-      );
-      for (const node of snapchatNodes.slice(0, 24)) {
-        tLog(`[ACCOUNT TREE] ${node.id} ${node.bounds}${node.relevantLabels.length ? ` ${JSON.stringify(node.relevantLabels)}` : ""}`);
       }
     };
     // Screen state is independent from both ADB availability and the Node
@@ -8628,9 +8563,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 sleepOrAbort(serial, milliseconds, "navigation", timingMode),
               swipeGesture: devicePrefsForSnapchat.swipeGesture,
             });
-            if (snapchatProfileSurfaceVerificationFailed && !isCycleAborted(serial)) {
-              await captureSnapchatAccountTreeEvidence(configuredSlot?.username?.trim() || resolvedSlotUsername);
-            }
           } finally {
              if (configuredSlot?.platform === "snapchat") {
                for (const [toolKey, state] of snapchatToolLogState) {
