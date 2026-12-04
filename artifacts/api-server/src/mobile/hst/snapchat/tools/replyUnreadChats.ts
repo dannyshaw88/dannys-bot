@@ -289,8 +289,20 @@ async function tapUnreadChatNameArea(
   const tapAnchor = row.nameNode ?? row.statusNode;
   const anchorCenter = center(tapAnchor);
   const source = row.nameNode ? "name-anchor" as const : "row-center" as const;
-  const x = row.nameNode
-    ? Math.max(rowLeft + 1, Math.min(rowRight - 1, anchorCenter.x))
+  // Tap the conversation NAME, not the round profile icon. Snapchat reports the
+  // name's box starting at the row's left edge while the text is drawn after the
+  // avatar, so the box's centre sits on the avatar: a live dump gave a "MikeyD"
+  // box of [0,532][163,578] with the avatar at [14,541][122,649], and tapping
+  // (82,555) opened the contact's PROFILE instead of the chat, so no conversation
+  // ever opened and the run finished with "confirmed 0/N replies". The box's own
+  // width is correct, so shifting it right by the avatar's live width puts the
+  // point inside the visible name text. When the box already starts after the
+  // avatar the shift is zero and the existing behaviour is unchanged.
+  const nameBounds = row.nameNode?.bounds;
+  const avatarRight = row.avatarNode?.bounds[2] ?? 0;
+  const nameShift = nameBounds && avatarRight > nameBounds[0] ? avatarRight - nameBounds[0] : 0;
+  const x = row.nameNode && nameBounds
+    ? Math.max(rowLeft + 1, Math.min(rowRight - 1, Math.round((nameBounds[0] + nameShift + nameBounds[2] + nameShift) / 2)))
     : Math.round(rowWidth >= screenWidth * 0.6 ? rowLeft + rowWidth / 2 : screenWidth / 2);
   const y = Math.max(rowTop + 1, Math.min(rowBottom - 1, anchorCenter.y));
   const targetBounds: [number, number, number, number] = row.marker?.bounds ?? [
@@ -311,8 +323,11 @@ async function tapUnreadChatNameArea(
     pointInsideAnchor: containsPoint(tapAnchor.bounds, x, y),
     screenWidth,
     targetBounds,
+    avatarRight,
+    nameShift,
     target: row.marker ? summarizeNode(row.marker) : null,
     nameNode: row.nameNode ? summarizeNode(row.nameNode) : null,
+    avatarNode: row.avatarNode ? summarizeNode(row.avatarNode) : null,
     statusNode: summarizeNode(row.statusNode),
   };
   context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify(details)}`);
@@ -350,6 +365,7 @@ function unreadChatRows(
   const candidates = new Map<string, {
     marker?: UiNode;
     nameNode?: UiNode;
+    avatarNode?: UiNode;
     statusNode: UiNode;
     statusLabel: string;
     status: UnreadChatStatus;
@@ -412,6 +428,14 @@ function unreadChatRows(
     const nameCandidate = nameCandidates[0];
     if (!nameCandidate) continue;
     const { node: nameNode, displayName } = nameCandidate;
+    // Snapchat reports the conversation name's box anchored at the row's left
+    // edge (live dump: "MikeyD" box [0,532][163,578]) while the text is really
+    // drawn after the avatar ([14,541][122,649]). The avatar's own right edge is
+    // the live, device-derived start of the name text, so it is read here rather
+    // than assumed from a screen percentage.
+    const avatarNode = rowNodes.find(node =>
+      /avatar/i.test(`${shortResourceId(node)} ${node.text} ${node.desc}`),
+    );
     const key = `name:${normalizedText(displayName)}:${status}`;
     const chatActionNode = (status === "mixed" || status === "media") && marker
       ? findUnreadChatActionIcon(rowNodes, marker)
@@ -434,6 +458,7 @@ function unreadChatRows(
       candidates.set(candidateKey, {
         marker,
         nameNode,
+        avatarNode,
         statusNode,
         statusLabel,
         status,
