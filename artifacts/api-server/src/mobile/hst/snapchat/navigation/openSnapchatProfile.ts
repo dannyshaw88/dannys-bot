@@ -9,7 +9,6 @@ import {
   screenSignature,
 } from "./accountTreeReading";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
-import { redmi4ProfileUsernameReading } from "./ocrProfileUsername";
 
 export function isSnapchatCameraSurface(state: UiState): boolean {
   return state.nodes.some(node => [
@@ -191,12 +190,6 @@ export async function openSnapchatProfile(
         context.onLog(
           `Snapchat account check: profile markers are missing on this device, but a handle was read from ${reading.source}; continuing with the non-destructive identity check.`,
         );
-        return state;
-      }
-      // Redmi 4: the tree exposes no handle at all, so confirm the profile
-      // visually before giving up. Fails closed when OCR cannot read the
-      // slot's own handle, exactly as the tree-only path already does.
-      if (await redmi4ProfileUsernameReading(context, state, expectedUsername)) {
         return state;
       }
     }

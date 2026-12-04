@@ -317,7 +317,7 @@ function NavBtn({ icon, label, title, onClick, disabled = false }: { icon: React
       className="flex flex-col items-center gap-0.5 text-white/40 hover:text-white/80 transition-colors px-0.5 focus:outline-none disabled:opacity-50"
     >
       {icon}
-      <span className="whitespace-nowrap text-[6px] leading-none font-medium tracking-normal uppercase">{label}</span>
+      <span className="whitespace-nowrap text-[8px] leading-none font-medium tracking-normal uppercase">{label}</span>
     </button>
   );
 }
@@ -4319,20 +4319,20 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       {/* Nav bar */}
       {isReady && phone && (
         <div ref={navRef} className="relative flex items-center justify-center gap-1 px-1 py-2 bg-zinc-900 border-t border-white/6 shrink-0">
-          <NavBtn icon={<ChevronLeft className="w-3.5 h-3.5" />} label="Back"   onClick={() => sendKey(phone.serial, 4,   "Android Back", onLog)} />
-          <NavBtn icon={<PanelsTopLeft className="w-3.5 h-3.5" />} label="Recents" onClick={() => sendKey(phone.serial, 187, "Recent Apps / Floating Windows", onLog)} />
-          <NavBtn icon={<ImagePlus className="w-3.5 h-3.5" />} label="Media" onClick={() => setShowManualMedia(v => !v)} />
-          <NavBtn icon={<Home        className="w-3.5 h-3.5" />} label="Home"   onClick={() => sendKey(phone.serial, 3,   "Home",   onLog)} />
+          <NavBtn icon={<ChevronLeft className="w-5 h-5" />} label="Back"   onClick={() => sendKey(phone.serial, 4,   "Android Back", onLog)} />
+          <NavBtn icon={<PanelsTopLeft className="w-5 h-5" />} label="Recents" onClick={() => sendKey(phone.serial, 187, "Recent Apps / Floating Windows", onLog)} />
+          <NavBtn icon={<ImagePlus className="w-5 h-5" />} label="Media" onClick={() => setShowManualMedia(v => !v)} />
+          <NavBtn icon={<Home        className="w-5 h-5" />} label="Home"   onClick={() => sendKey(phone.serial, 3,   "Home",   onLog)} />
           <div className="w-px h-4 bg-white/10" />
            <NavBtn
-             icon={<Power className="w-3 h-3" />}
+             icon={<Power className="w-5 h-5" />}
              label="Power"
              title={manualPowerActuallyOn ? "Power off phone mirror" : "Power on phone mirror"}
              onClick={toggleManualPower}
            />
           <div className="w-px h-4 bg-white/10" />
-          <NavBtn icon={<Keyboard    className="w-3 h-3" />}     label="Keyboard" onClick={() => setShowCalibration(true)} />
-            <NavBtn icon={<Settings2   className="w-3 h-3" />}     label="Controls" onClick={() => setShowNavigationCalibration(true)} />
+          <NavBtn icon={<Keyboard    className="w-5 h-5" />}     label="Keyboard" onClick={() => setShowCalibration(true)} />
+            <NavBtn icon={<Settings2   className="w-5 h-5" />}     label="Controls" onClick={() => setShowNavigationCalibration(true)} />
         </div>
       )}
 
