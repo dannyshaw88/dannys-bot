@@ -12,6 +12,7 @@ import {
   profileSurfaceSignature,
   profileUsernameReading,
 } from "./accountTreeReading";
+import { redmi4ProfileUsernameReading } from "./redmi4ProfileUsername";
 import {
   isSavedSnapchatAccountPicker,
   selectSnapchatAccountFromCarousel,
@@ -164,7 +165,8 @@ export async function ensureSnapchatAccount(
       context.onLog("Snapchat tools not started: could not confirm the active Snapchat profile.");
       return false;
     }
-    const reading = profileUsernameReading(profile, expectedUsername);
+    const reading = profileUsernameReading(profile, expectedUsername)
+      ?? await redmi4ProfileUsernameReading(context, profile, expectedUsername);
     if (!reading) {
       context.onLog(`Snapchat tools not started: Snapchat's profile Username field was not exposed; profile surface=${profileSurfaceSignature(profile)}.`);
       return false;

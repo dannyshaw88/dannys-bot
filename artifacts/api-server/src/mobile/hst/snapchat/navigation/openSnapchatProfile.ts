@@ -9,6 +9,7 @@ import {
   screenSignature,
 } from "./accountTreeReading";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
+import { redmi4ProfileUsernameReading } from "./redmi4ProfileUsername";
 
 export function isSnapchatCameraSurface(state: UiState): boolean {
   return state.nodes.some(node => [
@@ -190,6 +191,12 @@ export async function openSnapchatProfile(
         context.onLog(
           `Snapchat account check: profile markers are missing on this device, but a handle was read from ${reading.source}; continuing with the non-destructive identity check.`,
         );
+        return state;
+      }
+      // Redmi 4: the tree exposes no handle at all, so confirm the profile by
+      // matching the screen against this slot's saved picture. Fails closed when
+      // the picture does not match, exactly as the tree-only path already does.
+      if (await redmi4ProfileUsernameReading(context, state, expectedUsername)) {
         return state;
       }
     }

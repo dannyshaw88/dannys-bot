@@ -153,7 +153,7 @@
 - [Stale UIAutomator dumps](uiautomator-dump-staleness.md) — clear device+host dump files before every read or a failed dump returns the previous screen's tree; fall back to the UiAutomator2 driver
 - [Google Chrome page inspector and group member avatars](google-chrome-page-inspector.md) — launch inspection from the standalone browser toolbar; Facebook group avatars may be SVG images
 - [Older Redmi navigation controls](old-redmi-navigation.md) — the older Redmi 4 lacks software Back/Recents navigation; expose and use Android key events instead of coordinates
-- [Redmi 4 Snapchat account gate](redmi4-snapchat-account-gate.md) — that phone exposes no Snapchat profile screen at all, so the account check is skipped on the exact model; never rely on an unbundled binary
+- [Redmi 4 Snapchat account check](redmi4-snapchat-account-gate.md) — that phone exposes no profile content, so the check matches the profile screen against a per-slot saved picture: no OCR binary, no paid API
 - [Snapchat unread row tap target](snapchat-unread-row-targeting.md) — tap the row's name node, not the row centre, or lower rows silently fail and the run misreports exhaustion
 - [Snapchat chat sender attribution](snapchat-chat-sender-attribution.md) — obfuscated builds expose no sender; right-aligned bubbles are the account's own and must never be sent to Luna as incoming
 - [Mirror first-frame timing](mirror-first-frame-timing.md) — spawn screenrecord before awaiting the display-readiness probe or a sleeping panel delays the first decoded frame by seconds
