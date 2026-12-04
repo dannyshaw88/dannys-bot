@@ -21,25 +21,6 @@ function normalizeUsername(value: string): string {
   return value.trim().replace(/^@/, "").toLowerCase();
 }
 
-/**
- * Exact model match only: the missing profile screen is specific to this device.
- * A live UIAutomator dump from the phone after tapping the Camera avatar held
- * nothing but 36 Android status-bar nodes, so no handle can be read there.
- */
-const REDMI4_MODEL = /^redmi\s*4$/i;
-const redmi4Cache = new Map<string, Promise<boolean>>();
-
-function isRedmi4(serial: string): Promise<boolean> {
-  const cached = redmi4Cache.get(serial);
-  if (cached) return cached;
-  const probe = android
-    .getDeviceModelAsync(serial)
-    .then(model => REDMI4_MODEL.test(model.trim().replace(/\s+/g, " ")))
-    .catch(() => false);
-  redmi4Cache.set(serial, probe);
-  return probe;
-}
-
 async function resetNetworkAfterConfirmedLogout(context: SnapchatContext): Promise<void> {
   if (context.isAborted()) throw new Error("cycle-aborted");
 
@@ -173,20 +154,6 @@ export async function ensureSnapchatAccount(
       context.onLog(`Snapchat account check: signed-out account screen found; looking for @${expectedUsername}.`);
       if (!await selectSnapchatAccountFromCarousel(context, expectedUsername)) return false;
       context.onLog(`Snapchat account check: @${expectedUsername} was selected and Camera is ready; starting this slot's tools without reopening the profile.`);
-      return true;
-    }
-
-    // This phone renders Snapchat's profile screen as a window that exposes no
-    // accessibility content at all, so its signed-in handle can never be read.
-    // Blocking the device forever is worse than starting on the account Snapchat
-    // has open, so this exact model skips the profile trip. Every other device
-    // keeps the full check.
-    if (isSnapchatCameraSurface(state) && await isRedmi4(context.serial)) {
-      context.onLog(
-        `Snapchat account check: this phone (Redmi 4) exposes no Snapchat profile screen to its accessibility layer, ` +
-        `so the signed-in handle cannot be read on it. Starting this slot's tools on whichever account Snapchat has open ` +
-        `— keep this phone signed in as @${expectedUsername}.`,
-      );
       return true;
     }
 
