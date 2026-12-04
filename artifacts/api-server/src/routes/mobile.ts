@@ -870,7 +870,7 @@ type DevicePersonality = {
   actionVariety: number;
 };
 type DeviceNetworkRouteMode = "device" | "laptop" | "proxy";
-type InstanceConfig = { proxyId?: number | null; networkRouteEnabled?: boolean; networkRouteMode?: DeviceNetworkRouteMode; proxyProtocol?: "http" | "socks5"; proxyPort?: number | null; sourceInterface?: string | null; automation?: AutomationSettings; account?: DeviceAccount; accountTabPreferences?: { order: ("instagram" | "snapchat")[]; landing: "instagram" | "snapchat" }; slotAutomation?: Record<string, AutomationSettings>; deviceSettings?: DeviceSettings; devicePrefs?: DevicePrefs };
+type InstanceConfig = { proxyId?: number | null; networkRouteEnabled?: boolean; networkRouteMode?: DeviceNetworkRouteMode; proxyProtocol?: "http" | "socks5"; proxyPort?: number | null; sourceInterface?: string | null; automation?: AutomationSettings; account?: DeviceAccount; accountTabPreferences?: { order: ("instagram" | "snapchat")[]; landing: "instagram" | "snapchat" }; slotAutomation?: Record<string, AutomationSettings>; deviceSettings?: DeviceSettings; devicePrefs?: DevicePrefs; hstKeepAwakePreviousTimeoutMs?: string };
 type InstanceConfigMap = Record<string, InstanceConfig>;
 
 function getDeviceNetworkRouteMode(instance?: InstanceConfig): DeviceNetworkRouteMode {
@@ -1509,6 +1509,137 @@ function isPng(buf: Buffer): boolean {
 
 export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   registerAccessibilityHelper(httpServer, app);
+
+  // Redmi 9's display can go dark again during an unattended cycle after the
+  // phone has been idle. Keep one verified screen-timeout lease for as long as
+  // any HST slot on that model is enabled, matching the lifetime of a manually
+  // opened Phone Farm mirror without starting a visible stream.
+  const hstScreenTimeoutLeases = new Map<string, android.ScreenTimeoutLease>();
+  const hstScreenTimeoutLocks = new Map<string, Promise<void>>();
+  const hstModelBySerial = new Map<string, string>();
+  const hstModelDecisionLogged = new Set<string>();
+  const isAffectedRedmi9 = (model: string) =>
+    /m2004j19c/i.test(model) || /\bredmi\s+9\b/i.test(model);
+  const clearSavedHstTimeout = (serial: string) => {
+    const cfg = loadInstanceConfigs();
+    if (!cfg[serial]?.hstKeepAwakePreviousTimeoutMs) return;
+    const { hstKeepAwakePreviousTimeoutMs: _previous, ...rest } = cfg[serial];
+    cfg[serial] = rest;
+    saveInstanceConfigs(cfg);
+  };
+  const reconcileHstScreenLease = async (serial: string): Promise<void> => {
+    let release!: () => void;
+    const current = new Promise<void>(resolve => { release = resolve; });
+    const previous = hstScreenTimeoutLocks.get(serial) ?? Promise.resolve();
+    hstScreenTimeoutLocks.set(serial, current);
+    await previous;
+    try {
+      const cfg = loadInstanceConfigs();
+      const slotAutomation = cfg[serial]?.slotAutomation ?? {};
+      const hasEnabledSlot = Object.values(slotAutomation).some(
+        settings => (settings as AutomationSettings | undefined)?.enabled === true,
+      );
+      const existingLease = hstScreenTimeoutLeases.get(serial);
+      if (!hasEnabledSlot) {
+        if (existingLease) {
+          const restored = await android.restoreScreenTimeoutLease(serial, existingLease);
+          hstScreenTimeoutLeases.delete(serial);
+          if (restored) clearSavedHstTimeout(serial);
+          logger.info(
+            `[mobile-screen-state] HST keep-awake released serial=${serial} reason=no-enabled-slots restoreVerified=${restored}`,
+          );
+        } else {
+          const persistedPrevious = cfg[serial]?.hstKeepAwakePreviousTimeoutMs;
+          if (persistedPrevious) {
+            await android.restoreScreenTimeoutValue(serial, persistedPrevious);
+            clearSavedHstTimeout(serial);
+            logger.info(
+              `[mobile-screen-state] HST keep-awake stale lease recovered serial=${serial} reason=no-enabled-slots`,
+            );
+          }
+        }
+        return;
+      }
+
+      let model = hstModelBySerial.get(serial);
+      if (!model) {
+        model = await android.getDeviceModelAsync(serial);
+        hstModelBySerial.set(serial, model);
+      }
+      if (!isAffectedRedmi9(model)) {
+        if (existingLease) {
+          const restored = await android.restoreScreenTimeoutLease(serial, existingLease);
+          hstScreenTimeoutLeases.delete(serial);
+          if (restored) clearSavedHstTimeout(serial);
+          logger.info(
+            `[mobile-screen-state] HST keep-awake released serial=${serial} model=${model} reason=model-not-targeted restoreVerified=${restored}`,
+          );
+        } else if (cfg[serial]?.hstKeepAwakePreviousTimeoutMs) {
+          await android.restoreScreenTimeoutValue(
+            serial,
+            cfg[serial].hstKeepAwakePreviousTimeoutMs!,
+          );
+          clearSavedHstTimeout(serial);
+        }
+        if (!hstModelDecisionLogged.has(serial)) {
+          hstModelDecisionLogged.add(serial);
+          logger.info(
+            `[mobile-screen-state] HST keep-awake skipped serial=${serial} model=${model} reason=model-not-targeted`,
+          );
+        }
+        return;
+      }
+      if (existingLease) return;
+
+      const savedPreviousTimeout = cfg[serial]?.hstKeepAwakePreviousTimeoutMs;
+      const lease = await android.beginScreenTimeoutLease(serial, savedPreviousTimeout);
+      if (!lease.verified) {
+        logger.warn(
+          `[mobile-screen-state] HST keep-awake not enabled serial=${serial} model=${model} ` +
+          `previousTimeoutMs=${lease.previousTimeoutMs} effectiveTimeoutMs=${lease.effectiveTimeoutMs ?? "unreadable"} verified=false`,
+        );
+        await android.restoreScreenTimeoutLease(serial, lease).catch(() => {});
+        return;
+      }
+
+      if (!savedPreviousTimeout) {
+        const latestCfg = loadInstanceConfigs();
+        latestCfg[serial] = {
+          ...latestCfg[serial],
+          hstKeepAwakePreviousTimeoutMs: lease.previousTimeoutMs,
+        };
+        try {
+          saveInstanceConfigs(latestCfg);
+        } catch (error) {
+          await android.restoreScreenTimeoutLease(serial, lease).catch(() => false);
+          throw error;
+        }
+      }
+      hstScreenTimeoutLeases.set(serial, lease);
+      hstModelDecisionLogged.add(serial);
+      const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
+      let wakeResult: android.VerifiedWakeResult | null = null;
+      let wakeError: string | null = null;
+      try {
+        wakeResult = await android.wakeScreenVerified(serial);
+      } catch (error: any) {
+        wakeError = error?.message ?? String(error);
+      }
+      const keyguard = await android.getKeyguardState(serial).catch(() => null);
+      logger.info(
+        `[mobile-screen-state] HST keep-awake acquired serial=${serial} model=${model} ` +
+        `previousTimeoutMs=${lease.previousTimeoutMs} effectiveTimeoutMs=${lease.effectiveTimeoutMs ?? "unreadable"} ` +
+        `verified=${lease.verified} screenOnBefore=${screenOnBefore ?? "unknown"} ` +
+        `screenOnAfterWake=${wakeResult?.screenOn ?? "unknown"} powerFallbackUsed=${wakeResult?.powerFallbackUsed ?? false} ` +
+        `keyguardShowing=${keyguard?.showing ?? "unknown"} keyguardSignals=${keyguard?.signals.join(",") || "none"} ` +
+        `wakeError=${wakeError ?? "none"} lifetime=until-last-HST-slot-disabled`,
+      );
+    } finally {
+      release();
+      if (hstScreenTimeoutLocks.get(serial) === current) hstScreenTimeoutLocks.delete(serial);
+    }
+  };
+  const isHstScreenLeaseHeld = (serial: string) => hstScreenTimeoutLeases.has(serial);
 
   // Artifact-managed workflows can start a second API process in the same
   // workspace. Only one process may launch mobile input against real devices.
@@ -3696,7 +3827,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // config.  The frontend calls this once on mount and calls startHstLoop for
   // each entry — recovering all HST timers after an app restart without
   // requiring the user to manually toggle each slot off and on.
-  app.get("/api/mobile/enabled-hst-slots", (_req: Request, res: Response) => {
+  app.get("/api/mobile/enabled-hst-slots", async (_req: Request, res: Response) => {
     try {
       const cfg = loadInstanceConfigs();
       const slots: { serial: string; slotIdx: number }[] = [];
@@ -3734,6 +3865,22 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           slots.push({ serial, slotIdx });
         }
       }
+      await Promise.all(
+        [...new Set([
+          ...slots.map(slot => slot.serial),
+          ...Object.entries(cfg)
+            .filter(([, instance]) => Boolean(instance?.hstKeepAwakePreviousTimeoutMs))
+            .map(([serial]) => serial),
+        ])].map(async serial => {
+          try {
+            await reconcileHstScreenLease(serial);
+          } catch (error: any) {
+            logger.warn(
+              `[mobile-screen-state] HST keep-awake recovery failed serial=${serial} error=${error?.message ?? String(error)}`,
+            );
+          }
+        }),
+      );
       logger.info({ slotCount: slots.length, slots }, "[HST-RECOVERY] enabled slots discovered");
       res.json({ slots });
     } catch (e: any) {
@@ -3890,7 +4037,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     requestId: z.string().max(100).optional(),
     source: z.enum(["statistics", "phone-farm"]).optional(),
   });
-  app.post("/api/mobile/devices/:serial/slots/:slotIdx/automation-toggle", (req: Request, res: Response) => {
+  app.post("/api/mobile/devices/:serial/slots/:slotIdx/automation-toggle", async (req: Request, res: Response) => {
     try {
       const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
       if (slotIdx === null) {
@@ -3913,6 +4060,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       };
       saveInstanceConfigs(cfg);
       const resolvedSlotId = cfg[serial]?.account?.slots?.[slotIdx]?.slotId ?? requestedSlotId ?? "";
+      try {
+        await reconcileHstScreenLease(serial);
+      } catch (error: any) {
+        logger.warn(
+          `[mobile-screen-state] HST keep-awake toggle reconciliation failed serial=${serial} ` +
+          `enabled=${input.enabled} error=${error?.message ?? String(error)}`,
+        );
+      }
       logger.info(
         `[HST-TOGGLE] source=${input.source ?? "unknown"} requestId=${input.requestId ?? "none"} ` +
         `revision=${input.revision ?? "none"} serial=${serial} slotIdx=${slotIdx} ` +
@@ -8331,6 +8486,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // very short screen-off timeout, waiting until after WAKEUP lets the
       // display go dark while swipeUpFromBottom is still preparing its input
       // screen-size/input work.
+      await reconcileHstScreenLease(serial).catch((error: any) => {
+        logger.warn(
+          `[mobile-screen-state] HST keep-awake cycle reconciliation failed serial=${serial} ` +
+          `error=${error?.message ?? String(error)}`,
+        );
+      });
       screenTimeoutLease = await timeStartupPhase(serial, "screen-timeout-lease", () => android.beginScreenTimeoutLease(serial));
       tLog(
         screenTimeoutLease.verified
@@ -8642,7 +8803,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               steps.push("swipe-up");
               logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_SLEEP(223)" }, "[mobile-screen-state] intentional command");
               await android.sleepScreen(serial);
-               if (isCycleAborted(serial)) throw new Error("cycle-aborted");
+              if (isCycleAborted(serial)) throw new Error("cycle-aborted");
               steps.push("power-off");
             }
           }
@@ -10272,10 +10433,30 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           exploreScrolled > 0;
         tLog(`Cycle complete ✓${summary}`);
       }
-       logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_SLEEP(223)" }, "[mobile-screen-state] intentional command");
-       await android.sleepScreen(serial);
-       await logScreenState("after-intentional-sleep");
+      logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_SLEEP(223)" }, "[mobile-screen-state] intentional command");
+      await android.sleepScreen(serial);
+      await logScreenState("after-intentional-sleep");
       steps.push("power-off");
+      if (isHstScreenLeaseHeld(serial)) {
+        const keepAwakeWake = await android.wakeScreenVerified(serial).catch((error: any) => {
+          logger.warn(
+            `[mobile-screen-state] HST keep-awake post-cycle wake failed serial=${serial} ` +
+            `cycleId=${incomingCycleId} error=${error?.message ?? String(error)}`,
+          );
+          return null;
+        });
+        const keyguard = await android.getKeyguardState(serial).catch(() => null);
+        tLog(
+          `Redmi 9 keep-awake: after screen-off, display wake ${keepAwakeWake?.screenOn === true ? "verified" : "not verified"} ` +
+          `(keyguard=${keyguard?.showing ?? "unknown"}, powerFallback=${keepAwakeWake?.powerFallbackUsed ?? false}).`,
+        );
+        logger.info(
+          `[mobile-screen-state] HST keep-awake post-cycle serial=${serial} cycleId=${incomingCycleId} ` +
+          `screenOn=${keepAwakeWake?.screenOn ?? "unknown"} powerFallbackUsed=${keepAwakeWake?.powerFallbackUsed ?? false} ` +
+          `keyguardShowing=${keyguard?.showing ?? "unknown"} keyguardSignals=${keyguard?.signals.join(",") || "none"}`,
+        );
+        await logScreenState("after-hst-keep-awake-wake");
+      }
 
       // Persist cycle stats to DB so the Metrics tab survives software restarts.
       // A cycle is only real when at least one tool produced a statistic.

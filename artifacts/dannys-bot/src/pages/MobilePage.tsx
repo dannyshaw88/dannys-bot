@@ -305,18 +305,19 @@ async function sendKey(serial: string, code: number, label: string, onLog?: (msg
 
 // ─── Nav button ───────────────────────────────────────────────────────────────
 
-function NavBtn({ icon, label, onClick, disabled = false }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
+function NavBtn({ icon, label, title, onClick, disabled = false }: { icon: ReactNode; label: string; title?: string; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
       tabIndex={-1}
       onClick={onClick}
       disabled={disabled}
-      title={label}
-      className="flex flex-col items-center gap-0.5 text-white/40 hover:text-white/80 transition-colors px-1.5 focus:outline-none disabled:opacity-50"
+      aria-label={title ?? label}
+      title={title ?? label}
+      className="flex flex-col items-center gap-0.5 text-white/40 hover:text-white/80 transition-colors px-0.5 focus:outline-none disabled:opacity-50"
     >
       {icon}
-      <span className="text-[8px] font-medium tracking-wide uppercase">{label}</span>
+      <span className="whitespace-nowrap text-[6px] leading-none font-medium tracking-normal uppercase">{label}</span>
     </button>
   );
 }
@@ -4317,13 +4318,18 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
 
       {/* Nav bar */}
       {isReady && phone && (
-        <div ref={navRef} className="relative flex items-center justify-center gap-2 px-2 py-2 bg-zinc-900 border-t border-white/6 shrink-0">
+        <div ref={navRef} className="relative flex items-center justify-center gap-1 px-1 py-2 bg-zinc-900 border-t border-white/6 shrink-0">
           <NavBtn icon={<ChevronLeft className="w-3.5 h-3.5" />} label="Back"   onClick={() => sendKey(phone.serial, 4,   "Android Back", onLog)} />
           <NavBtn icon={<PanelsTopLeft className="w-3.5 h-3.5" />} label="Recents" onClick={() => sendKey(phone.serial, 187, "Recent Apps / Floating Windows", onLog)} />
           <NavBtn icon={<ImagePlus className="w-3.5 h-3.5" />} label="Media" onClick={() => setShowManualMedia(v => !v)} />
           <NavBtn icon={<Home        className="w-3.5 h-3.5" />} label="Home"   onClick={() => sendKey(phone.serial, 3,   "Home",   onLog)} />
           <div className="w-px h-4 bg-white/10" />
-           <NavBtn icon={<Power       className="w-3 h-3" />}     label={manualPowerActuallyOn ? "Power off" : "Power on"}  onClick={toggleManualPower} />
+           <NavBtn
+             icon={<Power className="w-3 h-3" />}
+             label="Power"
+             title={manualPowerActuallyOn ? "Power off phone mirror" : "Power on phone mirror"}
+             onClick={toggleManualPower}
+           />
           <div className="w-px h-4 bg-white/10" />
           <NavBtn icon={<Keyboard    className="w-3 h-3" />}     label="Keyboard" onClick={() => setShowCalibration(true)} />
             <NavBtn icon={<Settings2   className="w-3 h-3" />}     label="Controls" onClick={() => setShowNavigationCalibration(true)} />

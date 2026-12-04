@@ -3648,6 +3648,11 @@ export async function runChromeApp(
       const value = low + Math.random() * Math.max(0, high - low);
       return floor ? Math.round(value) : value;
     };
+    const waitAfterChromeScroll = async (label: string): Promise<void> => {
+      const waitMs = 25_000 + Math.floor(Math.random() * 5_001);
+      steps.push(`${label}: waiting ${(waitMs / 1000).toFixed(1)}s after scroll`);
+      await _sleep(waitMs);
+    };
 
     const findGoogleResultLink = (resultXml: string): { x: number; y: number } | null => {
       const candidates: Array<{ x: number; y: number }> = [];
@@ -3773,7 +3778,9 @@ export async function runChromeApp(
         const scrollX = Math.round(resultWidth / 2);
         for (let scroll = 0; scroll < resultScrolls; scroll++) {
           await swipe(serial, scrollX, Math.round(resultHeight * 0.78), scrollX, Math.round(resultHeight * 0.28), profileSwipeDuration());
-          await _sleep(650 + Math.floor(Math.random() * 650));
+          await waitAfterChromeScroll(
+            `Chrome manual search ${searchNumber}/${totalSearches} results scroll ${scroll + 1}/${resultScrolls}`,
+          );
         }
         resultXml = await _uiDump(adb, serial);
       }
@@ -4020,7 +4027,9 @@ export async function runChromeApp(
         steps.push(`Chrome story ${tapNum}: scrolling article ${articleScrolls}x`);
         for (let sc = 0; sc < articleScrolls; sc++) {
           await swipe(serial, cx, fromY, cx, toY, profileSwipeDuration());
-          await _sleep(600 + Math.floor(Math.random() * 700)); // 0.6–1.3 s between scrolls
+          await waitAfterChromeScroll(
+            `Chrome story ${tapNum} article scroll ${sc + 1}/${articleScrolls}`,
+          );
         }
       } else {
         // No article scrolls configured — keep the original flat reading pause
@@ -4092,7 +4101,7 @@ export async function runChromeApp(
         steps.push(`Chrome ${label}: scrolling feed ${cycleScrolls}x`);
         for (let s = 0; s < cycleScrolls; s++) {
           await swipe(serial, cx, fromY, cx, toY, profileSwipeDuration());
-          await _sleep(700 + Math.floor(Math.random() * 800));
+          await waitAfterChromeScroll(`Chrome ${label} feed scroll ${s + 1}/${cycleScrolls}`);
         }
       }
       // Return a fresh dump after scrolling so card detection is current
@@ -5836,7 +5845,10 @@ async function withScreenTimeoutLeaseLock<T>(
  * gate. The lease is intentionally scoped to the cycle and restored by
  * the caller.
  */
-export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTimeoutLease> {
+export async function beginScreenTimeoutLease(
+  serial: string,
+  restoreTimeoutMs?: string,
+): Promise<ScreenTimeoutLease> {
   return withScreenTimeoutLeaseLock(serial, async () => {
     const leaseId = `${serial}:${++nextScreenTimeoutLeaseId}`;
     const active = activeScreenTimeoutLeases.get(serial);
@@ -5854,7 +5866,7 @@ export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTim
     const tools = await detectToolsetAsync();
     const adb = requireTool(tools.adb, "adb");
     const requestedTimeoutMs = "2147483647";
-    let previousTimeoutMs = "30000";
+    let observedTimeoutMs = "30000";
     try {
       const result = await execFileP(
         adb,
@@ -5862,20 +5874,23 @@ export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTim
         { encoding: "utf8", timeout: 3000 } as any,
       );
       const value = String(result.stdout ?? "").trim();
-      if (/^\d+$/.test(value)) previousTimeoutMs = value;
+      if (/^\d+$/.test(value)) observedTimeoutMs = value;
     } catch {
       // Keep the existing fallback for devices whose original value is unreadable.
     }
 
-    let changed = false;
-    if (previousTimeoutMs !== requestedTimeoutMs) {
+    const previousTimeoutMs =
+      restoreTimeoutMs && /^\d+$/.test(restoreTimeoutMs)
+        ? restoreTimeoutMs
+        : observedTimeoutMs;
+    const changed = previousTimeoutMs !== requestedTimeoutMs;
+    if (observedTimeoutMs !== requestedTimeoutMs) {
       try {
         await execFileP(
           adb,
           ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", requestedTimeoutMs],
           { encoding: "utf8", timeout: 5000 } as any,
         );
-        changed = true;
       } catch {
         // A read-back below distinguishes a rejected setting from an effective lease.
       }
@@ -5906,6 +5921,7 @@ export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTim
     logger.info({
       serial,
       previousTimeoutMs,
+      observedTimeoutMs,
       requestedTimeoutMs,
       effectiveTimeoutMs,
       changed,
@@ -5930,24 +5946,59 @@ export async function beginScreenTimeoutLease(serial: string): Promise<ScreenTim
   });
 }
 
+export async function restoreScreenTimeoutValue(
+  serial: string,
+  timeoutMs: string,
+): Promise<void> {
+  if (!/^\d+$/.test(timeoutMs)) {
+    throw new Error("Invalid screen timeout restore value");
+  }
+  await withScreenTimeoutLeaseLock(serial, async () => {
+    if (activeScreenTimeoutLeases.has(serial)) {
+      throw new Error("Cannot restore screen timeout while an active lease exists");
+    }
+    const tools = await detectToolsetAsync();
+    const adb = requireTool(tools.adb, "adb");
+    await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", timeoutMs],
+      { encoding: "utf8", timeout: 5000 } as any,
+    );
+    const result = await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
+      { encoding: "utf8", timeout: 3000 } as any,
+    );
+    const effectiveTimeoutMs = String(result.stdout ?? "").trim();
+    if (effectiveTimeoutMs !== timeoutMs) {
+      throw new Error(
+        `Screen timeout restore was not verified (expected ${timeoutMs}, got ${effectiveTimeoutMs || "unreadable"})`,
+      );
+    }
+    logger.info(
+      `[mobile-screen-state] persisted screen timeout restored serial=${serial} timeoutMs=${timeoutMs} verified=true`,
+    );
+  });
+}
+
 export async function restoreScreenTimeoutLease(
   serial: string,
   lease: ScreenTimeoutLease,
-): Promise<void> {
-  await withScreenTimeoutLeaseLock(serial, async () => {
+): Promise<boolean> {
+  return withScreenTimeoutLeaseLock(serial, async () => {
     const active = activeScreenTimeoutLeases.get(serial);
-    if (!active || !active.leaseIds.delete(lease.leaseId)) return;
+    if (!active || !active.leaseIds.delete(lease.leaseId)) return true;
     if (active.leaseIds.size > 0) {
       logger.info({
         serial,
         leaseReferences: active.leaseIds.size,
         verified: active.verified,
       }, "[mobile-screen-state] screen timeout lease released; another owner remains");
-      return;
+      return false;
     }
 
     activeScreenTimeoutLeases.delete(serial);
-    if (!active.changed) return;
+    if (!active.changed) return true;
 
     const tools = await detectToolsetAsync();
     const adb = requireTool(tools.adb, "adb");
@@ -5968,11 +6019,13 @@ export async function restoreScreenTimeoutLease(
         expectedTimeoutMs: active.previousTimeoutMs,
         restoredTimeoutMs,
       }, "[mobile-screen-state] screen timeout restore did not match the saved value");
+      return false;
     } else {
       logger.info({
         serial,
         restoredTimeoutMs,
       }, "[mobile-screen-state] screen timeout lease restored");
+      return true;
     }
   });
 }
@@ -6105,6 +6158,17 @@ export function getDeviceModel(serial: string): string {
   const adb = requireTool(tools.adb, "adb");
   const r = spawnSync(adb, ["-s", serial, "shell", "getprop", "ro.product.model"], { encoding: "utf8", timeout: 4000 });
   return (r.stdout || "").trim().replace(/^\[|\]$/g, "") || "Unknown";
+}
+
+export async function getDeviceModelAsync(serial: string): Promise<string> {
+  const tools = await detectToolsetAsync();
+  const adb = requireTool(tools.adb, "adb");
+  const result = await execFileP(
+    adb,
+    ["-s", serial, "shell", "getprop", "ro.product.model"],
+    { encoding: "utf8", timeout: 4000 },
+  );
+  return String(result.stdout ?? "").trim().replace(/^\[|\]$/g, "") || "Unknown";
 }
 
 export async function openRecentApps(serial: string): Promise<void> {
