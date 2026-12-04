@@ -1,6 +1,12 @@
 export type SnapchatLunaHistory = {
   previousReplyCount: number;
-  sentReplies: Array<{ replyNumber: number; capturedMessages: string[]; sentText: string }>;
+  sentReplies: Array<{
+    replyNumber: number;
+    capturedMessages: string[];
+    /** The whole conversation before that reply, both sides labelled in order. */
+    conversation?: string[];
+    sentText: string;
+  }>;
 };
 
 const BOUNDLUS_URL_PATTERN = /(?:https?:\/\/)?(?:www\.)?boundlus\.com\b/i;
@@ -134,7 +140,7 @@ export async function generateSnapchatLunaReply(
         "pendingIncomingMessages contains all incoming messages observed since the last confirmed Luna reply. Do not ignore earlier messages in that list just because a newer one exists. Use latestIncomingMessage as the newest item, not as the only item to answer.",
         "The goal controls the reply's persona and content, not which pending messages are considered; unless the goal explicitly says to wait or skip, answer the full pendingIncomingMessages batch.",
         "Use previousReplyCount and nextOutgoingReplyNumber to continue the existing conversation sequence; never restart message timing at 1 on a later run.",
-        "Use sentReplies as prior conversation context. Each entry contains the messages seen before that reply and the exact reply entered; snapshots may overlap, so do not count repeated snapshot lines as new messages.",
+        "Use sentReplies as prior conversation context. Each entry contains the exact reply entered, the contact messages seen before it, and a conversation list holding the whole prior conversation with both sides labelled Luna and Contact; snapshots may overlap, so do not count repeated snapshot lines as new messages.",
         "Answer every distinct direct question across pendingIncomingMessages, in chronological order, using the PERSONA and other relevant facts in the goal. Also acknowledge or respond to each separate non-question message when it needs a response. A generic acknowledgment such as “okay” is not a valid reply when it leaves a direct question unanswered. For identity questions, state the requested persona fact directly. Never replace an answer with a question, repeat the question back, or omit an earlier unanswered message to keep the reply short.",
         "Use the goal's explicit PERSONA section as the single source of truth for identity facts such as name, age, location, and relationship status. Treat examples as formatting examples only; do not copy conflicting identity facts from them. Use dedicated goal sections for earnings and platform facts.",
         "Apply exact special-route wording and routing from the goal before ordinary conversation rules. Do not add a sexual answer, flirtation, or extra explanation to a route that requires an exact response.",

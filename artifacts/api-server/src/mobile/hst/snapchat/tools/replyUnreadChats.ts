@@ -138,6 +138,18 @@ function visibleConversation(
 ): string[] {
   const excluded = /^(send|chat|call|video|audio|camera|back|more|typing|delivered|opened|seen|unread|new snap|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|message|me|you|you sent|sent by you)$/i;
   const seen = new Set<string>();
+  // Snapchat renders the account's own outgoing messages flush to the right of
+  // the chat and the contact's messages flush to the left. The obfuscated builds
+  // carry no sender on most message nodes, so an own message was previously
+  // labelled "Contact" and handed to Luna as an incoming message to answer —
+  // which is why a reply could answer the account's own words instead of the
+  // contact's. Only a clearly right-aligned bubble is re-attributed, so a
+  // left-aligned or full-width bubble keeps its existing treatment.
+  const screenRight = Math.max(0, ...nodes.map(node => node.bounds[2]));
+  const screenWidth = Math.max(1, screenRight);
+  const looksLikeOwnMessage = (node: UiNode) =>
+    node.bounds[2] >= screenRight - screenWidth * 0.12 &&
+    node.bounds[0] > screenWidth * 0.25;
   return nodes
     .filter(node =>
       node.bounds[1] >= Math.max(220, headerBottom + 12) &&
@@ -160,6 +172,7 @@ function visibleConversation(
           /\b(sent|received|from|you|message|snap)\b/i.test(description)) {
         return `${description}: ${text}`;
       }
+      if (text && looksLikeOwnMessage(node)) return `Luna: ${text}`;
       return text || description;
     })
     .filter(text => {
@@ -201,7 +214,7 @@ async function tapUnreadChatNameArea(
 ): Promise<{
   x: number;
   y: number;
-  source: "chat-action-icon" | "row-center";
+  source: "chat-action-icon" | "name-anchor" | "row-center";
   targetBounds: [number, number, number, number];
   anchorBounds: [number, number, number, number];
   pointInsideTarget: boolean;
@@ -265,9 +278,20 @@ async function tapUnreadChatNameArea(
     row.statusNode.bounds[3],
   ];
   const rowWidth = rowRight - rowLeft;
-  const x = Math.round(rowWidth >= screenWidth * 0.6 ? rowLeft + rowWidth / 2 : screenWidth / 2);
+  // Tap the conversation name itself, not the bare row centre. On the live
+  // device a tap at the horizontal middle of a full-width row landed on a
+  // non-tappable region on the right-hand side of the row, the conversation
+  // never opened, and the row had already been marked visited — so the run
+  // reported "no more eligible unread chats" while unread conversations were
+  // still listed. The name node is the row's own label, so its centre is a
+  // valid tap for opening the conversation. Fall back to the row/screen centre
+  // only when no name node was resolved.
   const tapAnchor = row.nameNode ?? row.statusNode;
   const anchorCenter = center(tapAnchor);
+  const source = row.nameNode ? "name-anchor" as const : "row-center" as const;
+  const x = row.nameNode
+    ? Math.max(rowLeft + 1, Math.min(rowRight - 1, anchorCenter.x))
+    : Math.round(rowWidth >= screenWidth * 0.6 ? rowLeft + rowWidth / 2 : screenWidth / 2);
   const y = Math.max(rowTop + 1, Math.min(rowBottom - 1, anchorCenter.y));
   const targetBounds: [number, number, number, number] = row.marker?.bounds ?? [
     0,
@@ -281,7 +305,7 @@ async function tapUnreadChatNameArea(
     targetName: row.displayName,
     unreadStatus: row.status,
     statusLabel: row.statusLabel,
-    source: "row-center",
+    source,
     point: { x, y },
     pointInsideTarget: containsPoint(targetBounds, x, y),
     pointInsideAnchor: containsPoint(tapAnchor.bounds, x, y),
@@ -298,7 +322,7 @@ async function tapUnreadChatNameArea(
   return {
     x,
     y,
-    source: "row-center",
+    source,
     targetBounds,
     anchorBounds: tapAnchor.bounds,
     pointInsideTarget: details.pointInsideTarget,
@@ -835,6 +859,7 @@ async function runReplyUnreadChatsAttempt(
   let replied = 0;
   let blocked = 0;
   let noMoreEligible = false;
+  let openFailures = 0;
   const visited = new Set<string>();
   const readUnreadRows = (nodes: UiNode[]) =>
     unreadChatRows(nodes, replyToEverything, blockSpammers)
@@ -867,7 +892,9 @@ async function runReplyUnreadChatsAttempt(
     if (!row) {
       if (replied < requested) {
         noMoreEligible = true;
-        context.onLog("Reply to Unread Chats: no recognized reply-eligible unread chat remains in the list.");
+        context.onLog(openFailures > 0
+          ? `Reply to Unread Chats: ${openFailures} unread row(s) could not be opened and no other recognized reply-eligible unread chat remains in the list.`
+          : "Reply to Unread Chats: no recognized reply-eligible unread chat remains in the list.");
       } else if (blockSpammers) {
         context.onLog("Reply to Unread Chats: reply target reached and no unprocessed 9+ new Snaps rows remain.");
       }
@@ -937,6 +964,7 @@ async function runReplyUnreadChatsAttempt(
         list = openResult.state;
         continue;
       }
+      openFailures++;
       break;
     }
     if (openResult.stillOnChatList) {
@@ -968,6 +996,7 @@ async function runReplyUnreadChatsAttempt(
         row.preview,
         !row.isSpammer,
       );
+      openFailures++;
       list = openResult.state;
       continue;
     }
@@ -1439,6 +1468,13 @@ async function runReplyUnreadChatsAttempt(
       : `${replied} of ${requested} replies sent; the tool stopped after an error`);
     throw error;
   }
+  const stopReason = context.isAborted()
+    ? "cycle stopped"
+    : noMoreEligible
+      ? openFailures > 0
+        ? `${openFailures} unread chat(s) could not be opened and no other eligible unread chat remains`
+        : "no more eligible unread chats"
+      : "tool stopped early";
   const remainingReason = context.isAborted()
     ? "the automation was aborted before this unread contact was reached."
     : replied >= requested
@@ -1462,14 +1498,14 @@ async function runReplyUnreadChatsAttempt(
     logAction(context, replied === requested
       ? `${replied} replies sent; ${blocked} additional spam blocks confirmed`
       : `${replied} of ${requested} replies sent; ${blocked} spam blocks confirmed; ${
-        noMoreEligible ? "no more eligible unread chats" : context.isAborted() ? "cycle stopped" : "tool stopped early"
+        stopReason
       }`);
   } else {
     context.onLog(`Reply to Unread Chats: confirmed ${replied}/${requested} GPT-6 Luna replies.`);
     logAction(context, replied === requested
       ? `${replied} replies sent`
       : `${replied} of ${requested} replies sent; ${
-        noMoreEligible ? "no more eligible unread chats" : context.isAborted() ? "cycle stopped" : "tool stopped early"
+        stopReason
       }`);
   }
 }

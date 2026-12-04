@@ -2771,10 +2771,20 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       videoSessionWS.set(serial, ws);
       logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: pkill stale screenrecord done");
 
-      await displayReadinessPromise;
+      // Start the encoder immediately instead of waiting for the display
+      // readiness probe. On a panel that is off, `displayReadinessPromise` runs
+      // a full verified wake (wake request, relight wait, re-read), which on the
+      // slower MIUI devices took several seconds and only then did the first
+      // screenrecord frame exist — the client measured 8.1 s from WebSocket open
+      // to first decoded frame. `screenrecord` can begin against a still-waking
+      // panel; the initial-stall timer (re-armed to its short window by
+      // `rearmCurrentInitialStall` once readiness completes) recovers a capture
+      // that starts dark, exactly as it already does after a mid-session wake.
       if (!running || ws.readyState !== 1) return;
       logger.info({ serial, elapsedMs: elapsed(), adbPath }, "[mobile-video] timing: about to spawn screenrecord");
       spawnStream();
+      await displayReadinessPromise;
+      logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: display readiness resolved after stream start");
     });
   });
 

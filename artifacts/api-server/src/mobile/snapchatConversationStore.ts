@@ -508,7 +508,7 @@ export function getSnapchatReplyHistory(
   displayName?: string,
 ): {
   previousReplyCount: number;
-  sentReplies: Array<{ replyNumber: number; capturedMessages: string[]; sentText: string }>;
+  sentReplies: Array<{ replyNumber: number; capturedMessages: string[]; conversation: string[]; sentText: string }>;
   legacyNameOnlyHistory: boolean;
 } {
   const expected = normalizeContact(contactKey);
@@ -545,6 +545,13 @@ export function getSnapchatReplyHistory(
           prior.sender === "Contact" && prior.sequence < message.sequence,
         )
         .map(prior => prior.text),
+      // The whole conversation as it stood before this reply, both sides
+      // labelled, so Luna receives the complete prior conversation as context
+      // on a later run instead of only the reply text and the contact's lines.
+      conversation: conversation.messages
+        .filter(prior => prior.sequence < message.sequence)
+        .sort((left, right) => left.sequence - right.sequence)
+        .map(prior => `${prior.sender === "Luna" ? "Luna" : "Contact"}: ${prior.text}`),
       sentText: message.text,
     })),
     legacyNameOnlyHistory,
