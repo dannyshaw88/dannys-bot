@@ -193,19 +193,22 @@ export async function openSnapchatProfile(
         );
         return state;
       }
-      // Redmi 4: the tree exposes no handle at all, so confirm the profile by
-      // matching the screen against this slot's saved picture. Fails closed when
-      // the picture does not match, exactly as the tree-only path already does.
-      if (await redmi4ProfileUsernameReading(context, state, expectedUsername)) {
-        return state;
-      }
     }
     await context.sleep(500, "exact");
   }
 
+  // The phone's own tree never named this screen, so try the picture comparison
+  // as the backup — once, not repeatedly. It also only runs when the tap really
+  // left the Camera screen, so a Camera shot can never be saved as the profile
+  // reference. If the picture does not match either, the caller aborts.
+  const leftCamera = !isSnapchatCameraSurface(state);
+  if (leftCamera && !context.isAborted() && expectedUsername &&
+      await redmi4ProfileUsernameReading(context, state, expectedUsername)) {
+    return state;
+  }
+
   // Distinguish "the tap never reached the avatar" from "the profile opened but
   // this build names its nodes differently" so the next run's log is conclusive.
-  const leftCamera = !isSnapchatCameraSurface(state);
   context.onLog(
     leftCamera
       ? `Snapchat account check: the tap left the Camera screen but no profile surface was recognised; ${screenSignature(state)}; ${profileTextSignature(state)}.`
