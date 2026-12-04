@@ -157,7 +157,9 @@ export async function ensureSnapchatAccount(
       return true;
     }
 
-    const profile = isSnapchatProfileSurface(state) ? state : await openSnapchatProfile(context, state);
+    const profile = isSnapchatProfileSurface(state)
+      ? state
+      : await openSnapchatProfile(context, state, expectedUsername);
     if (!profile) {
       context.onLog("Snapchat tools not started: could not confirm the active Snapchat profile.");
       return false;

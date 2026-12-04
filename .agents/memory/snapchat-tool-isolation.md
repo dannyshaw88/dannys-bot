@@ -54,6 +54,12 @@ For Snapchat switching, always refresh the Camera UI immediately before tapping 
 
 **How to apply:** During initial account verification, if another Snapchat screen exposes the live Camera tab, return to Camera first and then verify the slot username. Do not mistake an unrecognized Snapchat tab for proof that the app failed to load.
 
+For an older Snapchat profile tree that omits profile markers, an exact configured handle exposed as live text may confirm a matching account only after the automation taps the live avatar from a confirmed Camera screen and the Camera surface disappears. Treat that reading as non-authoritative: a mismatch must never trigger logout. If no handle is exposed, keep failing closed and include a compact visible-text signature in the log.
+
+**Why:** On an older Redmi, the avatar tap opened the profile visually, but the accessibility tree returned only generic roots and status-bar nodes, so the account gate rejected a matching session before comparing its visible handle.
+
+**How to apply:** Keep the fallback inside the post-avatar profile check. Require exact handle equality to confirm a match; preserve the authoritative Username-row requirement before any account logout.
+
 **Why:** A device log showed that two post-send Android Back presses still left Snapchat on a surface where the next tool could not find Chat or restore Camera.
 
 **How to apply:** After Send, allow the transition to settle, pause between all three Back presses, and allow the final navigation to settle before cleaning up the staged phone image or dispatching the next tool.

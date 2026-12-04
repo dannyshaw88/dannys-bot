@@ -5,6 +5,7 @@ import {
   avatarCandidates,
   describeTopLeftNodes,
   hasSnapchatProfileTabSignature,
+  profileUsernameReading,
   screenSignature,
 } from "./accountTreeReading";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
@@ -107,6 +108,7 @@ async function handleStartupPopupBeforeBanner(
 export async function openSnapchatProfile(
   context: SnapchatContext,
   initialState?: UiState,
+  expectedUsername?: string,
 ): Promise<UiState | null> {
   let state = initialState ?? await dump(context.serial);
   let startupPopupResult = await handleStartupPopupBeforeBanner(context, state);
@@ -182,6 +184,15 @@ export async function openSnapchatProfile(
   while (!context.isAborted() && Date.now() < profileDeadline) {
     state = await dump(context.serial);
     if (isSnapchatProfileSurface(state)) return state;
+    if (!isSnapchatCameraSurface(state)) {
+      const reading = profileUsernameReading(state, expectedUsername);
+      if (reading) {
+        context.onLog(
+          `Snapchat account check: profile markers are missing on this device, but a handle was read from ${reading.source}; continuing with the non-destructive identity check.`,
+        );
+        return state;
+      }
+    }
     await context.sleep(500, "exact");
   }
 
@@ -190,8 +201,20 @@ export async function openSnapchatProfile(
   const leftCamera = !isSnapchatCameraSurface(state);
   context.onLog(
     leftCamera
-      ? `Snapchat account check: the tap left the Camera screen but no profile surface was recognised; ${screenSignature(state)}.`
+      ? `Snapchat account check: the tap left the Camera screen but no profile surface was recognised; ${screenSignature(state)}; ${profileTextSignature(state)}.`
       : `Snapchat account check: the tap did not move Snapchat off the Camera screen; top-left nodes=${describeTopLeftNodes(state, screen.w, screen.h)}.`,
   );
   return null;
+}
+
+function profileTextSignature(state: UiState): string {
+  const labels = state.nodes
+    .map(node => ({
+      id: node.resourceId.split("/").pop() || "no-id",
+      value: `${node.text} ${node.desc}`.trim(),
+    }))
+    .filter(item => item.value)
+    .slice(0, 8)
+    .map(item => `${item.id}="${item.value.slice(0, 48)}"`);
+  return `visible text=${labels.join(" | ") || "none"}`;
 }

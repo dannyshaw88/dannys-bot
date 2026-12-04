@@ -16,6 +16,10 @@ const USERNAME_RESOURCE_ID = /username/i;
 const HANDLE_VALUE = /^[A-Za-z0-9._]{2,30}$/;
 const HANDLE_TEXT = /^@[A-Za-z0-9._]{2,30}$/;
 
+function normalizeHandle(value: string): string {
+  return value.trim().replace(/^@/, "").toLowerCase();
+}
+
 export const center = (node: UiNode) => ({
   x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
   y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
@@ -121,21 +125,38 @@ export function profileUsernameReading(
     };
   }
 
-  // Older Snapchat builds may expose the profile tabs and handle as plain
-  // accessibility text, but omit the newer profile-* resource IDs. Only accept
-  // the exact configured handle on the paired My account/Public Profile screen.
-  const expected = expectedUsername?.trim().replace(/^@/, "").toLowerCase() ?? "";
+  const expected = normalizeHandle(expectedUsername ?? "");
+  // Some older Snapchat builds expose neither the profile markers nor a
+  // Username-labelled row, but do expose the handle as plain text. Accept only
+  // the exact configured handle here; the caller must have just navigated from
+  // Camera via the live avatar control before using this fallback.
   if (expected && hasSnapchatProfileTabSignature(state)) {
     const exactVisibleHandle = state.nodes.find(node =>
       [node.text, node.desc].some(value =>
         HANDLE_VALUE.test(value.trim().replace(/^@/, "")) &&
-        value.trim().replace(/^@/, "").toLowerCase() === expected,
+        normalizeHandle(value) === expected,
       ),
     );
     if (exactVisibleHandle) {
       return {
         value: expected,
         source: `exact visible handle on the Snapchat profile tabs ("${shortId(exactVisibleHandle) || "no resource-id"}")`,
+        authoritative: false,
+      };
+    }
+  }
+
+  if (expected && HANDLE_VALUE.test(expected)) {
+    const exactVisibleHandle = state.nodes.find(node =>
+      [node.text, node.desc].some(value =>
+        HANDLE_VALUE.test(value.trim().replace(/^@/, "")) &&
+        normalizeHandle(value) === expected,
+      ),
+    );
+    if (exactVisibleHandle) {
+      return {
+        value: expected,
+        source: `exact configured username text ("${shortId(exactVisibleHandle) || "no resource-id"}")`,
         authoritative: false,
       };
     }

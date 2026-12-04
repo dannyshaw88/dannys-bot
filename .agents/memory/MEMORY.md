@@ -133,6 +133,7 @@
 - [Snapchat tool notes](additional-memory-pointers.md) — history identity, Luna typing, upload/view-snaps taps, recovery ordering, permission and call prompts grouped there
 - [Snapchat sign-up test input](snapchat-signup-no-adb.md) — distinguish accessibility actions from UiAutomator2 taps; bundle the runner for Windows and keep the test one-shot
 - [Snapchat reply identity gate](snapchat-reply-identity-gate.md) — identity is the profile @username; never let MIUI's full-screen system window define the header band
+- [Snapchat markerless profile check](snapchat-tool-isolation.md) — after a live avatar tap, an exact visible slot handle may confirm an older profile tree; mismatches never authorize logout
 - [Windows Python build runtime](windows-python-build-runtime.md) — verify temporary Python and pip, and preserve installer logs instead of trusting exit code zero
 - [Snapchat Camera Roll grid selection](snapchat-camera-roll-grid.md) — pick the media tile from live square-tile grid bounds; a percentage of the first node's bounds taps the top bar
 - [Per-device remote input latency](device-remote-input-latency.md) — fast physical touches with slow ADB-injected inputs point to the device/transport path, not the typing profile
