@@ -19,6 +19,44 @@ type History = {
   accounts: Record<string, Record<string, string>>;
   pendingAccounts?: Record<string, Record<string, string>>;
 };
+
+/** Browser-side check for Facebook's non-sendable Messenger notice, even without a composer. */
+export function findGoogleChromeDmUnavailableChat(expectedName: string): boolean {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc || !getStyle) return false;
+  const visible = (node: any) => {
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return !!rect.width && !!rect.height && style.display !== "none" && style.visibility !== "hidden";
+  };
+  const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ").trim().toLowerCase();
+  const expected = normalize(expectedName);
+  if (!expected) return false;
+  const isUnavailable = (value: string) =>
+    /\b(?:can't|cannot|can’t) access this chat yet\b/i.test(value) &&
+    /\byou(?:'|’)ll be able to send messages when .{1,120}\bnext logs? into messenger\b/i.test(value);
+  const noticeNodes = (Array.from(doc.querySelectorAll("body *")) as any[])
+    .filter(node => visible(node) && isUnavailable(String(node.innerText || node.textContent || "")));
+  for (const noticeNode of noticeNodes) {
+    let panel = noticeNode;
+    for (let depth = 0; panel && depth < 10; depth++, panel = panel.parentElement) {
+      if (!visible(panel)) continue;
+      const panelText = String(panel.innerText || panel.textContent || "").replace(/\s+/g, " ");
+      if (!isUnavailable(panelText) || !normalize(panelText).includes(expected)) continue;
+      const hasCloseControl = (Array.from(panel.querySelectorAll("button,[role='button']")) as any[])
+        .some(button => visible(button) && [
+          button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText, button.textContent,
+        ].some(label => /^(?:close|close chat|close conversation(?: with .+)?)$/i.test(
+          String(label ?? "").replace(/\s+/g, " ").trim(),
+        )));
+      if (hasCloseControl) return true;
+    }
+  }
+  return false;
+}
+
 function read(file: string): History {
   try {
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -130,7 +168,10 @@ export function clearGoogleChromeDmContacts(file: string, account: string, urls:
  * Browser-side only. Inspect the verified composer's chat, never a sibling chat.
  * False means "still unknown"; waitForFunction must time out rather than send.
  */
-export function inspectGoogleChromeDmHistory(element: any, expectedName = ""): "existing" | "empty" | false {
+export function inspectGoogleChromeDmHistory(
+  element: any,
+  expectedName = "",
+): "existing" | "empty" | "inaccessible" | false {
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = (globalThis as any).getComputedStyle(node);
@@ -152,6 +193,12 @@ export function inspectGoogleChromeDmHistory(element: any, expectedName = ""): "
     }
   }
   if (!chatPanel) return false;
+
+  const text = String(chatPanel.innerText || chatPanel.textContent || "").replace(/\s+/g, " ");
+  const inaccessibleNotice =
+    /\b(?:can't|cannot|can’t) access this chat yet\b/i.test(text) &&
+    /\byou(?:'|’)ll be able to send messages when .{1,120}\bnext logs? into messenger\b/i.test(text);
+  if (inaccessibleNotice) return "inaccessible";
 
   // Facebook exposes message rows inside this chat's message log/grid.
   // Inspect only the nearest panel uniquely owning this composer and close
@@ -184,7 +231,6 @@ export function inspectGoogleChromeDmHistory(element: any, expectedName = ""): "
   // Require Facebook's explicit new-conversation notice, settled across polls.
   // Messenger can include profile-card details in this same panel; those are
   // not conversation history and must not block the explicit empty-thread marker.
-  const text = String(chatPanel.innerText || chatPanel.textContent || "").replace(/\s+/g, " ");
   const notice = text.match(/when you send a message,?\s+.+?\s+(?:will|can) see your public info/i);
   if (notice) {
     element.__auraDmEmptySince ??= Date.now();

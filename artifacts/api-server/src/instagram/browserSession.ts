@@ -34,6 +34,7 @@ import {
   readGoogleChromeDmPendingContacts,
   recordGoogleChromeDmContacts,
   recordGoogleChromeDmPendingContacts,
+  findGoogleChromeDmUnavailableChat,
   inspectGoogleChromeDmHistory,
 } from "./googleChromeDmHistory";
 import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
@@ -6329,6 +6330,38 @@ export async function runGoogleChromeDm(
       );
       return { clicked, remaining };
     };
+    const skipUnavailableRecipient = async (candidate: { url: string; name: string }): Promise<boolean> => {
+      const recipientKey = googleChromeDmRecipientKey(candidate.url);
+      const pendingAttempt = !!recipientKey && pendingContacts.has(recipientKey);
+      markProcessed(candidate.url);
+      unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
+      result.skipped++;
+      logUserOutcome(
+        candidate,
+        "SKIPPED",
+        pendingAttempt
+          ? "Facebook says this chat is unavailable until the recipient next logs into Messenger. No new message was sent; the prior unconfirmed attempt remains pending."
+          : "Facebook says this chat is unavailable until the recipient next logs into Messenger. No message was sent.",
+      );
+      log(
+        `[googleChromeDm:${profileId}] ${profileKey(candidate.url)}: chat unavailable until the recipient next logs into Messenger; skipping only this user`,
+        "browser",
+      );
+      emit(`${candidate.name} cannot be messaged until they next log into Messenger; skipping this user and continuing.`, "step");
+      try {
+        await closeOpenChats(`${profileKey(candidate.url)}: chat unavailable, before returning to the Followers list`);
+        await returnToFollowersViewport(candidate.name);
+        return true;
+      } catch (error: any) {
+        result.failed++;
+        emit(
+          `Could not restore the Followers list after skipping ${candidate.name}; the run stopped ` +
+          `(${String(error?.message ?? error).slice(0, 160)}).`,
+          "fail",
+        );
+        return false;
+      }
+    };
     // The Followers tab must stay exactly where it is. Navigating it to a profile
     // and coming back re-renders the whole list from the top, which is why every
     // user used to cost a full re-scroll from the first row. Each selected profile
@@ -6897,6 +6930,13 @@ export async function runGoogleChromeDm(
         result.stopped = true;
         break;
       }
+      const unavailableBeforeComposer = await session.page
+        .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
+        .catch(() => false);
+      if (unavailableBeforeComposer) {
+        await skipUnavailableRecipient(candidate);
+        break;
+      }
 
       let composerHandle: any;
       const composerWaitStartedAt = Date.now();
@@ -6909,6 +6949,13 @@ export async function runGoogleChromeDm(
         );
       } catch {
         stopChatNetworkTrace?.();
+        const unavailableWithoutComposer = await session.page
+          .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
+          .catch(() => false);
+        if (unavailableWithoutComposer) {
+          await skipUnavailableRecipient(candidate);
+          break;
+        }
         result.failed++;
         log(
           `[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient composer was not found within ` +
@@ -7003,7 +7050,7 @@ export async function runGoogleChromeDm(
         const pendingAttempt = !!recipientKey && pendingContacts.has(recipientKey);
         stopChatNetworkTrace?.();
         stopChatNetworkTrace = null;
-        let history: "existing" | "empty" | false = false;
+        let history: "existing" | "empty" | "inaccessible" | false = false;
         const historyStartedAt = Date.now();
         // Facebook renders the new-thread notice a few seconds after the panel
         // opens, and the panel state then has to stay settled. A 3-second window
@@ -7029,6 +7076,10 @@ export async function runGoogleChromeDm(
           `history wait=${historyWaitMs}ms, pending=${pendingAttempt}, saved=${alreadyMessaged.has(recipientKey ?? "")}`,
           "browser",
         );
+        if (history === "inaccessible") {
+          await skipUnavailableRecipient(candidate);
+          break;
+        }
         if (history === "existing") {
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
           markProcessed(candidate.url);

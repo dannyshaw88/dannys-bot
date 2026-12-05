@@ -27,6 +27,8 @@ const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug
   };
   let registeredForNextNavigation;
   const mockPage = {
+    createCDPSession: async () => ({ send: async () => {}, detach: async () => {} }),
+    once: () => {},
     evaluateOnNewDocument: async callback => { registeredForNextNavigation = callback; },
     evaluate: async callback => callback(),
   };
@@ -796,8 +798,18 @@ globalThis.getComputedStyle = node => node.style;
   globalThis.document = { querySelectorAll: selector => chat.querySelectorAll(selector) };
   assert.equal(historyModule.inspectGoogleChromeDmHistory(editor, "Ele Meko"), "empty",
     "the explicit new-chat notice stays authoritative when unrelated profile details share the panel");
+  chat.innerText = "Maria Rodriguez Maria can't access this chat yet. You'll be able to send messages when Maria next logs into Messenger.";
+  assert.equal(historyModule.inspectGoogleChromeDmHistory(editor, "Maria Rodriguez"), "inaccessible",
+    "recognize Facebook's chat-unavailable notice separately from an empty conversation");
+  const notice = new Node("text", "Maria can't access this chat yet. You'll be able to send messages when Maria next logs into Messenger.");
+  notice.innerText = notice.label;
+  const unavailablePanel = new Node("container", "", [new Node("button", "Close chat"), notice]);
+  unavailablePanel.innerText = "Maria Rodriguez Maria can't access this chat yet. You'll be able to send messages when Maria next logs into Messenger.";
+  globalThis.document = { querySelectorAll: selector => selector === "body *" ? [notice] : [] };
+  assert.equal(historyModule.findGoogleChromeDmUnavailableChat("Maria Rodriguez"), true,
+    "detect the unavailable notice even when Facebook does not render a composer");
   globalThis.document = oldDocument;
-  console.log("PASS: Messenger's empty-chat notice is not blocked by profile-card text.");
+  console.log("PASS: Messenger's empty-chat notice and inaccessible-chat notice are distinguished.");
 }
 {
   const oldDocument = globalThis.document;
@@ -1184,6 +1196,8 @@ let scrollPages = [];
 const scrollLocations = [];
 let consecutiveEmptyScrolls = 0;
 let historyVerdict = "empty";
+let unavailableNoticeProfileIds = [];
+let composerUnavailableProfileIds = [];
 let screenshotHistoryOverride = "";
 let screenshotOcrUnavailable = false;
 let hideSentTextInScreenshot = false;
@@ -1257,6 +1271,9 @@ const page = {
         whatsappControlVisible: whatsappControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
       };
     }
+    if (fn === globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat) {
+      return unavailableNoticeProfileIds.some(id => location.includes(`id=${id}`));
+    }
     if (fn === globalThis.__chromeDmFixture.captureFollowersScroll) return captureFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.restoreFollowersScroll) return restoreFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.sentModule.clickGoogleChromeDmSend) return clickSendFixture();
@@ -1299,7 +1316,8 @@ const page = {
     }
     if (fn === globalThis.__chromeDmFixture.composerModule.findGoogleChromeDmComposer) {
       composerWaitTimeouts.push(options?.timeout);
-      if (globalThis.__chromeDmFixture.composerUnavailable) {
+      if (globalThis.__chromeDmFixture.composerUnavailable ||
+          composerUnavailableProfileIds.some(id => location.includes(`id=${id}`))) {
         throw new Error("Composer fixture did not render");
       }
       return wrap(editor);
@@ -1451,6 +1469,7 @@ const waitForGoogleChromeDmFollowersEnd = (probe, stopped, stableSamplesRequired
   globalThis.__chromeDmFixture.waitFollowersEnd(probe, stopped, stableSamplesRequired, async () => {});
 const setTimeout = callback => globalThis.setTimeout(callback, 0);
 const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
+const findGoogleChromeDmUnavailableChat = globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
 const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
 const diagnoseGoogleChromeDmMessageTarget = globalThis.__chromeDmFixture.diagnoseMessageTarget;
@@ -1469,6 +1488,7 @@ const installGoogleChromeDmBackgroundVisibility = async page => {
   await page.evaluateOnNewDocument(() => {});
   await page.evaluate(() => {});
 };
+const selectGoogleChromeDmTab = async () => "selected";
 const installGoogleChromePageInspector = async () => {};
 const buildUAMetadata = () => undefined;
 const pendingFileChoosers = new Map();
@@ -1784,6 +1804,40 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 }
 {
   fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=630", name: "Chat Unavailable" },
+    { url: "https://www.facebook.com/profile.php?id=631", name: "Next Recipient" },
+  ];
+  historyVerdict = "empty";
+  unavailableNoticeProfileIds = ["630"];
+  composerUnavailableProfileIds = ["630"];
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  const unavailable = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+  });
+  assert.equal(unavailable.sent, 1,
+    "an inaccessible Messenger chat must skip just that user and continue to the next recipient");
+  assert.equal(unavailable.skipped, 1);
+  assert.equal(unavailable.failed, 0);
+  assert.deepEqual(sentRecipientIds, ["631"], "never send to the inaccessible chat");
+  assert(unavailable.processedUrls.some(url => url.includes("id=630")),
+    "mark the inaccessible recipient handled for this run");
+  assert(events.includes("close"), "close the inaccessible chat before leaving its profile");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("chat unavailable until the recipient next logs into Messenger")),
+  "log the specific Facebook restriction as a per-user skip");
+  historyVerdict = "empty";
+  unavailableNoticeProfileIds = [];
+  composerUnavailableProfileIds = [];
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  console.log("PASS: an unavailable Messenger chat is closed and skipped, and the next user receives the message.");
+}
+{
+  fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=640", name: "Signup Only User" },
     { url: "https://www.facebook.com/profile.php?id=641", name: "Next Recipient" },
   ];
@@ -1931,8 +1985,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   console.log("PASS: an unresolved Message control is skipped when the live page proves the blue WhatsApp control.");
 }
 {
-  // If a profile tab cannot be opened, the run must fall back to the previous
-  // single-tab behaviour (and its browser-Back return) instead of failing.
+  // If a profile tab cannot be opened, do not send from the Followers tab.
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=690", name: "No Second Tab" }];
   historyVerdict = "empty";
   sentRecipientIds.length = 0;
@@ -1946,18 +1999,19 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
   });
   globalThis.__chromeDmFixture.browser.newPage = openTab;
-  assert.equal(singleTab.sent, 1, "a run without a profile tab still sends");
-  assert.equal(singleTab.failed, 0);
-  assert.equal(followersReturnCount - returnsBeforeFallback, 1,
-    "fall back to returning through browser Back when no profile tab can be opened");
+  assert.equal(singleTab.sent, 0, "a run without a profile tab must not send from the Followers tab");
+  assert.equal(singleTab.failed, 1);
+  assert.equal(followersReturnCount - returnsBeforeFallback, 0,
+    "do not navigate the Followers tab when a dedicated profile tab cannot be opened");
+  assert(!events.includes("send"), "no message can be sent when recipient-tab creation failed");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("working in the Followers tab instead")),
-  "log the single-tab fallback");
+    line.includes("Followers tab was left untouched")),
+  "log that the Followers tab stayed untouched");
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
-  console.log("PASS: a run that cannot open a profile tab falls back to the single-tab return.");
+  console.log("PASS: a run that cannot open a profile tab fails closed without sending from the Followers tab.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=650", name: "Stuck Chat User" }];

@@ -76,3 +76,7 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - When a Facebook list refresh reports a detached frame or destroyed execution context, reload the configured list and restore its saved position before continuing; do not let the subsequent scroll call abort the entire batch.
 - **Why:** a long minimized run reached 2/3 messages, then a frame detach during refresh escaped the refresh handler and aborted the full run.
 - **How to apply:** limit recovery to source-page reads/navigation and never repeat the prior message action.
+
+- Facebook can open a recipient chat that explicitly says the person cannot access the chat until their next Messenger login, without rendering any composer. Detect the exact notice on the visible recipient chat panel before waiting for a composer, then close the panel/tab, mark only that user handled, and continue to the next user.
+- **Why:** the normal composer wait timed out on this Facebook notice and stopped the Google Chrome DM run.
+- **How to apply:** require both the unavailable-chat text and the recipient identity within a visible panel with its own close control; never send, and do not mistake it for an empty conversation.

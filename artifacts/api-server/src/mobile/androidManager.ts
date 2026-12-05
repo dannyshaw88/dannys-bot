@@ -12371,24 +12371,70 @@ export async function dumpUiWithIme(serial: string): Promise<{ xml: string; imeI
   // Try --include-ime first (Android 6+ / uiautomator 2.x)
   const tmpDev  = "/sdcard/equinox_ui_dump_ime.xml";
   const tmpHost = path.join(os.tmpdir(), `equinox-ui-ime-${serial.replace(/[^a-z0-9]/gi, "-")}.xml`);
+  const runAdb = (
+    args: string[],
+    timeoutMs: number,
+  ): Promise<{ exitCode: number | null; output: string; timedOut: boolean }> =>
+    new Promise(resolve => {
+      let settled = false;
+      let output = "";
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (exitCode: number | null, timedOut: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve({ exitCode, output: output.slice(0, 800), timedOut });
+      };
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(adb, args, { stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        output = error instanceof Error ? error.message : String(error);
+        finish(null, false);
+        return;
+      }
+      child.stdout?.on("data", chunk => {
+        if (output.length < 800) output += chunk.toString("utf8").slice(0, 800 - output.length);
+      });
+      child.stderr?.on("data", chunk => {
+        if (output.length < 800) output += chunk.toString("utf8").slice(0, 800 - output.length);
+      });
+      child.once("error", error => {
+        output += error.message;
+        finish(null, false);
+      });
+      child.once("close", code => finish(code, false));
+      timer = setTimeout(() => {
+        try { child.kill(); } catch { /**/ }
+        finish(null, true);
+      }, timeoutMs);
+    });
 
+  // Both copies must be removed before capture. uiautomator may exit 0 without
+  // writing a new file when it cannot reach an idle state; adb pull can also
+  // leave a prior host file untouched on failure.
+  try { fs.unlinkSync(tmpHost); } catch { /**/ }
+  const dumpResult = await runAdb(
+    ["-s", serial, "shell", `rm -f ${tmpDev} && uiautomator dump --include-ime ${tmpDev}`],
+    9000,
+  );
+  const dumpFailed =
+    dumpResult.exitCode !== 0 ||
+    dumpResult.timedOut ||
+    /\berror\b|could not get idle state|null root node|no such file/i.test(dumpResult.output);
   let imeXml = "";
-  await new Promise<void>((resolve) => {
-    const child = spawn(adb, ["-s", serial, "shell", "uiautomator", "dump", "--include-ime", tmpDev], { stdio: "ignore" });
-    const t = setTimeout(() => { try { child.kill(); } catch { /**/ } resolve(); }, 9000);
-    child.on("close", () => { clearTimeout(t); resolve(); });
-    child.on("error", () => { clearTimeout(t); resolve(); });
-  });
-  await new Promise<void>((resolve) => {
-    const child = spawn(adb, ["-s", serial, "pull", tmpDev, tmpHost], { stdio: "ignore" });
-    const t = setTimeout(() => { try { child.kill(); } catch { /**/ } resolve(); }, 6000);
-    child.on("close", () => { clearTimeout(t); resolve(); });
-    child.on("error", () => { clearTimeout(t); resolve(); });
-  });
-  try { imeXml = fs.readFileSync(tmpHost, "utf8"); fs.unlinkSync(tmpHost); } catch { /**/ }
+  if (!dumpFailed) {
+    try { fs.unlinkSync(tmpHost); } catch { /**/ }
+    const pullResult = await runAdb(["-s", serial, "pull", tmpDev, tmpHost], 6000);
+    if (pullResult.exitCode === 0 && !pullResult.timedOut) {
+      try { imeXml = fs.readFileSync(tmpHost, "utf8"); } catch { /**/ }
+    }
+  }
+  try { fs.unlinkSync(tmpHost); } catch { /**/ }
 
   // A valid dump always ends with </hierarchy>. If it's missing or empty the
-  // flag isn't supported on this device → fall back to the standard dump.
+  // flag isn't supported on this device, or the dump failed: use the validated
+  // regular dump path rather than returning a stale or partial tree.
   if (imeXml && imeXml.includes("</hierarchy>")) {
     // Keep the combined dump in the same diagnostic stream as ordinary dumps.
     // This is the only dump that can explain a visible keyboard that is absent
@@ -12397,6 +12443,12 @@ export async function dumpUiWithIme(serial: string): Promise<{ xml: string; imeI
     return { xml: imeXml, imeIncluded: true };
   }
 
+  if (dumpFailed || !imeXml) {
+    logger.warn(
+      { serial, exitCode: dumpResult.exitCode, timedOut: dumpResult.timedOut, output: dumpResult.output.slice(0, 240) },
+      "[mobile-dump] include-IME Inspect dump failed; falling back to validated UI dump",
+    );
+  }
   const fallback = await _uiDump(adb, serial);
   return { xml: fallback, imeIncluded: false };
 }
