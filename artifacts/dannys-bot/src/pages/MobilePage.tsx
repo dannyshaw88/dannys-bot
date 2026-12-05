@@ -3736,14 +3736,19 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
     const friendAddLabels = friendNodes.filter(isAddLabel);
     const friendPlaceholders = friendNodes.filter(isAddPlaceholder);
     const invitePlaceholders = inviteNodes.filter(isAddPlaceholder);
+    const friendClickableNodeCount = friendNodes.filter(node => node.clickable).length;
+    const clickablePlaceholderCount = friendPlaceholders.filter(node => node.clickable).length;
     return {
       friendStartY,
       inviteStartY,
       hasFriendHeading: !!friendHeading,
+      hasInviteHeading: !!inviteHeading,
       friendRowCount: rowCount([...friendAddLabels, ...friendPlaceholders]),
       actionLabelCount: rowCount(friendAddLabels),
       placeholderCount: rowCount(friendPlaceholders),
       invitePlaceholderCount: rowCount(invitePlaceholders),
+      friendClickableNodeCount,
+      clickablePlaceholderCount,
     };
   }, [inspectNodes]);
 
@@ -4219,16 +4224,22 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
                   <div className="sticky top-0 z-10 px-2 py-1 border-b border-amber-400/20 bg-amber-950/90 text-[7px] text-amber-100/80">
                     <div className="font-bold text-amber-200">All Contacts hierarchy inspection</div>
                     <div>
-                      “Already on Snapchat” rows: {allContactsInspectSummary.friendRowCount}
+                      Captured “Already on Snapchat” rows: {allContactsInspectSummary.friendRowCount}
                       {" · "}
-                      proper Add-label rows: {allContactsInspectSummary.actionLabelCount}
+                      actual Add-label rows: {allContactsInspectSummary.actionLabelCount}
                       {" · "}
                       add_button placeholder rows: {allContactsInspectSummary.placeholderCount}
                       {" · "}
-                      Invite-only placeholders excluded: {allContactsInspectSummary.invitePlaceholderCount}
+                      clickable nodes in section: {allContactsInspectSummary.friendClickableNodeCount}
+                      {" · "}
+                      clickable placeholders: {allContactsInspectSummary.clickablePlaceholderCount}
+                      {" · "}
+                      {allContactsInspectSummary.hasInviteHeading
+                        ? `Invite-only placeholders excluded: ${allContactsInspectSummary.invitePlaceholderCount}`
+                        : "Invite section not present in this captured tree"}
                     </div>
-                    {allContactsInspectSummary.actionLabelCount === 0 && (
-                      <div>The Invite to Snapchat section is excluded from Add-node search. This tree exposes no properly labeled Add node in the Already on Snapchat section.</div>
+                    {allContactsInspectSummary.friendClickableNodeCount === 0 && (
+                      <div>This capture has no clickable accessibility nodes in the “Already on Snapchat” rows. The visible Add controls are not exposed as tappable nodes in this tree.</div>
                     )}
                     <button
                       type="button"
