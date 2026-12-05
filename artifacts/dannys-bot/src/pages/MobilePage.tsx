@@ -358,6 +358,8 @@ type InspectNode = {
   bounds: string; boundsRaw: [number,number,number,number];
   center: { x: number; y: number };
   clickable: boolean; focusable: boolean; focused: boolean; area: number;
+  depth?: number; parentIndex?: number | null; childCount?: number;
+  attributes?: Record<string, string>;
 };
 type InspectResult = {
   ok: boolean; nodes: InspectNode[]; screenW: number; screenH: number;
@@ -3692,6 +3694,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
   const [inspectTab,     setInspectTab]     = useState<'tree' | 'scan'>('tree');
   const [inspectNodes,   setInspectNodes]   = useState<InspectNode[] | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectFilter, setInspectFilter] = useState("");
   const [imeIncluded,    setImeIncluded]    = useState<boolean | null>(null);
   const [mirrorHoveredIdx, setMirrorHoveredIdx] = useState<number | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
@@ -3705,6 +3708,52 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
   const scanImgRef  = useRef<HTMLImageElement>(null);
   const pinInputRef = useRef<HTMLInputElement>(null);
 
+  const visibleInspectNodes = useMemo(() => {
+    if (!inspectNodes) return [];
+    const query = inspectFilter.trim().toLocaleLowerCase();
+    if (!query) return inspectNodes;
+    const byIndex = new Map(inspectNodes.map(node => [node.index, node]));
+    const included = new Set<number>();
+    const includeAncestors = (node: InspectNode) => {
+      let parentIndex = node.parentIndex ?? null;
+      while (parentIndex !== null && !included.has(parentIndex)) {
+        included.add(parentIndex);
+        parentIndex = byIndex.get(parentIndex)?.parentIndex ?? null;
+      }
+    };
+    const matches = inspectNodes.filter(node => {
+      const searchable = [
+        node.cls, node.resourceId, node.contentDesc, node.text,
+        JSON.stringify(node.attributes ?? {}),
+      ].join(" ").toLocaleLowerCase();
+      return searchable.includes(query);
+    });
+    for (const node of matches) {
+      if (node.index !== undefined) included.add(node.index);
+      includeAncestors(node);
+      if (node.parentIndex !== null && node.parentIndex !== undefined) {
+        for (const sibling of inspectNodes) {
+          if (sibling.parentIndex === node.parentIndex && sibling.index !== undefined) {
+            included.add(sibling.index);
+            includeAncestors(sibling);
+          }
+        }
+      }
+    }
+    return inspectNodes.filter(node => node.index !== undefined && included.has(node.index));
+  }, [inspectNodes, inspectFilter]);
+
+  const allContactsInspectSummary = useMemo(() => {
+    if (!inspectNodes?.some(node => /^all\s+contacts$/i.test(node.text.trim()))) return null;
+    const actionLabels = inspectNodes.filter(node =>
+      /^add$/i.test(node.text.trim()) || /^add$/i.test(node.contentDesc.trim()),
+    );
+    const placeholders = inspectNodes.filter(node =>
+      /^(?:add_button|add button)$/i.test(node.text.trim() || node.contentDesc.trim()),
+    );
+    return { actionLabelCount: actionLabels.length, placeholderCount: placeholders.length };
+  }, [inspectNodes]);
+
   // Auto-fetch the full accessibility tree whenever inspect mode is entered.
   useEffect(() => {
     if (!inspectMode || !phone) {
@@ -3713,6 +3762,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       setScanImage(null);
       setCustomPins([]);
       setPendingPin(null);
+      setInspectFilter("");
       setInspectTab('tree');
       return;
     }
@@ -3817,8 +3867,13 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
     const lines: string[] = [];
     if (inspectNodes?.length) {
       lines.push(`── UIAutomator Tree — ${inspectNodes.length} nodes ──`);
-      inspectNodes.forEach(n =>
-        lines.push(`[${n.index ?? "?"}] clickable=${n.clickable} focusable=${n.focusable} focused=${n.focused} ${n.cls}${n.resourceId ? `  id="${n.resourceId}"` : ""}${n.contentDesc ? `  desc="${n.contentDesc}"` : ""}${n.text ? `  text="${n.text}"` : ""}  ${n.bounds}  center=(${n.center.x},${n.center.y})`)
+       inspectNodes.forEach(n =>
+        lines.push(
+          `${"  ".repeat(Math.min(n.depth ?? 0, 12))}[${n.index ?? "?"}] depth=${n.depth ?? "?"} parent=${n.parentIndex ?? "root"} children=${n.childCount ?? "?"} ` +
+          `clickable=${n.clickable} focusable=${n.focusable} focused=${n.focused} ${n.cls}` +
+          `${n.resourceId ? `  id="${n.resourceId}"` : ""}${n.contentDesc ? `  desc="${n.contentDesc}"` : ""}${n.text ? `  text="${n.text}"` : ""}  ` +
+          `${n.bounds}  center=(${n.center.x},${n.center.y}) attrs=${JSON.stringify(n.attributes ?? {})}`,
+        )
       );
     }
     if (customPins.length) {
@@ -4066,6 +4121,16 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
                 ⌨ {imeIncluded ? "kbd" : "no kbd"}
               </span>
             )}
+            {inspectTab === 'tree' && (
+              <input
+                value={inspectFilter}
+                onChange={event => setInspectFilter(event.target.value)}
+                placeholder="Filter nodes…"
+                aria-label="Filter accessibility nodes"
+                title="Search node labels, IDs, classes, and raw attributes"
+                className="ml-1 min-w-0 w-28 px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[8px] text-white/80 placeholder:text-white/25 outline-none focus:border-blue-400/50"
+              />
+            )}
 
             {/* Context actions */}
             <div className="flex gap-1 ml-auto shrink-0">
@@ -4112,14 +4177,40 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
               </div>
             )}
             {!inspectLoading && inspectNodes && inspectNodes.length > 0 && (
-              <div ref={treeRef} className="flex-1 overflow-y-auto">
-                {inspectNodes.map(n => {
+              <div ref={treeRef} className="flex-1 min-h-0 overflow-y-auto">
+                {allContactsInspectSummary && (
+                  <div className="sticky top-0 z-10 px-2 py-1 border-b border-amber-400/20 bg-amber-950/90 text-[7px] text-amber-100/80">
+                    <div className="font-bold text-amber-200">All Contacts hierarchy inspection</div>
+                    <div>
+                      Nodes labeled “Add”: {allContactsInspectSummary.actionLabelCount}
+                      {" · "}
+                      “add_button” placeholders: {allContactsInspectSummary.placeholderCount}
+                    </div>
+                    {allContactsInspectSummary.actionLabelCount === 0 && (
+                      <div>The current Android accessibility tree exposes no node labeled “Add”. Filter for “add_button” to inspect the reported nodes and their parent/child attributes.</div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setInspectFilter("add")}
+                      className="mt-0.5 rounded border border-amber-300/20 px-1.5 py-0.5 text-[7px] text-amber-200 hover:bg-amber-400/10"
+                    >
+                      Find Add-related nodes
+                    </button>
+                  </div>
+                )}
+                {inspectFilter.trim() && (
+                    <div className="px-2 py-0.5 bg-blue-950/90 text-[7px] text-blue-200/70">
+                    Showing {visibleInspectNodes.length} of {inspectNodes.length} nodes with matching parents and siblings
+                  </div>
+                )}
+                {visibleInspectNodes.map(n => {
                   const isHovered = n.index === mirrorHoveredIdx;
                   return (
                     <div
                       key={n.index}
                       data-node-idx={n.index}
-                      className={`px-2 py-1 border-b border-white/4 cursor-default select-none transition-colors ${isHovered ? "bg-blue-500/20 border-l-2 border-l-blue-400" : "hover:bg-white/5"}`}
+                      style={{ paddingLeft: `${8 + Math.min(n.depth ?? 0, 12) * 6}px` }}
+                      className={`pr-2 py-1 border-b border-white/4 cursor-default select-none transition-colors ${isHovered ? "bg-blue-500/20 border-l-2 border-l-blue-400" : "hover:bg-white/5"}`}
                       onMouseEnter={() => liveCanvasRef.current?.setForcedHighlight(n.boundsRaw)}
                       onMouseLeave={() => liveCanvasRef.current?.setForcedHighlight(null)}
                     >
@@ -4133,10 +4224,16 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
                       </div>
                       {isHovered && (
                         <div className="text-white/30 text-[7px] mt-0.5 pl-8">
-                          {n.bounds}
+                          {n.bounds} · depth={n.depth ?? "?"} · parent={n.parentIndex ?? "root"} · children={n.childCount ?? "?"}
                           {n.contentDesc && n.resourceId && <span className="ml-2 text-lime-300/60">desc="{n.contentDesc}"</span>}
                           {n.text        && n.resourceId && <span className="ml-2 text-sky-300/60">text="{n.text}"</span>}
                         </div>
+                      )}
+                      {isHovered && n.attributes && (
+                        <details className="mt-0.5 pl-8 text-[7px] text-white/40">
+                          <summary className="cursor-pointer hover:text-white/70">All raw accessibility attributes</summary>
+                          <pre className="mt-1 whitespace-pre-wrap break-all text-emerald-200/60">{JSON.stringify(n.attributes, null, 2)}</pre>
+                        </details>
                       )}
                     </div>
                   );
@@ -4144,7 +4241,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
               </div>
             )}
             <div className="px-2 py-0.5 border-t border-white/4 shrink-0">
-              <span className="text-[7px] text-white/15">Hover row → highlight on mirror · Hover mirror → row scrolls here · ● tappable · ○ view-only</span>
+              <span className="text-[7px] text-white/15">Filter labels/attributes · Indent shows hierarchy · Hover row → highlight bounds · ● tappable · ○ view-only</span>
             </div>
           </>}
 

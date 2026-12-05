@@ -11640,32 +11640,72 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         bounds: string; boundsRaw: [number,number,number,number];
         center: { x: number; y: number };
         clickable: boolean; focusable: boolean; focused: boolean; area: number;
+        depth: number; parentIndex: number | null; childCount: number;
+        attributes: Record<string, string>;
       }
       const nodes: AllNode[] = [];
-      const nodeRe = /<node\s([^>]+?)\s*\/?>/g;
+      const nodeRe = /<\/node\s*>|<node\b([^>]*?)>/g;
+      const nodeStack: Array<number | null> = [];
       let m2: RegExpExecArray | null;
       let idx = 0;
       while ((m2 = nodeRe.exec(xml)) !== null) {
-        const attrs = m2[1];
-        const bm = attrs.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-        if (!bm) continue;
+        if (m2[0].startsWith("</")) {
+          nodeStack.pop();
+          continue;
+        }
+        const attrs = (m2[1] ?? "").replace(/\/\s*$/, "");
+        const selfClosing = /\/\s*>$/.test(m2[0]);
+        const parsedAttributes: Record<string, string> = {};
+        const attributeRe = /([\w:-]+)="([^"]*)"/g;
+        let attributeMatch: RegExpExecArray | null;
+        while ((attributeMatch = attributeRe.exec(attrs)) !== null) {
+          parsedAttributes[attributeMatch[1]] = attributeMatch[2]
+            .replace(/&quot;/g, "\"")
+            .replace(/&apos;/g, "'")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&amp;/g, "&")
+            .replace(/&#(\d+);/g, (_entity, code: string) => String.fromCodePoint(Number(code)))
+            .replace(/&#x([\da-f]+);/gi, (_entity, code: string) => String.fromCodePoint(parseInt(code, 16)));
+        }
+        const bm = parsedAttributes.bounds?.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/);
+        if (!bm) {
+          if (!selfClosing) nodeStack.push(null);
+          continue;
+        }
         const [x1, y1, x2, y2] = [bm[1], bm[2], bm[3], bm[4]].map(Number);
-        if (x2 - x1 < 2 || y2 - y1 < 2) continue;
-        const get = (attr: string) => { const a = attrs.match(new RegExp(`${attr}="([^"]*)"`)); return a ? a[1] : ""; };
+        if (x2 < x1 || y2 < y1) {
+          if (!selfClosing) nodeStack.push(null);
+          continue;
+        }
+        const index = idx++;
+        const parentIndex = nodeStack.slice().reverse().find((parent): parent is number => parent !== null) ?? null;
         nodes.push({
-          index: idx++,
-          cls:         get("class").replace(/^.*\./, ""),
-          resourceId:  get("resource-id").replace(/^[^/]+\//, ""),
-          contentDesc: get("content-desc"),
-          text:        get("text"),
+          index,
+          cls:         (parsedAttributes.class ?? "").replace(/^.*\./, ""),
+          resourceId:  (parsedAttributes["resource-id"] ?? "").replace(/^[^/]+\//, ""),
+          contentDesc: parsedAttributes["content-desc"] ?? "",
+          text:        parsedAttributes.text ?? "",
           bounds:      `[${x1},${y1}][${x2},${y2}]`,
           boundsRaw:   [x1, y1, x2, y2],
           center:      { x: Math.round((x1+x2)/2), y: Math.round((y1+y2)/2) },
-          clickable:   get("clickable") === "true",
-          focusable:   get("focusable") === "true",
-          focused:     get("focused") === "true",
+          clickable:   parsedAttributes.clickable === "true",
+          focusable:   parsedAttributes.focusable === "true",
+          focused:     parsedAttributes.focused === "true",
           area:        (x2-x1) * (y2-y1),
+          depth:       nodeStack.length,
+          parentIndex,
+          childCount:  0,
+          attributes:  parsedAttributes,
         });
+        if (!selfClosing) nodeStack.push(index);
+      }
+      const nodesByIndex = new Map(nodes.map(node => [node.index, node]));
+      for (const node of nodes) {
+        if (node.parentIndex !== null) {
+          const parent = nodesByIndex.get(node.parentIndex);
+          if (parent) parent.childCount++;
+        }
       }
       res.json({ ok: true, nodes, screenW: W, screenH: H, imeIncluded });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
