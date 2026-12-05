@@ -3708,10 +3708,58 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
   const scanImgRef  = useRef<HTMLImageElement>(null);
   const pinInputRef = useRef<HTMLInputElement>(null);
 
+  const allContactsInspectSummary = useMemo(() => {
+    if (!inspectNodes?.some(node => /^all\s+contacts$/i.test(node.text.trim()))) return null;
+    const friendHeading = inspectNodes.find(node =>
+      /^already on snapchat$/i.test(node.text.trim() || node.contentDesc.trim()),
+    );
+    const inviteHeading = inspectNodes.find(node =>
+      /^invite to snapchat$/i.test(node.text.trim() || node.contentDesc.trim()),
+    );
+    const friendStartY = friendHeading?.boundsRaw[3] ?? null;
+    const inviteStartY = inviteHeading?.boundsRaw[1] ?? Number.POSITIVE_INFINITY;
+    const isFriendSectionNode = (node: InspectNode) =>
+      friendStartY !== null &&
+      node.boundsRaw[3] > friendStartY &&
+      node.boundsRaw[1] < inviteStartY;
+    const isAddLabel = (node: InspectNode) =>
+      /^add$/i.test(node.text.trim()) || /^add$/i.test(node.contentDesc.trim());
+    const isAddPlaceholder = (node: InspectNode) =>
+      /^(?:add_button|add button)$/i.test(node.text.trim() || node.contentDesc.trim());
+    const rowCount = (nodes: InspectNode[]) => new Set(
+      nodes.map(node => node.parentIndex ?? node.index ?? `node-${node.boundsRaw.join(",")}`),
+    ).size;
+    const friendNodes = inspectNodes.filter(isFriendSectionNode);
+    const inviteNodes = inviteHeading
+      ? inspectNodes.filter(node => node.boundsRaw[1] >= inviteHeading.boundsRaw[3])
+      : [];
+    const friendAddLabels = friendNodes.filter(isAddLabel);
+    const friendPlaceholders = friendNodes.filter(isAddPlaceholder);
+    const invitePlaceholders = inviteNodes.filter(isAddPlaceholder);
+    return {
+      friendStartY,
+      inviteStartY,
+      hasFriendHeading: !!friendHeading,
+      friendRowCount: rowCount([...friendAddLabels, ...friendPlaceholders]),
+      actionLabelCount: rowCount(friendAddLabels),
+      placeholderCount: rowCount(friendPlaceholders),
+      invitePlaceholderCount: rowCount(invitePlaceholders),
+    };
+  }, [inspectNodes]);
+
   const visibleInspectNodes = useMemo(() => {
     if (!inspectNodes) return [];
     const query = inspectFilter.trim().toLocaleLowerCase();
     if (!query) return inspectNodes;
+    const addSearchOnAllContacts = !!allContactsInspectSummary && query.includes("add");
+    const inFriendAddSection = (node: InspectNode) =>
+      allContactsInspectSummary?.hasFriendHeading === true &&
+      allContactsInspectSummary.friendStartY !== null &&
+      node.boundsRaw[3] > allContactsInspectSummary.friendStartY &&
+      node.boundsRaw[1] < allContactsInspectSummary.inviteStartY;
+    const searchNodes = addSearchOnAllContacts
+      ? inspectNodes.filter(inFriendAddSection)
+      : inspectNodes;
     const byIndex = new Map(inspectNodes.map(node => [node.index, node]));
     const included = new Set<number>();
     const includeAncestors = (node: InspectNode) => {
@@ -3721,7 +3769,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
         parentIndex = byIndex.get(parentIndex)?.parentIndex ?? null;
       }
     };
-    const matches = inspectNodes.filter(node => {
+    const matches = searchNodes.filter(node => {
       const searchable = [
         node.cls, node.resourceId, node.contentDesc, node.text,
         JSON.stringify(node.attributes ?? {}),
@@ -3732,7 +3780,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       if (node.index !== undefined) included.add(node.index);
       includeAncestors(node);
       if (node.parentIndex !== null && node.parentIndex !== undefined) {
-        for (const sibling of inspectNodes) {
+        for (const sibling of searchNodes) {
           if (sibling.parentIndex === node.parentIndex && sibling.index !== undefined) {
             included.add(sibling.index);
             includeAncestors(sibling);
@@ -3741,18 +3789,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       }
     }
     return inspectNodes.filter(node => node.index !== undefined && included.has(node.index));
-  }, [inspectNodes, inspectFilter]);
-
-  const allContactsInspectSummary = useMemo(() => {
-    if (!inspectNodes?.some(node => /^all\s+contacts$/i.test(node.text.trim()))) return null;
-    const actionLabels = inspectNodes.filter(node =>
-      /^add$/i.test(node.text.trim()) || /^add$/i.test(node.contentDesc.trim()),
-    );
-    const placeholders = inspectNodes.filter(node =>
-      /^(?:add_button|add button)$/i.test(node.text.trim() || node.contentDesc.trim()),
-    );
-    return { actionLabelCount: actionLabels.length, placeholderCount: placeholders.length };
-  }, [inspectNodes]);
+  }, [inspectNodes, inspectFilter, allContactsInspectSummary]);
 
   // Auto-fetch the full accessibility tree whenever inspect mode is entered.
   useEffect(() => {
@@ -4182,19 +4219,24 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
                   <div className="sticky top-0 z-10 px-2 py-1 border-b border-amber-400/20 bg-amber-950/90 text-[7px] text-amber-100/80">
                     <div className="font-bold text-amber-200">All Contacts hierarchy inspection</div>
                     <div>
-                      Nodes labeled “Add”: {allContactsInspectSummary.actionLabelCount}
+                      “Already on Snapchat” rows: {allContactsInspectSummary.friendRowCount}
                       {" · "}
-                      “add_button” placeholders: {allContactsInspectSummary.placeholderCount}
+                      proper Add-label rows: {allContactsInspectSummary.actionLabelCount}
+                      {" · "}
+                      add_button placeholder rows: {allContactsInspectSummary.placeholderCount}
+                      {" · "}
+                      Invite-only placeholders excluded: {allContactsInspectSummary.invitePlaceholderCount}
                     </div>
                     {allContactsInspectSummary.actionLabelCount === 0 && (
-                      <div>The current Android accessibility tree exposes no node labeled “Add”. Filter for “add_button” to inspect the reported nodes and their parent/child attributes.</div>
+                      <div>The Invite to Snapchat section is excluded from Add-node search. This tree exposes no properly labeled Add node in the Already on Snapchat section.</div>
                     )}
                     <button
                       type="button"
                       onClick={() => setInspectFilter("add")}
+                      disabled={!allContactsInspectSummary.hasFriendHeading}
                       className="mt-0.5 rounded border border-amber-300/20 px-1.5 py-0.5 text-[7px] text-amber-200 hover:bg-amber-400/10"
                     >
-                      Find Add-related nodes
+                      Find Add nodes in Already on Snapchat
                     </button>
                   </div>
                 )}
