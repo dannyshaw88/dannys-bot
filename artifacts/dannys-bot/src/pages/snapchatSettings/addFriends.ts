@@ -5,6 +5,7 @@ export type AddFriendsSettings = {
   delayMinSeconds: number;
   delayMaxSeconds: number;
   skipAdded: boolean;
+  fromAllContacts: boolean;
   maxFollowsEnabled: boolean;
   maxFollowsMin: number;
   maxFollowsMax: number;
@@ -23,6 +24,7 @@ export const addFriendsSettingsDefault: AddFriendsSettings = {
   delayMinSeconds: 1,
   delayMaxSeconds: 3,
   skipAdded: false,
+  fromAllContacts: false,
   maxFollowsEnabled: false,
   maxFollowsMin: 50,
   maxFollowsMax: 100,

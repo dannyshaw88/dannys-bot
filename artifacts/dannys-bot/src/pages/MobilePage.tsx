@@ -6448,6 +6448,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "delay", label: "Delay between actions (s)", fields: ["delayMinSeconds", "delayMaxSeconds"] },
     { key: "maxFollows", label: "Max Follows", fields: ["maxFollowsEnabled", "maxFollowsMin", "maxFollowsMax"] },
     { key: "skipAdded", label: "Skip Added", fields: ["skipAdded"] },
+    { key: "fromAllContacts", label: "From All Contacts", fields: ["fromAllContacts"] },
     { key: "dismissNonEnglish", label: "Dismiss Non-English", fields: ["dismissNonEnglish"] },
     {
       key: "avoidUsersContaining",

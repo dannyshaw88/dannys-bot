@@ -62,11 +62,19 @@ function recordForwardSwipePace(serial: string, fingerTravel: number, durationMs
   );
 }
 
-export function findFriendsRows(nodes: UiNode[]): UiNode[] {
-  const titleIndex = nodes.findIndex(node =>
+export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
+  return nodes.find(node =>
     shortResourceId(node) === "section-title" &&
     [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
+  ) ?? nodes.find(node =>
+    !node.clickable &&
+    [node.text, node.desc].some(value => /^all contacts$/i.test(value.trim())),
   );
+}
+
+export function findFriendsRows(nodes: UiNode[]): UiNode[] {
+  const heading = findFriendListHeading(nodes);
+  const titleIndex = heading ? nodes.indexOf(heading) : -1;
   if (titleIndex < 0) return [];
   const nextSectionIndex = nodes.findIndex((node, index) =>
     index > titleIndex &&
@@ -374,10 +382,7 @@ export async function scrollAddFriendsListOneSlot(
 ): Promise<boolean> {
   let activeNodes = nodes;
   let initialRows = findFriendsRows(activeNodes);
-  let title = activeNodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  );
+  let title = findFriendListHeading(activeNodes);
   const safeTop = Math.ceil(screenHeight * 0.12);
   const safeBottom = Math.floor(screenHeight * 0.82);
   let listTop = title?.bounds[3] ?? 0;
@@ -397,10 +402,7 @@ export async function scrollAddFriendsListOneSlot(
     await context.sleep(350, "exact");
     activeNodes = (await replayIO.dump(context.serial)).nodes;
     initialRows = findFriendsRows(activeNodes);
-    title = activeNodes.find(node =>
-      shortResourceId(node) === "section-title" &&
-      [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-    );
+    title = findFriendListHeading(activeNodes);
     listTop = title?.bounds[3] ?? 0;
     visibleRows = initialRows.filter(row =>
       row.bounds[1] > Math.max(listTop, safeTop) &&
@@ -443,10 +445,7 @@ export async function scrollAddFriendsListOneSlot(
     expectedNextTop += headingBottom - priorHeadingBottom!;
   }
   const refreshHeadingTarget = (source: UiNode[]) => {
-    const liveTitle = source.find(node =>
-      shortResourceId(node) === "section-title" &&
-      [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-    );
+    const liveTitle = findFriendListHeading(source);
     // RecyclerView can retain off-screen section nodes. They are not the
     // visible pinned header and must never drag the target above the viewport.
     if (!liveTitle || liveTitle.bounds[3] < safeTop || headingBottom < safeTop) return;
@@ -694,10 +693,7 @@ export async function alignAddFriendsContactToTop(
   const tolerance = Math.max(18, Math.round(screenHeight * 0.012));
   const maximumTravel = Math.max(minimumTravel, Math.round(screenHeight * 0.25));
   let currentNodes = nodes;
-  const title = currentNodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  );
+  const title = findFriendListHeading(currentNodes);
   if (!title) {
     context.onLog(`Add Friends: Find friends heading was not exposed before acting on ${friendName}.`);
     return false;
@@ -824,10 +820,7 @@ export async function alignFirstAddFriendsContactToTop(
   previousRowHeight?: number,
   replayIO: AddFriendsScrollReplayIO = realReplayIO,
 ): Promise<boolean> {
-  const title = nodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  );
+  const title = findFriendListHeading(nodes);
   const safeTop = Math.ceil(screenHeight * 0.12);
   const safeBottom = Math.floor(screenHeight * 0.82);
   const listTop = title?.bounds[3] ?? 0;

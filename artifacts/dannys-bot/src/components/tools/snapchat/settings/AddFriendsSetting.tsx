@@ -67,6 +67,13 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
         <div className="ml-[163px] min-w-0">
           <div className="flex w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap">
             <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
+              <input type="checkbox" checked={value.fromAllContacts === true}
+                onChange={event => onUpdate({ fromAllContacts: event.target.checked })}
+                disabled={loading || !value.enabled} className="h-4 w-4 accent-primary"
+                data-testid="checkbox-from-all-contacts" />
+              From All Contacts
+            </label>
+            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
               <input type="checkbox" checked={value.maxFollowsEnabled ?? false}
                 onChange={event => onUpdate({ maxFollowsEnabled: event.target.checked })}
                 disabled={loading || !value.enabled} className="h-4 w-4 accent-primary"

@@ -3,11 +3,13 @@ import path from "node:path";
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { hasSnapchatChatComposer, openAddFriendsForSuggestions } from "../navigation/openAddFriends";
+import { openAllContacts } from "../navigation/openAllContacts";
 import { handleFriendRequestLimit } from "../navigation/handleFriendRequestCooldown";
 import {
   alignAddFriendsContactToTop,
   scrollAddFriendsListOneSlot,
   findFriendsRows,
+  findFriendListHeading,
   revealAddFriendsSuggestions,
 } from "../navigation/scrollAddFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
@@ -198,6 +200,31 @@ function recordAddedFriendName(displayName: string): void {
 }
 
 export async function runAddFriends(context: SnapchatContext): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
+  let enteredAllContacts = false;
+  const openFriendList = async () => {
+    if (!await openAddFriendsForSuggestions(context)) return false;
+    if (!context.tools.addFriends.fromAllContacts) return true;
+    return openAllContacts(context, () => { enteredAllContacts = true; });
+  };
+  try {
+    return await runAddFriendsFromList(context, openFriendList);
+  } finally {
+    if (enteredAllContacts) {
+      try {
+        await android.keyevent(context.serial, 4);
+        await context.sleep(200, "exact");
+        context.onLog("Add Friends: sent the extra Android Back to leave All Contacts and return to the original friend list.");
+      } catch (error) {
+        context.onLog(`Add Friends: extra Android Back failed while leaving All Contacts (${error instanceof Error ? error.message : String(error)}).`);
+      }
+    }
+  }
+}
+
+async function runAddFriendsFromList(
+  context: SnapchatContext,
+  openFriendList: () => Promise<boolean>,
+): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   const requested = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
   if (!context.tools.addFriends.enabled || requested === 0) return false;
   const dailyLimitReached = () => {
@@ -212,7 +239,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
   };
   if (dailyLimitReached()) return false;
   logAction(context, `Add ${requested} friends`);
-  if (!await openAddFriendsForSuggestions(context)) {
+  if (!await openFriendList()) {
     logAction(context, "0 friends added; could not open the friend list");
     return false;
   }
@@ -297,10 +324,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
     );
     return nameNode?.text.trim() || nameNode?.desc.trim() || "";
   };
-  const suggestionHeadingBottom = (nodes: UiNode[]): number | undefined => nodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  )?.bounds[3];
+  const suggestionHeadingBottom = (nodes: UiNode[]): number | undefined => findFriendListHeading(nodes)?.bounds[3];
   const nextContactNameAfter = (nodes: UiNode[], friendName: string): string | undefined => {
     const rows = findFriendsRows(nodes);
     const currentIndex = rows.findIndex(row =>
@@ -602,7 +626,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
       const recoveries = (recoveryAttempts.get(friendKey) ?? 0) + 1;
       recoveryAttempts.set(friendKey, recoveries);
       context.onLog(`Add Friends: tapping the live Add control opened a chat for ${friendName}; leaving it and retrying the friend row (${recoveries}/3).`);
-      if (!await openAddFriendsForSuggestions(context)) {
+      if (!await openFriendList()) {
         context.onLog("Add Friends: could not recover from the chat; ending this tool.");
         break;
       }
