@@ -50,8 +50,10 @@ const root = "artifacts/api-server/src/mobile/hst/snapchat/";
 const nav = await load(root + "navigation/openAllContacts.ts");
 const scrolling = await load(root + "navigation/scrollAddFriendsListOneSlot.ts");
 const tool = await load(root + "tools/addFriends.ts", true);
-const ctx = enabled => ({
-  serial: "TEST", tools: { addFriends: { enabled: true, min: 1, max: 1, fromAllContacts: enabled } },
+const ctx = (enabled, addFriendsOverrides = {}) => ({
+  serial: "TEST", tools: { addFriends: {
+    enabled: true, min: 1, max: 1, fromAllContacts: enabled, ...addFriendsOverrides,
+  } },
   onLog(message) { fixture.logs.push(message); }, sleep: async () => {}, isAborted: () => false,
 });
 const entry = [
@@ -76,6 +78,41 @@ const allContactsWithRows = [
   node("", "", false, [30, 600, 690, 732], "android.view.View"),
   node("add_button", "", false, [30, 600, 215, 664], "android.view.View"),
   node("Invite only", "", false, [30, 600, 220, 644], "javaClass"),
+];
+const contactRow = (name, username, top) => [
+  node("", "", false, [30, top, 690, top + 132], "android.widget.FrameLayout"),
+  node("", "", false, [30, top, 690, top + 132], "android.view.View"),
+  node("avatar", "", false, [48, top + 18, 144, top + 114], "android.view.View"),
+  node("add_button", "", false, [30, top, 215, top + 64], "android.view.View"),
+  node(name, "", false, [30, top, 200, top + 44], "javaClass"),
+  node(username, "", false, [30, top + 44, 200, top + 77], "javaClass"),
+  node("In my contacts", "", false, [30, top + 77, 200, top + 110], "javaClass"),
+];
+const twoContactList = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 356),
+  ...contactRow("Jordan User", "jordan88", 500),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const afterSkipScroll = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 212),
+  ...contactRow("Jordan User", "jordan88", 356),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const emptyFriendRows = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const unexpectedProfileSheet = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Block", "", false, [30, 380, 200, 430]),
+  node("Report", "", false, [30, 440, 200, 490]),
+  node("Send Profile To...", "", false, [30, 500, 300, 550]),
+  node("Done", "", true, [30, 600, 690, 660]),
 ];
 assert.equal(nav.allContactsPageVisible(entry), false);
 assert.equal(nav.allContactsPageVisible(contacts), true);
@@ -110,12 +147,60 @@ fixture.states = [
 ];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 422 &&
+  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 388 &&
   event[4] === "automation" && event[5] === true,
-), `All Contacts should tap the action at the live Find Friends X and current row center Y: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
+), `All Contacts should tap at the live Find Friends X and current placeholder Y: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
   "expected All Contacts placeholders to be detected as contact actions");
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
-console.log("PASS: setting off/on, hierarchy row discovery, invite exclusion, live-coordinate Add fallback, failed navigation and extra Back.");
+assert(fixture.events.some(event =>
+  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 388,
+), `All Contacts tap must use the live action placeholder's Y rather than the row/avatar center: ${JSON.stringify(fixture.events)}`);
+
+const historyFile = path.join(process.env.EQUINOX_DATA_DIR, "snapchat-added-friends.txt");
+await fs.writeFile(historyFile,
+  "# ISO timestamp | Tool | Display name\n" +
+  `${new Date(Date.now() - 60_000).toISOString()} | Add Friends | casey123\n`);
+for (const [label, overrides] of [
+  ["farm list username", { skipAdded: true }],
+  ["avoid word in contact identity", {
+    avoidUsersContainingEnabled: true,
+    avoidUsersContainingWords: "Casey",
+  }],
+]) {
+  fixture.events = [];
+  fixture.logs = [];
+  fixture.states = [
+    entry, entry, contacts,
+    twoContactList,
+    twoContactList,
+    afterSkipScroll,
+    afterSkipScroll,
+    emptyFriendRows,
+  ];
+  assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
+  const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
+  assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
+  assert.equal(addTap[1], 550, `${label}: expected learned Add X`);
+  assert.equal(addTap[2], 388, `${label}: expected the next row's live Add Y`);
+  assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
+  assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
+}
+fixture.events = [];
+fixture.logs = [];
+fixture.states = [
+  entry, entry, contacts,
+  allContactsWithRows,
+  unexpectedProfileSheet,
+  emptyFriendRows,
+];
+assert.equal(await tool.runAddFriends(ctx(true)), true);
+assert(fixture.events.some(event => event[0] === "tap" && event[1] === "Done"),
+  "an unexpected profile sheet must be closed through its live Done control");
+assert(!fixture.logs.some(message => message.includes("added Casey Contact")),
+  "an accidental profile open must not be counted as an Add");
+assert(fixture.logs.some(message => message.includes("stopping without retrying")),
+  "an accidental profile open must stop the run without another Add tap");
+console.log("PASS: setting off/on, row matching, Invite exclusion, safe action coordinates, farm-list/word skips, safe continuation, profile-sheet recovery, failed navigation and extra Back.");
 await fs.rm(process.env.EQUINOX_DATA_DIR, { recursive: true, force: true });

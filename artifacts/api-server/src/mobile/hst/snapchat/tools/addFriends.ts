@@ -155,9 +155,12 @@ function wasRecentlyAddedToFarm(displayName: string): boolean {
   );
 }
 
-function reserveFriendName(displayName: string): string | null {
+function reserveFriendName(displayName: string, identityAliases: string[] = []): string | null {
   const normalizedName = normalizeFriendDisplayName(displayName);
-  if (!normalizedName || wasRecentlyAddedToFarm(displayName)) return null;
+  const identityKeys = [displayName, ...identityAliases]
+    .map(normalizeFriendDisplayName)
+    .filter(Boolean);
+  if (!normalizedName || identityKeys.some(name => wasRecentlyAddedToFarm(name))) return null;
   pendingNameReservations.set(normalizedName, Date.now());
   return normalizedName;
 }
@@ -296,10 +299,13 @@ async function runAddFriendsFromList(
   if (avoidUsersContaining && avoidTerms.length === 0) {
     context.onLog("Add Friends: Avoid Users Containing is enabled, but no comma-separated words are loaded.");
   }
-  const wasRecentlyAdded = (friendName: string): boolean | null => {
+  const wasRecentlyAdded = (friendName: string, identityAliases: string[] = []): boolean | null => {
     if (!skipAdded) return false;
     try {
-      return wasRecentlyAddedToFarm(friendName);
+      return [friendName, ...identityAliases]
+        .map(value => value.trim())
+        .filter(Boolean)
+        .some(value => wasRecentlyAddedToFarm(value));
     } catch {
       context.onLog("Add Friends stopped: the farm-wide Skip Added list could not be read; no more friend requests will be sent.");
       return null;
@@ -308,6 +314,12 @@ async function runAddFriendsFromList(
   const isAllContactsList = (nodes: UiNode[]): boolean =>
     nodes.some(node => [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim()))) &&
     !nodes.some(node => [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())));
+  const isUnexpectedProfileActionSheet = (nodes: UiNode[]): boolean => {
+    const labels = nodes.flatMap(node => [node.text, node.desc]).map(value => value.trim().toLowerCase());
+    return labels.some(value => value === "block") &&
+      labels.some(value => value === "report") &&
+      labels.some(value => value.startsWith("send profile to"));
+  };
   const findAddCandidates = (nodes: UiNode[]) => {
     const suggestionRows = findFriendsRows(nodes);
     const allContacts = isAllContactsList(nodes);
@@ -329,19 +341,22 @@ async function runAddFriendsFromList(
       if (allContacts && center(row).y > screenHeight * 0.85) return [];
       const friendName = contactNameInRow(nodes, row);
       const friendKey = normalizeFriendDisplayName(friendName);
-      const identityText = nodes
-        .filter(node =>
-          node.bounds[0] >= row.bounds[0] &&
-          node.bounds[1] >= row.bounds[1] &&
-          node.bounds[2] <= row.bounds[2] &&
-          node.bounds[3] <= row.bounds[3] &&
-          (
+      const identityNodes = nodes.filter(node =>
+        node.bounds[0] >= row.bounds[0] &&
+        node.bounds[1] >= row.bounds[1] &&
+        node.bounds[2] <= row.bounds[2] &&
+        node.bounds[3] <= row.bounds[3] &&
+        (allContacts
+          ? !/^(?:avatar|add_button|add button|in my contacts|added)$/i.test((node.text || node.desc).trim())
+          : (
             shortResourceId(node) === "result-title" ||
             /(?:^|[_-])(?:username|user-name|display-name|display_name)(?:$|[_-])/i.test(shortResourceId(node))
-          ),
-        )
-        .flatMap(node => [node.text, node.desc])
-        .filter(value => value.trim());
+          )),
+      );
+      const identityText = [...new Set([
+        friendName,
+        ...identityNodes.flatMap(node => [node.text, node.desc]),
+      ].map(value => value.trim()).filter(Boolean))];
       return friendName ? [{ candidate, friendName, friendKey, row, identityText }] : [];
     });
     return { addButtons, candidates };
@@ -619,7 +634,7 @@ async function runAddFriendsFromList(
       if (!await dismissSuggestion(state, selected, `Avoid Users Containing entry “${avoidedBeforeWait}”`)) break;
       continue;
     }
-    const alreadyAddedBeforeWait = wasRecentlyAdded(selected.friendName);
+    const alreadyAddedBeforeWait = wasRecentlyAdded(selected.friendName, selected.identityText);
     if (alreadyAddedBeforeWait === null) {
       logAction(context, `${added} friends added; stopped because the Skip Added list could not be read`);
       return false;
@@ -654,7 +669,7 @@ async function runAddFriendsFromList(
     let reservationKey: string | null = null;
     if (skipAdded) {
       try {
-        reservationKey = reserveFriendName(friendName);
+        reservationKey = reserveFriendName(friendName, selected.identityText);
       } catch {
         context.onLog("Add Friends stopped: the farm-wide Skip Added list could not be updated; no more friend requests will be sent.");
         logAction(context, `${added} friends added; stopped because the Skip Added list could not be updated`);
@@ -679,10 +694,11 @@ async function runAddFriendsFromList(
         break;
       }
       const tapX = addTarget.x;
-      const tapY = center(selected.row).y;
+      const tapY = center(selected.candidate).y;
       if (
         tapX < selected.row.bounds[0] ||
         tapX > selected.row.bounds[2] ||
+        tapX <= center(selected.row).x ||
         tapY < selected.row.bounds[1] ||
         tapY > selected.row.bounds[3] ||
         tapY > screenHeight * 0.85
@@ -690,7 +706,7 @@ async function runAddFriendsFromList(
         if (reservationKey !== null) releaseFriendReservation(reservationKey);
         attemptedFriends.add(friendKey);
         context.onLog(
-          `Add Friends: refusing the All Contacts Add tap for ${friendName}; learned X=${tapX} and live row center (${center(selected.row).x},${tapY}) are outside the safe row area.`,
+          `Add Friends: refusing the All Contacts Add tap for ${friendName}; learned X=${tapX} and placeholder center Y=${tapY} are outside the right-side action area of its live row.`,
         );
         continue;
       }
@@ -717,6 +733,27 @@ async function runAddFriendsFromList(
       if (reservationKey !== null) releaseFriendReservation(reservationKey);
       logAction(context, `${added} of ${requested} friends added; paused by Snapchat's friend-request limit`);
       return cooldownAfterTap;
+    }
+    if (addTargetInAllContacts && isUnexpectedProfileActionSheet(afterTap.nodes)) {
+      if (reservationKey !== null) releaseFriendReservation(reservationKey);
+      attemptedFriends.add(friendKey);
+      const doneButton = afterTap.nodes.find(node =>
+        [node.text, node.desc].some(value => /^done$/i.test(value.trim())) &&
+        node.bounds[2] > node.bounds[0] &&
+        node.bounds[3] > node.bounds[1],
+      );
+      if (doneButton) {
+        context.onLog(`Add Friends: an unexpected profile sheet opened for ${friendName}; closing it through its live Done control once and stopping without retrying.`);
+        await tapNode(context, doneButton, `close unexpected profile sheet after All Contacts Add for ${friendName}`, 0, true);
+        await context.sleep(350, "exact");
+        const recovered = await dump(context.serial);
+        context.onLog(isAllContactsList(recovered.nodes)
+          ? `Add Friends: All Contacts list restored after closing the unexpected profile sheet; ${friendName} was not counted.`
+          : `Add Friends: could not confirm the All Contacts list after closing the unexpected profile sheet; ${friendName} was not counted.`);
+      } else {
+        context.onLog(`Add Friends stopped: an unexpected profile sheet opened for ${friendName}, with no live Done control exposed; no retry or further Add tap will be sent.`);
+      }
+      break;
     }
     if (hasSnapchatChatComposer(afterTap.nodes)) {
       if (reservationKey !== null) releaseFriendReservation(reservationKey);
@@ -750,9 +787,9 @@ async function runAddFriendsFromList(
       if (reservationKey !== null) releaseFriendReservation(reservationKey);
       attemptedFriends.add(friendKey);
       context.onLog(
-        `Add Friends: ${friendName} still exposes an Add control after the single All Contacts tap; not retrying or counting it, and continuing with another row.`,
+        `Add Friends stopped: ${friendName} still exposes an Add control after the single All Contacts tap; not retrying or counting it, to avoid tapping through an unexpected profile surface.`,
       );
-      continue;
+      break;
     }
     attemptedFriends.add(friendKey);
     recoveryAttempts.delete(friendKey);
