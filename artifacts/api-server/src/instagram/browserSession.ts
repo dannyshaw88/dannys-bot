@@ -25,7 +25,7 @@ import {
   waitForGoogleChromeDmFollowersEnd,
 } from "./googleChromeDmFollowers";
 import { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } from "./googleChromeDmComposer";
-import { installGoogleChromeDmBackgroundVisibility } from "./googleChromeDmBackground";
+import { installGoogleChromeDmBackgroundVisibility, selectGoogleChromeDmTab } from "./googleChromeDmBackground";
 import {
   clearGoogleChromeDmContacts,
   clearGoogleChromeDmPendingContacts,
@@ -6337,10 +6337,12 @@ export async function runGoogleChromeDm(
     // was working from.
     const followersTab = session.page;
     const switchActiveTab = async (page: Page) => {
+      const selection = await selectGoogleChromeDmTab(page);
       const index = session.pages.indexOf(page);
       if (index >= 0) session.activePage = index;
       session.page = page;
       session.lastUrl = "";
+      log(`[googleChromeDm:${profileId}] DM tab selected: ${selection}; minimized windows are not restored`, "browser");
       sendTabsUpdate(profileId);
       // The run pauses screenshots/screencast so minimized Chrome never blocks
       // its own automation on a compositor capture.
@@ -6350,7 +6352,10 @@ export async function runGoogleChromeDm(
       }
     };
     const openDmWorkTab = async (): Promise<Page | null> => {
-      if (dmWorkTab && !dmWorkTab.isClosed()) return dmWorkTab;
+      if (dmWorkTab && !dmWorkTab.isClosed()) {
+        await switchActiveTab(dmWorkTab);
+        return dmWorkTab;
+      }
       try {
         // Puppeteer defaults newPage() to a foreground tab. Create this profile
         // tab in the background so Windows does not raise Chrome over the user's

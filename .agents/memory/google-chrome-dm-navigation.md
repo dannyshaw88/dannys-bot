@@ -64,12 +64,12 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** a scheduled run can replace an already-closed Chrome session while an older WebSocket-detach timer is pending; the stale timer must not close the replacement during startup.
 - **How to apply:** capture the session identity in cleanup timers and condition map deletion on the same identity after awaited shutdown work.
 
-- The standalone Google Chrome repeat timer belongs to the API process, not the React renderer; scheduled runs must not call `bringToFront`, and the API status endpoint must expose the due time and saved progress.
+- The standalone Google Chrome repeat timer belongs to the API process, not the React renderer; scheduled runs must not restore minimized windows, and the API status endpoint must expose the due time and saved progress.
 - **Why:** moving the timer outside the settings component still failed when Chrome was minimized; renderer timers remained an unnecessary dependency, and foregrounding Chrome is not required for DOM-driven automation.
 - **How to apply:** configure repeat settings through the API, let the API invoke each next run after completion or failure, invalidate the schedule on Stop/disable, and keep saved progress in the server response for UI hydration.
-- Recipient tabs must be created with Puppeteer's background-page option, and Send DMs must never call `bringToFront`; updating the API's active-page pointer is enough to direct automation without raising Chrome over the user's current Windows app.
-- **Why:** the user reported that opening each recipient tab forced Chrome in front of the application they were using.
-- **How to apply:** keep both manual and scheduled runs non-activating, create profile tabs with `background: true`, and retain server-side page selection for navigation and DOM actions.
+- Preserve a minimized Chrome window, but still select and focus the recipient tab for messaging. Updating only the API page pointer or overriding DOM visibility getters is not sufficient.
+- **Why:** the user clarified that “stop bringing it to the front” meant do not restore Chrome when minimized, not disable recipient-tab activation; the latter broke messaging.
+- **How to apply:** create recipient tabs in the background; select the recipient when its window is not minimized, and keep browser-level focus emulation enabled when it is minimized or its state cannot be read. Keep the emulation CDP session attached for the page lifetime, because detaching removes the emulated focus. Re-select reused work tabs too. Windows-specific behavior still requires verification in the packaged app.
 - Keep the downloadable Google Chrome debug log diagnostic across the full lifecycle: process start, schedule armed/cancelled/fired, run ID, browser readiness/authentication, page/frame errors, source refresh, result, and cleanup. Include timer drift and runtime state, but never message bodies, cookie values, account IDs, or raw URL query values.
 - **Why:** repeated fixes have not been enough to explain intermittent failures; the user explicitly asked for evidence that will identify the failing stage if it recurs.
 - **How to apply:** write correlated structured events to the existing tool debug log, preserve ordinary log entries, sanitize URL paths and errors, and cap noisy page/frame event detail.
