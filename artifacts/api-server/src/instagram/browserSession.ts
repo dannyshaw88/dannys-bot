@@ -2604,7 +2604,7 @@ export async function getOrCreateSession(
     await page.setViewport({ width: 1280, height: 760 });
   }
   if (isStandaloneGoogleChrome) {
-    await installGoogleChromeDmBackgroundVisibility(page);
+    await installGoogleChromeDmBackgroundVisibility(page, profileId);
   }
 
   // Authenticate proxy if credentials supplied — HTTP proxies only.
@@ -5684,7 +5684,7 @@ export async function runGoogleChromeDm(
       listenerCount: pageDiagnosticListeners.length,
     });
     await stopScreencast(profileId).catch(() => {});
-    await installGoogleChromeDmBackgroundVisibility(session.page);
+    await installGoogleChromeDmBackgroundVisibility(session.page, profileId);
     appendGoogleChromeDmDiagnostic(profileId, "run-page-state-after-background-setup", {
       runId: diagnosticRunId,
       state: await readPageDiagnosticState(),
@@ -6370,7 +6370,7 @@ export async function runGoogleChromeDm(
     // was working from.
     const followersTab = session.page;
     const switchActiveTab = async (page: Page) => {
-      const selection = await selectGoogleChromeDmTab(page);
+      const selection = await selectGoogleChromeDmTab(page, profileId);
       const index = session.pages.indexOf(page);
       if (index >= 0) session.activePage = index;
       session.page = page;
@@ -6394,7 +6394,7 @@ export async function runGoogleChromeDm(
         // tab in the background so Windows does not raise Chrome over the user's
         // current application while the automation moves between profiles.
         const workTab = await (session.browser as any).newPage({ background: true }) as Page;
-        await installGoogleChromeDmBackgroundVisibility(workTab);
+        await installGoogleChromeDmBackgroundVisibility(workTab, profileId);
         const tabMeta = buildUAMetadata(session.userAgent);
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
         await workTab.setViewport({ width: 1280, height: 760 });

@@ -14,7 +14,13 @@ const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug
     new URL("../src/instagram/googleChromeDmBackground.ts", import.meta.url),
     "utf8",
   );
-  const backgroundBuild = await transform(backgroundSource, { loader: "ts", format: "esm" });
+  const backgroundBuild = await transform(
+    backgroundSource.replace(
+      'import { appendGoogleChromeDmDebugLog } from "./googleChromeDmDebugLog";',
+      "const appendGoogleChromeDmDebugLog = () => {};",
+    ),
+    { loader: "ts", format: "esm" },
+  );
   const { installGoogleChromeDmBackgroundVisibility } = await import(
     `data:text/javascript;base64,${Buffer.from(backgroundBuild.code).toString("base64")}`,
   );
@@ -26,8 +32,12 @@ const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug
     dispatchEvent: event => visibilityEvents.push(event.type),
   };
   let registeredForNextNavigation;
+  const cdpCommands = [];
   const mockPage = {
-    createCDPSession: async () => ({ send: async () => {}, detach: async () => {} }),
+    createCDPSession: async () => ({
+      send: async (method, params) => cdpCommands.push({ method, params }),
+      detach: async () => {},
+    }),
     once: () => {},
     evaluateOnNewDocument: async callback => { registeredForNextNavigation = callback; },
     evaluate: async callback => callback(),
@@ -36,6 +46,10 @@ const debugDir = await fs.mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-debug
   assert.equal(document.hidden, false, "the minimized page reports visible to Facebook");
   assert.equal(document.visibilityState, "visible", "the minimized page keeps its live DOM active");
   assert.equal(document.hasFocus(), true, "the background page does not appear unfocused");
+  assert.ok(cdpCommands.some(command => command.method === "Page.setWebLifecycleState" &&
+    command.params?.state === "active"), "keep Chromium's page lifecycle active while minimized");
+  assert.ok(cdpCommands.some(command => command.method === "Emulation.setFocusEmulationEnabled" &&
+    command.params?.enabled === true), "keep the automation target focused while minimized");
   assert.deepEqual(visibilityEvents, ["visibilitychange"], "notify Facebook that the page is active");
   assert.equal(typeof registeredForNextNavigation, "function", "future navigations receive the same visibility behavior");
   globalThis.document = {
@@ -1064,9 +1078,9 @@ const end = browserSource.indexOf("// ── Send a DM through the live browser 
 assert(start >= 0 && end > start);
 assert.match(browserSource, /--disable-backgrounding-occluded-windows/);
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion/);
-assert.match(browserSource, /if \(isStandaloneGoogleChrome\)\s*\{\s*await installGoogleChromeDmBackgroundVisibility\(page\);/);
-assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(session\.page\);/);
-assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(workTab\);/);
+assert.match(browserSource, /if \(isStandaloneGoogleChrome\)\s*\{\s*await installGoogleChromeDmBackgroundVisibility\(page, profileId\);/);
+assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(session\.page, profileId\);/);
+assert.match(browserSource, /await installGoogleChromeDmBackgroundVisibility\(workTab, profileId\);/);
 assert.doesNotMatch(browserSource.slice(start, end), /\.screenshot\s*\(/,
   "the Send DMs flow must not require a foreground compositor screenshot");
 assert.match(googleChromeControllerSource, /disabled=\{!runStatusLoaded \|\| chromeRunActive \|\| hasScheduledRun \|\| !isDesktopApp\}/,
