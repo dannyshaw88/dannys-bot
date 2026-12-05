@@ -63,6 +63,16 @@ function recordForwardSwipePace(serial: string, fingerTravel: number, durationMs
 }
 
 export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
+  const isAllContacts = nodes.some(node =>
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  ) && !nodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  );
+  if (isAllContacts) {
+    return nodes.find(node =>
+      [node.text, node.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim())),
+    );
+  }
   return nodes.find(node =>
     shortResourceId(node) === "section-title" &&
     [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
@@ -72,10 +82,61 @@ export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
   );
 }
 
+function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
+  const inviteHeading = nodes.find(node =>
+    [node.text, node.desc].some(value => /^invite\s+to\s+snapchat$/i.test(value.trim())),
+  );
+  const rowBottom = inviteHeading?.bounds[1] ?? Number.POSITIVE_INFINITY;
+  const placeholders = nodes.filter(node =>
+    /^(?:add_button|add button)$/i.test((node.text || node.desc).trim()) &&
+    node.bounds[3] > heading.bounds[3] &&
+    node.bounds[1] < rowBottom,
+  );
+  const priority = (node: UiNode) =>
+    /FrameLayout/i.test(node.className) ? 0 :
+    /ViewGroup/i.test(node.className) ? 1 :
+    /(?:^|\.)View$/i.test(node.className) ? 2 : 3;
+  const rows = new Map<string, UiNode>();
+  for (const placeholder of placeholders) {
+    const placeholderCenter = center(placeholder);
+    const containers = nodes.filter(node =>
+      node !== placeholder &&
+      priority(node) < 3 &&
+      node.bounds[0] <= placeholderCenter.x &&
+      node.bounds[1] <= placeholderCenter.y &&
+      node.bounds[2] >= placeholderCenter.x &&
+      node.bounds[3] >= placeholderCenter.y &&
+      node.bounds[1] > heading.bounds[3] &&
+      node.bounds[1] < rowBottom &&
+      node.bounds[2] > node.bounds[0] &&
+      node.bounds[3] > node.bounds[1] &&
+      nodes.some(label =>
+        label !== node &&
+        label.bounds[0] >= node.bounds[0] &&
+        label.bounds[1] >= node.bounds[1] &&
+        label.bounds[2] <= node.bounds[2] &&
+        label.bounds[3] <= node.bounds[3] &&
+        Boolean(label.text.trim()) &&
+        !/^(?:avatar|add_button|add button|in my contacts)$/i.test(label.text.trim()),
+      ),
+    ).sort((a, b) =>
+      ((a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])) -
+        ((b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])) ||
+      priority(a) - priority(b),
+    );
+    const row = containers[0];
+    if (row) rows.set(row.bounds.join(","), row);
+  }
+  return [...rows.values()].sort((a, b) => a.bounds[1] - b.bounds[1]);
+}
+
 export function findFriendsRows(nodes: UiNode[]): UiNode[] {
   const heading = findFriendListHeading(nodes);
   const titleIndex = heading ? nodes.indexOf(heading) : -1;
-  if (titleIndex < 0) return [];
+  if (!heading || titleIndex < 0) return [];
+  if ([heading.text, heading.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim()))) {
+    return allContactsFriendRows(nodes, heading);
+  }
   const isAllContacts = [heading.text, heading.desc].some(value => /^all\s+contacts$/i.test(value.trim()));
   const firstContactSectionIndex = isAllContacts
     ? nodes.findIndex((node, index) =>
@@ -96,6 +157,34 @@ export function findFriendsRows(nodes: UiNode[]): UiNode[] {
       node.bounds[3] > node.bounds[1],
     )
     .sort((a, b) => a.bounds[1] - b.bounds[1]);
+}
+
+export function contactNameInRow(nodes: UiNode[], row: UiNode): string {
+  const resultTitle = nodes.find(node =>
+    shortResourceId(node) === "result-title" &&
+    node.bounds[0] >= row.bounds[0] &&
+    node.bounds[1] >= row.bounds[1] &&
+    node.bounds[2] <= row.bounds[2] &&
+    node.bounds[3] <= row.bounds[3],
+  );
+  if (resultTitle) return resultTitle.text.trim() || resultTitle.desc.trim();
+  const isAllContacts = nodes.some(node =>
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  ) && !nodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  );
+  if (!isAllContacts) return "";
+  return nodes
+    .filter(node =>
+      node.bounds[0] >= row.bounds[0] &&
+      node.bounds[1] >= row.bounds[1] &&
+      node.bounds[2] <= row.bounds[2] &&
+      node.bounds[3] <= row.bounds[3] &&
+      Boolean(node.text.trim()) &&
+      !/^(?:avatar|add_button|add button|in my contacts)$/i.test(node.text.trim()),
+    )
+    .sort((a, b) => a.bounds[1] - b.bounds[1] || a.bounds[0] - b.bounds[0])[0]
+    ?.text.trim() ?? "";
 }
 
 /** Move the first recommendation into the same screen position it will occupy below its heading. */
@@ -215,17 +304,6 @@ function normalizeContactName(value: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .toLocaleLowerCase("en-US");
-}
-
-function contactNameInRow(nodes: UiNode[], row: UiNode): string {
-  const name = nodes.find(node =>
-    shortResourceId(node) === "result-title" &&
-    node.bounds[0] >= row.bounds[0] &&
-    node.bounds[1] >= row.bounds[1] &&
-    node.bounds[2] <= row.bounds[2] &&
-    node.bounds[3] <= row.bounds[3],
-  );
-  return name?.text.trim() || name?.desc.trim() || "";
 }
 
 function blankRowLane(
@@ -387,6 +465,7 @@ export async function scrollAddFriendsListOneSlot(
   expectedNextContactName?: string,
   expectedTargetTop?: number,
   priorHeadingBottom?: number,
+  refuseFallbackSwipe = false,
 ): Promise<boolean> {
   let activeNodes = nodes;
   let initialRows = findFriendsRows(activeNodes);
@@ -502,6 +581,13 @@ export async function scrollAddFriendsListOneSlot(
       `(x=${swipeLane.x}, left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px, ` +
       `minimum=${minimumLaneWidth}px).`,
     );
+    if (refuseFallbackSwipe) {
+      context.onLog(
+        `Add Friends: no verified blank swipe lane was exposed after ${actionLabel} ${friendName}; ` +
+        `stopping without risking an All Contacts Add control.`,
+      );
+      return false;
+    }
   }
   const swipeX = swipeLane.x;
   const anchorY = center(expectedNextRow).y;

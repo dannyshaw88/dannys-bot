@@ -10,6 +10,7 @@ import {
   scrollAddFriendsListOneSlot,
   findFriendsRows,
   findFriendListHeading,
+  contactNameInRow,
   revealAddFriendsSuggestions,
 } from "../navigation/scrollAddFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
@@ -201,13 +202,39 @@ function recordAddedFriendName(displayName: string): void {
 
 export async function runAddFriends(context: SnapchatContext): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   let enteredAllContacts = false;
+  let allContactsAddTarget: { x: number; width: number } | null = null;
   const openFriendList = async () => {
     if (!await openAddFriendsForSuggestions(context)) return false;
     if (!context.tools.addFriends.fromAllContacts) return true;
+    const findFriendsState = await dump(context.serial);
+    const findFriendsRowsNow = findFriendsRows(findFriendsState.nodes);
+    const liveAdd = findFriendsState.nodes
+      .filter(node =>
+        /^add$/i.test((node.text || node.desc).trim()) &&
+        node.bounds[2] > node.bounds[0] &&
+        node.bounds[3] > node.bounds[1] &&
+        findFriendsRowsNow.some(row =>
+          center(node).y >= row.bounds[1] && center(node).y <= row.bounds[3],
+        ),
+      )
+      .sort((a, b) => a.bounds[1] - b.bounds[1])[0];
+    if (!liveAdd) {
+      context.onLog(
+        "Add Friends: All Contacts needs the live Add-button position from Find Friends, but no Add control was exposed; no guessed tap will be sent.",
+      );
+      return false;
+    }
+    allContactsAddTarget = {
+      x: center(liveAdd).x,
+      width: liveAdd.bounds[2] - liveAdd.bounds[0],
+    };
+    context.onLog(
+      `Add Friends: captured the live Add-button X=${allContactsAddTarget.x} from this device before opening All Contacts.`,
+    );
     return openAllContacts(context, () => { enteredAllContacts = true; });
   };
   try {
-    return await runAddFriendsFromList(context, openFriendList);
+    return await runAddFriendsFromList(context, openFriendList, () => allContactsAddTarget);
   } finally {
     if (enteredAllContacts) {
       try {
@@ -224,6 +251,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
 async function runAddFriendsFromList(
   context: SnapchatContext,
   openFriendList: () => Promise<boolean>,
+  getAllContactsAddTarget: () => { x: number; width: number } | null,
 ): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   const requested = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
   if (!context.tools.addFriends.enabled || requested === 0) return false;
@@ -282,10 +310,15 @@ async function runAddFriendsFromList(
     !nodes.some(node => [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())));
   const findAddCandidates = (nodes: UiNode[]) => {
     const suggestionRows = findFriendsRows(nodes);
+    const allContacts = isAllContactsList(nodes);
     const addButtons = nodes.filter(node =>
-      [node.text, node.desc].some(value => /^add$/i.test(value.trim())) &&
+      [node.text, node.desc].some(value =>
+        allContacts
+          ? /^(?:add_button|add button)$/i.test(value.trim())
+          : /^add$/i.test(value.trim()),
+      ) &&
       node.bounds[2] > node.bounds[0] && node.bounds[3] > node.bounds[1] &&
-      node.bounds[3] <= screenHeight * 0.85,
+      (allContacts || node.bounds[3] <= screenHeight * 0.85),
     );
     const candidates = addButtons.flatMap(candidate => {
       const candidateY = center(candidate).y;
@@ -293,11 +326,8 @@ async function runAddFriendsFromList(
         candidateY >= node.bounds[1] && candidateY <= node.bounds[3],
       );
       if (!row) return [];
-      const username = nodes.find(node =>
-        shortResourceId(node) === "result-title" &&
-        node.bounds[1] >= row.bounds[1] && node.bounds[3] <= row.bounds[3],
-      );
-      const friendName = username?.text.trim() || username?.desc.trim() || "";
+      if (allContacts && center(row).y > screenHeight * 0.85) return [];
+      const friendName = contactNameInRow(nodes, row);
       const friendKey = normalizeFriendDisplayName(friendName);
       const identityText = nodes
         .filter(node =>
@@ -317,14 +347,28 @@ async function runAddFriendsFromList(
     return { addButtons, candidates };
   };
   const contactNameForRow = (nodes: UiNode[], row: UiNode): string => {
-    const nameNode = nodes.find(node =>
-      shortResourceId(node) === "result-title" &&
-      node.bounds[0] >= row.bounds[0] &&
-      node.bounds[1] >= row.bounds[1] &&
-      node.bounds[2] <= row.bounds[2] &&
-      node.bounds[3] <= row.bounds[3],
-    );
-    return nameNode?.text.trim() || nameNode?.desc.trim() || "";
+    return contactNameInRow(nodes, row);
+  };
+  const nodesWithAllContactsActionZones = (nodes: UiNode[]): UiNode[] => {
+    const addTarget = getAllContactsAddTarget();
+    if (!isAllContactsList(nodes) || !addTarget) return nodes;
+    const halfWidth = Math.max(1, Math.round(addTarget.width / 2));
+    const screenLeft = Math.max(0, addTarget.x - halfWidth);
+    const screenRight = Math.min(screenWidth, addTarget.x + halfWidth);
+    if (screenRight <= screenLeft) return nodes;
+    const blockers = findFriendsRows(nodes).map(row => ({
+      text: "",
+      desc: "",
+      resourceId: "",
+      className: "android.view.View",
+      packageName: "com.snapchat.android",
+      clickable: false,
+      focusable: false,
+      focused: false,
+      selected: false,
+      bounds: [screenLeft, row.bounds[1], screenRight, row.bounds[3]] as [number, number, number, number],
+    }));
+    return [...nodes, ...blockers];
   };
   const suggestionHeadingBottom = (nodes: UiNode[]): number | undefined => findFriendListHeading(nodes)?.bounds[3];
   const nextContactNameAfter = (nodes: UiNode[], friendName: string): string | undefined => {
@@ -337,12 +381,18 @@ async function runAddFriendsFromList(
     return nextRow ? contactNameForRow(nodes, nextRow) || undefined : undefined;
   };
   const positionFriendForAction = async (
-    state: { nodes: UiNode[] },
+    state: UiState,
     selectedFriend: { friendName: string; friendKey: string },
   ): Promise<{
     state: UiState;
     selected: { friendName: string; friendKey: string; row: UiNode; candidate: UiNode; identityText: string[] };
   } | null> => {
+    if (isAllContactsList(state.nodes)) {
+      const refreshedSelected = findAddCandidates(state.nodes).candidates.find(candidate =>
+        candidate.friendKey === selectedFriend.friendKey,
+      );
+      return refreshedSelected ? { state, selected: refreshedSelected } : null;
+    }
     if (!await alignAddFriendsContactToTop(
       context,
       state.nodes,
@@ -379,7 +429,7 @@ async function runAddFriendsFromList(
     return `non-English writing letter ${JSON.stringify(character)} (U+${codePoint})`;
   };
   const dismissSuggestion = async (
-    state: { nodes: UiNode[] },
+    state: UiState,
     selectedFriend: { friendName: string; friendKey: string; row: UiNode; candidate: UiNode },
     matchDescription: string,
     requireDismissControl = false,
@@ -440,7 +490,7 @@ async function runAddFriendsFromList(
       }
       if (!await scrollAddFriendsListOneSlot(
         context,
-        liveState.nodes,
+        nodesWithAllContactsActionZones(liveState.nodes),
         screenWidth,
         screenHeight,
         friendName,
@@ -449,6 +499,7 @@ async function runAddFriendsFromList(
         expectedNextName,
         previousTopY,
         priorHeadingBottom,
+        isAllContactsList(liveState.nodes),
       )) {
         context.onLog("Add Friends: could not confirm the next contact after Skip; stopping this tool before another row can be selected.");
         await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
@@ -537,9 +588,11 @@ async function runAddFriendsFromList(
     // next-row measurement owns the scroll; re-anchoring to a prior pending row
     // and a moved section heading can scroll past the next candidates.
     if (needsSuggestionSectionReveal) {
-      state = { ...state, nodes: await revealAddFriendsSuggestions(
-        context, state.nodes, screenWidth, screenHeight,
-      ) };
+      if (!isAllContactsList(state.nodes)) {
+        state = { ...state, nodes: await revealAddFriendsSuggestions(
+          context, state.nodes, screenWidth, screenHeight,
+        ) };
+      }
       needsSuggestionSectionReveal = false;
     }
     let { addButtons, candidates } = findAddCandidates(state.nodes);
@@ -596,6 +649,7 @@ async function runAddFriendsFromList(
     const expectedNextName = nextContactNameAfter(state.nodes, selected.friendName);
     const expectedTargetTop = selected.row.bounds[1];
     const priorHeadingBottom = suggestionHeadingBottom(state.nodes);
+    const addTargetInAllContacts = isAllContactsList(state.nodes);
     if (context.isAborted()) break;
     let reservationKey: string | null = null;
     if (skipAdded) {
@@ -617,7 +671,42 @@ async function runAddFriendsFromList(
       }
     }
     context.onLog(`Add Friends: action for ${friendName} is Add.`);
-    if (!await tapNode(context, currentCandidate, `tap Add for ${friendName} under Find Friends`, 0, true)) {
+    if (isAllContactsList(state.nodes)) {
+      const addTarget = getAllContactsAddTarget();
+      if (!addTarget) {
+        if (reservationKey !== null) releaseFriendReservation(reservationKey);
+        context.onLog(`Add Friends stopped: the live Add X position was not captured before opening All Contacts; no guessed tap was sent.`);
+        break;
+      }
+      const tapX = addTarget.x;
+      const tapY = center(selected.row).y;
+      if (
+        tapX < selected.row.bounds[0] ||
+        tapX > selected.row.bounds[2] ||
+        tapY < selected.row.bounds[1] ||
+        tapY > selected.row.bounds[3] ||
+        tapY > screenHeight * 0.85
+      ) {
+        if (reservationKey !== null) releaseFriendReservation(reservationKey);
+        attemptedFriends.add(friendKey);
+        context.onLog(
+          `Add Friends: refusing the All Contacts Add tap for ${friendName}; learned X=${tapX} and live row center (${center(selected.row).x},${tapY}) are outside the safe row area.`,
+        );
+        continue;
+      }
+      context.onLog(
+        `Add Friends: tapping All Contacts Add for ${friendName} at learned X=${tapX}, live row Y=${tapY}.`,
+      );
+      await android.tap(
+        context.serial,
+        tapX,
+        tapY,
+        "manual",
+        `Snapchat: All Contacts Add for ${friendName} at live row position`,
+        "automation",
+        { exact: true },
+      );
+    } else if (!await tapNode(context, currentCandidate, `tap Add for ${friendName} under Find Friends`, 0, true)) {
       if (reservationKey !== null) releaseFriendReservation(reservationKey);
       break;
     }
@@ -643,6 +732,26 @@ async function runAddFriendsFromList(
         attemptedFriends.add(friendKey);
         context.onLog(`Add Friends: skipping ${friendName} after three interrupted attempts and continuing with other available friends.`);
       }
+      continue;
+    }
+    if (
+      addTargetInAllContacts &&
+      !isAllContactsList(afterTap.nodes)
+    ) {
+      if (reservationKey !== null) releaseFriendReservation(reservationKey);
+      attemptedFriends.add(friendKey);
+      context.onLog(
+        `Add Friends stopped: the All Contacts page could not be confirmed after tapping ${friendName}; no success was counted and no further Add tap will be sent.`,
+      );
+      break;
+    }
+    if (addTargetInAllContacts &&
+        findAddCandidates(afterTap.nodes).candidates.some(candidate => candidate.friendKey === friendKey)) {
+      if (reservationKey !== null) releaseFriendReservation(reservationKey);
+      attemptedFriends.add(friendKey);
+      context.onLog(
+        `Add Friends: ${friendName} still exposes an Add control after the single All Contacts tap; not retrying or counting it, and continuing with another row.`,
+      );
       continue;
     }
     attemptedFriends.add(friendKey);
@@ -673,7 +782,7 @@ async function runAddFriendsFromList(
     const afterAdd = await dump(context.serial);
     if (!await scrollAddFriendsListOneSlot(
       context,
-      afterAdd.nodes,
+      nodesWithAllContactsActionZones(afterAdd.nodes),
       screenWidth,
       screenHeight,
       friendName,
@@ -682,6 +791,7 @@ async function runAddFriendsFromList(
       expectedNextName,
       expectedTargetTop,
       priorHeadingBottom,
+      addTargetInAllContacts,
     )) {
       context.onLog("Add Friends: could not confirm the next contact after Add; stopping this tool before another row can be selected.");
       await context.onAddFriendsStepComplete?.({ action: "add", friendName });

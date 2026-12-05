@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { build } from "esbuild";
 
-const node = (text, id = "title", clickable = false, bounds = [10, 100, 700, 150]) => ({
-  text, desc: "", resourceId: id, clickable, bounds,
+process.env.EQUINOX_DATA_DIR = path.join(os.tmpdir(), `all-contacts-add-friends-${process.pid}`);
+const node = (text, id = "title", clickable = false, bounds = [10, 100, 700, 150], className = "android.widget.TextView") => ({
+  text, desc: "", resourceId: id, className, packageName: "com.snapchat.android",
+  clickable, focusable: false, focused: false, selected: false, bounds,
 });
 const fixture = globalThis.__allContactsTest = {
   states: [], events: [], logs: [], failDump: false,
@@ -27,8 +32,9 @@ async function load(entry, extraStubs = false) {
             : path.endsWith("androidManager")
               ? `export const keyevent=async(s,k)=>globalThis.__allContactsTest.events.push(["back",k]);
                  export const getScreenSizeAsync=async()=>({w:720,h:1640});
-                 export const captureScreenPixels=()=>null; export const swipe=async()=>{}; export const tap=async()=>{};`
-              : path.endsWith("/storage") ? `export const sqlite={name:"/tmp/allcontacts-test.db"};`
+                 export const captureScreenPixels=()=>null; export const swipe=async()=>{};
+                 export const tap=async(s,x,y,source,reason,origin,options)=>globalThis.__allContactsTest.events.push(["coordinate-tap",x,y,reason,origin,options?.exact]);`
+              : path.endsWith("/storage") ? `export const sqlite={name:"/tmp/allcontacts-test.db",prepare:()=>({all:()=>[]})};`
               : path.endsWith("handleFriendRequestCooldown") ? `export const handleFriendRequestLimit=async()=>null;`
               : path.endsWith("/openAddFriends")
                 ? `export const openAddFriendsForSuggestions=async()=>{globalThis.__allContactsTest.events.push(["entry"]);return true};
@@ -48,26 +54,41 @@ const ctx = enabled => ({
   serial: "TEST", tools: { addFriends: { enabled: true, min: 1, max: 1, fromAllContacts: enabled } },
   onLog(message) { fixture.logs.push(message); }, sleep: async () => {}, isAborted: () => false,
 });
-const entry = [node("Find Friends", "section-title"), node("All Contacts", "link", true)];
+const entry = [
+  node("Find Friends", "section-title"),
+  node("All Contacts", "link", true),
+  node("", "scu_search_friend_cell", false, [100, 200, 620, 300]),
+  node("Add", "gray_add_action", false, [500, 220, 600, 270]),
+];
 const contacts = [node("All Contacts")];
 const allContactsWithRows = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Already On Snapchat", "section-title", false, [100, 150, 620, 190]),
-  node("", "scu_search_friend_cell", false, [100, 200, 620, 300]),
-  node("Casey Contact", "result-title", false, [140, 210, 420, 245]),
-  // The All Contacts button can be a gray TextView with a different ID.
-  node("Add", "gray_add_action", false, [500, 220, 600, 270]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  node("", "", false, [30, 356, 690, 488], "android.widget.FrameLayout"),
+  node("", "", false, [30, 356, 690, 488], "android.view.View"),
+  node("avatar", "", false, [48, 374, 144, 470], "android.view.View"),
+  node("add_button", "", false, [30, 356, 215, 420], "android.view.View"),
+  node("Casey Contact", "", false, [30, 356, 158, 400], "javaClass"),
+  node("casey123", "", false, [30, 400, 167, 433], "javaClass"),
+  node("In my contacts", "", false, [30, 433, 189, 466], "javaClass"),
+  node("Invite to Snapchat", "", false, [30, 540, 346, 584]),
+  node("", "", false, [30, 600, 690, 732], "android.widget.FrameLayout"),
+  node("", "", false, [30, 600, 690, 732], "android.view.View"),
+  node("add_button", "", false, [30, 600, 215, 664], "android.view.View"),
+  node("Invite only", "", false, [30, 600, 220, 644], "javaClass"),
 ];
 assert.equal(nav.allContactsPageVisible(entry), false);
 assert.equal(nav.allContactsPageVisible(contacts), true);
 assert.deepEqual(scrolling.findFriendsRows([
-  ...contacts, node("", "scu_search_friend_cell"),
+  node("Find Friends", "section-title"),
+  node("", "scu_search_friend_cell"),
 ]).map(n => n.resourceId), ["scu_search_friend_cell"]);
-assert.deepEqual(scrolling.findFriendsRows(allContactsWithRows).map(n => n.resourceId), ["scu_search_friend_cell"]);
+assert.deepEqual(scrolling.findFriendsRows(allContactsWithRows).map(n => n.bounds), [[30, 356, 690, 488]]);
+assert.equal(scrolling.contactNameInRow(allContactsWithRows, scrolling.findFriendsRows(allContactsWithRows)[0]), "Casey Contact");
 // Each tool run must preserve entry order and add exactly one nested Back.
 for (const enabled of [false, true]) {
   fixture.events = [];
-  fixture.states = enabled ? [entry, contacts, []] : [[]];
+  fixture.states = enabled ? [entry, entry, contacts, []] : [[]];
   assert.equal(await tool.runAddFriends(ctx(enabled)), true);
   assert.deepEqual(fixture.events, enabled
     ? [["entry"], ["tap", "All Contacts"], ["back", 4]] : [["entry"]]);
@@ -80,12 +101,21 @@ assert.equal(await tool.runAddFriends(ctx(true)), false);
 assert.deepEqual(fixture.events, [["entry"]]);
 fixture.events = [];
 fixture.logs = [];
-fixture.states = [entry, contacts, allContactsWithRows, allContactsWithRows, allContactsWithRows, []];
+fixture.states = [
+  entry,
+  entry,
+  contacts,
+  allContactsWithRows,
+  [node("All Contacts"), node("Already On Snapchat"), node("Invite to Snapchat")],
+];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
-assert(fixture.events.some(event => event[0] === "tap" && event[1] === "Add"),
-  `All Contacts should tap a live row Add label even when it has a different ID and is not marked clickable: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
+assert(fixture.events.some(event =>
+  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 422 &&
+  event[4] === "automation" && event[5] === true,
+), `All Contacts should tap the action at the live Find Friends X and current row center Y: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
-  "expected the gray Add label to be detected as a contact action");
+  "expected All Contacts placeholders to be detected as contact actions");
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
-console.log("PASS: setting off/on, section row discovery, gray Add fallback, failed navigation, missing control and extra Back.");
+console.log("PASS: setting off/on, hierarchy row discovery, invite exclusion, live-coordinate Add fallback, failed navigation and extra Back.");
+await fs.rm(process.env.EQUINOX_DATA_DIR, { recursive: true, force: true });
