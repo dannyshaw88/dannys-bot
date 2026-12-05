@@ -76,11 +76,19 @@ export function findFriendsRows(nodes: UiNode[]): UiNode[] {
   const heading = findFriendListHeading(nodes);
   const titleIndex = heading ? nodes.indexOf(heading) : -1;
   if (titleIndex < 0) return [];
+  const isAllContacts = [heading.text, heading.desc].some(value => /^all\s+contacts$/i.test(value.trim()));
+  const firstContactSectionIndex = isAllContacts
+    ? nodes.findIndex((node, index) =>
+      index > titleIndex &&
+      shortResourceId(node) === "section-title",
+    )
+    : -1;
+  const rowsStartIndex = firstContactSectionIndex >= 0 ? firstContactSectionIndex + 1 : titleIndex + 1;
   const nextSectionIndex = nodes.findIndex((node, index) =>
-    index > titleIndex &&
+    index >= rowsStartIndex &&
     shortResourceId(node) === "section-title",
   );
-  const sectionNodes = nodes.slice(titleIndex + 1, nextSectionIndex < 0 ? nodes.length : nextSectionIndex);
+  const sectionNodes = nodes.slice(rowsStartIndex, nextSectionIndex < 0 ? nodes.length : nextSectionIndex);
   return sectionNodes
     .filter(node =>
       shortResourceId(node) === "scu_search_friend_cell" &&

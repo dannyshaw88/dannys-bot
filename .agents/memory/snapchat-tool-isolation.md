@@ -122,6 +122,12 @@ After typing an Upload a Video URL, tap the saved Enter/Search key directly with
 
 **How to apply:** Use the per-device named Enter keyboard bind to load the URL preview and commit the caption. Wait for the live Attach to Snap control before tapping it. After caption Enter, allow the existing brief settle, then tap Send To directly at the confirmed bottom-right position for link/caption flows. Retain accessibility discovery for flows without a link or caption, and keep audience selection identical to Upload a Snap.
 
+For Add Friends in All Contacts, rows appear under the “Already On Snapchat” section heading, and Add labels may use a different resource ID or be exposed as non-clickable text. Match exact “Add” labels by their live position inside a detected friend row. This route has no per-row Hide/X control: any contact filtered for dismissal must be marked attempted and scrolled past without tapping a dismiss control.
+
+**Why:** The All Contacts route was reporting no Add controls because it only searched the Find Friends section structure and one action resource ID. The visible All Contacts screen also lacks the Hide/X control used by suggestions.
+
+**How to apply:** Locate the first section header after the All Contacts page heading, then rows below it. Tie Add labels to row bounds, and disable Hide/X actions whenever the live page is All Contacts.
+
 After a confirmed Attach to Snap tap, do not require the accessibility tree to expose “Send To” before starting caption entry. Snapchat can omit that label while the Snap editor is visibly available. Start caption entry by pressing Snapchat’s top-right T icon, detected from the live UI tree when possible or tapped at its known top-right position when unlabeled. Never use a general canvas tap for this step.
 
 **Why:** Real-device logs showed the URL attached successfully, but the caption routine first stopped at its Send To accessibility check. The user clarified that the caption prompt should open from the top-right T icon, not a general canvas tap.

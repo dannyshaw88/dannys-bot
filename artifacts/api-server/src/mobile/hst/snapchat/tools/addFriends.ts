@@ -277,10 +277,12 @@ async function runAddFriendsFromList(
       return null;
     }
   };
+  const isAllContactsList = (nodes: UiNode[]): boolean =>
+    nodes.some(node => [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim()))) &&
+    !nodes.some(node => [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())));
   const findAddCandidates = (nodes: UiNode[]) => {
     const suggestionRows = findFriendsRows(nodes);
     const addButtons = nodes.filter(node =>
-      shortResourceId(node) === "scu_search_action_button" &&
       [node.text, node.desc].some(value => /^add$/i.test(value.trim())) &&
       node.bounds[2] > node.bounds[0] && node.bounds[3] > node.bounds[1] &&
       node.bounds[3] <= screenHeight * 0.85,
@@ -406,6 +408,7 @@ async function runAddFriendsFromList(
     const addButtonHeight = selectedFriend.candidate.bounds[3] - selectedFriend.candidate.bounds[1];
     const sameRowTolerance = Math.max(8, Math.round(addButtonHeight * 0.25));
     const dismiss = state.nodes.find(node =>
+      !isAllContactsList(state.nodes) &&
       shortResourceId(node) === "friend-cell-dismiss" &&
       /^(hide|dismiss)$/i.test(node.desc.trim() || node.text.trim()) &&
       node.bounds[0] >= rowBounds[0] &&
@@ -545,7 +548,7 @@ async function runAddFriendsFromList(
     if (!selected || !candidate) {
       noMoreAvailable = true;
       context.onLog(addButtons.length
-        ? "Add Friends: no unattempted friend-row Add controls remain; continuing to the next tool."
+        ? `Add Friends: no unattempted friend-row Add controls remain (${addButtons.length} Add label(s), ${candidates.length} matched contact(s)); continuing to the next tool.`
         : "Add Friends: no friend-row Add controls are currently exposed; continuing to the next tool.");
       break;
     }
@@ -569,7 +572,12 @@ async function runAddFriendsFromList(
       return false;
     }
     if (alreadyAddedBeforeWait) {
-      if (!await dismissSuggestion(state, selected, "found on the farm-wide list", true)) break;
+      if (!await dismissSuggestion(
+        state,
+        selected,
+        "found on the farm-wide list",
+        !isAllContactsList(state.nodes),
+      )) break;
       continue;
     }
     const { friendName, friendKey } = selected;
@@ -603,7 +611,7 @@ async function runAddFriendsFromList(
           state,
           selected,
           "found on the farm-wide list or already reserved",
-          true,
+          !isAllContactsList(state.nodes),
         )) break;
         continue;
       }
