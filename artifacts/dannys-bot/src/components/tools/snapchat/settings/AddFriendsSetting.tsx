@@ -65,18 +65,18 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
       }
       childrenBelow={
         <div className="ml-[163px] min-w-0">
-          <div className="flex w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap">
-            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
+          <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input type="checkbox" checked={value.fromAllContacts === true}
                 onChange={event => onUpdate({ fromAllContacts: event.target.checked })}
-                disabled={loading || !value.enabled} className="h-4 w-4 accent-primary"
+                disabled={loading || !value.enabled} className="h-3 w-3 accent-primary"
                 data-testid="checkbox-from-all-contacts" />
               From All Contacts
             </label>
-            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
+            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input type="checkbox" checked={value.maxFollowsEnabled ?? false}
                 onChange={event => onUpdate({ maxFollowsEnabled: event.target.checked })}
-                disabled={loading || !value.enabled} className="h-4 w-4 accent-primary"
+                disabled={loading || !value.enabled} className="h-3 w-3 accent-primary"
                 data-testid="checkbox-max-follows" />
               Max Follows
             </label>
@@ -93,19 +93,19 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
               data-testid="input-max-follows-max" />
-            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
+            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={value.skipAdded}
                 onChange={event => onUpdate({ skipAdded: event.target.checked })}
                 disabled={loading || !value.enabled}
-                className="h-4 w-4 accent-primary"
+                className="h-3 w-3 accent-primary"
                 data-testid="checkbox-skip-added"
               />
               Skip Added
             </label>
             <label
-              className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none"
+              className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none"
               title="Dismiss if the name or username contains letters outside A–Z. Symbols and emoji alone are ignored."
             >
               <input
@@ -113,18 +113,18 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
                 checked={value.dismissNonEnglish}
                 onChange={event => onUpdate({ dismissNonEnglish: event.target.checked })}
                 disabled={loading || !value.enabled}
-                className="h-4 w-4 accent-primary"
+                className="h-3 w-3 accent-primary"
                 data-testid="checkbox-dismiss-non-english"
               />
               Dismiss Non-English
             </label>
-            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground cursor-pointer select-none">
+            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={value.avoidUsersContainingEnabled}
                 onChange={event => onUpdate({ avoidUsersContainingEnabled: event.target.checked })}
                 disabled={loading || !value.enabled}
-                className="h-4 w-4 accent-primary"
+                className="h-3 w-3 accent-primary"
               />
               Avoid Users Containing:
             </label>
