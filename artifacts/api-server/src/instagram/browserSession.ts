@@ -2548,7 +2548,7 @@ export async function getOrCreateSession(
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
     // Prevent Windows' native occlusion tracking from throttling a minimized window.
-    "--disable-features=CalculateNativeWinOcclusion",
+    "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling",
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ...userDataArg,
   ];

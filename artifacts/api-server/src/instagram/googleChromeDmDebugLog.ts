@@ -79,6 +79,18 @@ export function appendGoogleChromeDmDebugLog(
   }
 }
 
+/** Start the standalone Chrome tool log with the current API process. */
+export function clearGoogleChromeDmDebugLog(profileId: number): void {
+  entriesByProfile.set(profileId, []);
+  loadedProfiles.add(profileId);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(filePath(profileId), "", "utf8");
+  } catch (error) {
+    console.warn(`[googleChromeDm:${profileId}] Could not clear debug log: ${String(error)}`);
+  }
+}
+
 function describeDiagnosticUrl(value: string): Record<string, unknown> {
   try {
     const url = new URL(value);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { build } from "esbuild";
 
 const source = new URL("../src/instagram/googleChromeDmScheduler.ts", import.meta.url);
@@ -79,6 +81,35 @@ for (const event of [
 const browserSource = await readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8");
 assert.match(browserSource, /session\.browser as any\)\.newPage\(\{\s*background:\s*true\s*\}\)/,
   "each recipient tab is created in the background instead of activating Chrome");
+assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling/,
+  "standalone Chrome disables Windows occlusion and intensive background timer throttling");
+const debugLogSource = await readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");
+assert.match(debugLogSource, /export function clearGoogleChromeDmDebugLog/,
+  "the standalone Chrome debug log can be cleared for a fresh API process");
+assert.match(routeSource, /clearGoogleChromeDmDebugLog\(GOOGLE_CHROME_BROWSER_PROFILE_ID\)/,
+  "the standalone Chrome debug log is cleared at API process startup");
+const logDir = await mkdtemp(path.join(os.tmpdir(), "google-chrome-dm-log-"));
+process.env.EQUINOX_DATA_DIR = logDir;
+try {
+  const { outputFiles: logOutput } = await build({
+    entryPoints: [new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url).pathname],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+  });
+  const logModuleUrl = `data:text/javascript;base64,${Buffer.from(logOutput[0].text).toString("base64")}`;
+  const debugLog = await import(logModuleUrl);
+  debugLog.appendGoogleChromeDmDebugLog(999, "old run");
+  assert.equal(debugLog.readGoogleChromeDmDebugLog(999).length, 1);
+  debugLog.clearGoogleChromeDmDebugLog(999);
+  assert.equal(debugLog.readGoogleChromeDmDebugLog(999).length, 0,
+    "clearing removes old entries from the current process cache");
+  assert.equal((await stat(path.join(logDir, "google-chrome-dm-debug-999.jsonl"))).size, 0,
+    "clearing truncates the persisted file for the next API process");
+} finally {
+  await rm(logDir, { recursive: true, force: true });
+}
 for (const event of [
   "facebook-authentication-check",
   "browser-frame-detached",

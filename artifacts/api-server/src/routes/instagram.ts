@@ -121,6 +121,7 @@ import {
 import {
   appendGoogleChromeDmDiagnostic,
   appendGoogleChromeDmDebugLog,
+  clearGoogleChromeDmDebugLog,
   readGoogleChromeDmDebugLog,
 } from "../instagram/googleChromeDmDebugLog";
 import { tlsRequest, CHROME120_JA3, OKHTTP4_JA3 } from "../instagram/tlsTransport";
@@ -863,14 +864,7 @@ export async function registerInstagramRoutes(
   }
   if (!googleChromeDmStartupDiagnosticWritten) {
     googleChromeDmStartupDiagnosticWritten = true;
-    const previousDiagnostic = [...readGoogleChromeDmDebugLog(GOOGLE_CHROME_BROWSER_PROFILE_ID)]
-      .reverse()
-      .find(entry => entry.message.startsWith("[DIAG] "));
-    const previousEvent = previousDiagnostic?.message.match(/^\[DIAG\]\s+([a-z0-9-]+)/i)?.[1] ?? null;
-    const previousScheduleLifecycle = [...readGoogleChromeDmDebugLog(GOOGLE_CHROME_BROWSER_PROFILE_ID)]
-      .reverse()
-      .find(entry => /^\[DIAG\]\s+(schedule-armed|schedule-fired|schedule-cancelled|schedule-preference-updated|run-engine-result|run-engine-threw|stop-route-completed)\b/i.test(entry.message));
-    const previousScheduleEvent = previousScheduleLifecycle?.message.match(/^\[DIAG\]\s+([a-z0-9-]+)/i)?.[1] ?? null;
+    clearGoogleChromeDmDebugLog(GOOGLE_CHROME_BROWSER_PROFILE_ID);
     appendGoogleChromeDmDiagnostic(GOOGLE_CHROME_BROWSER_PROFILE_ID, "api-process-started", {
       processId: process.pid,
       platform: process.platform,
@@ -878,11 +872,7 @@ export async function registerInstagramRoutes(
       nodeVersion: process.version,
       processUptimeMs: Math.round(process.uptime() * 1000),
       electronBridgeAvailable: !!process.env.EB_IPC_PORT,
-      previousDiagnosticAt: previousDiagnostic?.at ?? null,
-      previousDiagnosticEvent: previousEvent,
-      previousScheduleLifecycleAt: previousScheduleLifecycle?.at ?? null,
-      previousScheduleLifecycleEvent: previousScheduleEvent,
-      previousScheduleLifecycleMessage: previousScheduleLifecycle?.message ?? null,
+      debugLogClearedAtProcessStart: true,
       scheduleState: "in-memory timers start empty in each API process",
     });
   }

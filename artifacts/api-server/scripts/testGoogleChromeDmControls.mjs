@@ -93,11 +93,15 @@ const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleCh
   ]);
   assert.equal(typeof entries[0].at, "number");
 
-  const reloadedCode = `${debugLogCode.code}\n// Fresh module instance for restart-persistence verification.\n`;
+  const reloadedCode = `${debugLogCode.code}\n// Fresh module instance for API restart behavior verification.\n`;
   const reloadedModule = await import(`data:text/javascript;base64,${Buffer.from(reloadedCode).toString("base64")}`);
-  const afterReload = reloadedModule.readGoogleChromeDmDebugLog(profileId);
-  assert.deepEqual(afterReload.map(entry => entry.message), entries.map(entry => entry.message));
-  console.log("PASS: Google Chrome debug history appends across runs and survives API module restarts.");
+  reloadedModule.clearGoogleChromeDmDebugLog(profileId);
+  assert.deepEqual(reloadedModule.readGoogleChromeDmDebugLog(profileId), [],
+    "a fresh API process starts the Google Chrome debug log empty");
+  reloadedModule.appendGoogleChromeDmDebugLog(profileId, "Fresh process started.", "step");
+  assert.deepEqual(reloadedModule.readGoogleChromeDmDebugLog(profileId).map(entry => entry.message),
+    ["Fresh process started."]);
+  console.log("PASS: Google Chrome debug history clears on API restart and starts a fresh session.");
 }
 const delaySource = await fs.readFile(new URL("../src/instagram/googleChromeDmDelay.ts", import.meta.url), "utf8");
 const delayCode = await transform(delaySource, { loader: "ts", format: "esm" });
