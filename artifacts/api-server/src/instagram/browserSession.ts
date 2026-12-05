@@ -6394,22 +6394,22 @@ export async function runGoogleChromeDm(
     // longer available (the caller then falls back to reloading the configured URL).
     const closeDmWorkTab = async (stage: string) => {
       const workTab = dmWorkTab;
-      dmWorkTab = null;
       if (workTab) {
         // The chat belonged to the closed tab's page, so nothing is left docked
         // over the Followers list.
         chatMayBeOpen = false;
-        // Point the session at the Followers tab before closing the profile tab, so
-        // no timer or control can touch a closed page.
+        // Keep the recipient page selected in session state until its conversation
+        // and tab are closed. Only then move the session back to the Followers tab.
+        try { await workTab.close(); } catch {}
+        dmWorkTab = null;
+        const workIndex = session.pages.indexOf(workTab);
+        if (workIndex >= 0) session.pages.splice(workIndex, 1);
         const followersIndex = session.pages.indexOf(followersTab);
         if (followersIndex >= 0) {
           session.activePage = followersIndex;
           session.page = followersTab;
         }
         session.lastUrl = "";
-        try { await workTab.close(); } catch {}
-        const workIndex = session.pages.indexOf(workTab);
-        if (workIndex >= 0) session.pages.splice(workIndex, 1);
         if (session.activePage >= session.pages.length) session.activePage = session.pages.length - 1;
         if (session.page !== followersTab) session.page = session.pages[session.activePage] ?? followersTab;
         log(
@@ -6645,11 +6645,22 @@ export async function runGoogleChromeDm(
       // run is working through — is never navigated away from.
       const profileTab = await openDmWorkTab();
       if (!profileTab) {
+        result.failed++;
+        markProcessed(candidate.url);
+        unconfirmedThisRun.add(profileKey(candidate.url) ?? candidate.url);
         log(
           `[googleChromeDm:${profileId}] ${expectedProfileKey}: a separate profile tab was not available; ` +
-          `continuing in the Followers tab`,
+          `skipping without navigating or sending from the Followers tab`,
           "browser",
         );
+        logUserOutcome(
+          candidate,
+          "FAILED",
+          "A dedicated recipient tab could not be created; the Followers tab was left untouched and no message was sent.",
+          "fail",
+        );
+        emit("Could not open a dedicated recipient tab; no message was sent, and the Followers tab was left untouched.", "fail");
+        continue;
       }
       let navigationFailure = "";
       try {
@@ -6683,6 +6694,11 @@ export async function runGoogleChromeDm(
         await closeDmWorkTab("after an unexpected profile");
         continue;
       }
+      // Navigation can leave Chrome's native tab selection on the source tab,
+      // even though session.page points at this recipient. Re-activate the
+      // recipient after navigation and before any Message/composer interaction.
+      await switchActiveTab(profileTab ?? session.page);
+      log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab reselected after profile navigation; source tab stays untouched until send and chat close`, "browser");
 
       const navigationElapsed = Date.now() - navigationStartedAt;
       const navigationTiming = await session.page.evaluate(() => {
@@ -7084,6 +7100,8 @@ export async function runGoogleChromeDm(
         const messageIndex = Math.floor(Math.random() * messages.length);
         const message = personalizeGoogleChromeDmMessage(messages[messageIndex], candidate.name);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected message option ${messageIndex + 1} of ${messages.length}`, "browser");
+        await switchActiveTab(profileTab ?? session.page);
+        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before composer input`, "browser");
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
         await composer.click();
         const focusedHandle = await session.page.waitForFunction((element: any) => {
@@ -7175,6 +7193,8 @@ export async function runGoogleChromeDm(
         }
         recordGoogleChromeDmPendingContacts(historyFile, senderAccount, [candidate.url]);
         if (recipientKey) pendingContacts.add(recipientKey);
+        await switchActiveTab(profileTab ?? session.page);
+        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before Send`, "browser");
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: clicking Send in the matching conversation`, "browser");
         sendMayHaveBeenTriggered = true;
         await sendElement.click();
