@@ -205,7 +205,7 @@ function recordAddedFriendName(displayName: string): void {
 
 export async function runAddFriends(context: SnapchatContext): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   let enteredAllContacts = false;
-  let allContactsAddTarget: { x: number; width: number } | null = null;
+  let allContactsAddTarget: { width: number; rightInset: number } | null = null;
   const openFriendList = async () => {
     if (!await openAddFriendsForSuggestions(context)) return false;
     if (!context.tools.addFriends.fromAllContacts) return true;
@@ -221,18 +221,21 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
         ),
       )
       .sort((a, b) => a.bounds[1] - b.bounds[1])[0];
-    if (!liveAdd) {
+    const liveAddRow = liveAdd && findFriendsRowsNow.find(row =>
+      center(liveAdd).y >= row.bounds[1] && center(liveAdd).y <= row.bounds[3],
+    );
+    if (!liveAdd || !liveAddRow) {
       context.onLog(
         "Add Friends: All Contacts needs the live Add-button position from Find Friends, but no Add control was exposed; no guessed tap will be sent.",
       );
       return false;
     }
     allContactsAddTarget = {
-      x: center(liveAdd).x,
       width: liveAdd.bounds[2] - liveAdd.bounds[0],
+      rightInset: liveAddRow.bounds[2] - liveAdd.bounds[2],
     };
     context.onLog(
-      `Add Friends: captured the live Add-button X=${allContactsAddTarget.x} from this device before opening All Contacts.`,
+      `Add Friends: measured the Find Friends Add-button width=${allContactsAddTarget.width}px and right inset=${allContactsAddTarget.rightInset}px before opening All Contacts.`,
     );
     return openAllContacts(context, () => { enteredAllContacts = true; });
   };
@@ -713,8 +716,14 @@ async function runAddFriendsFromList(
         context.onLog(`Add Friends stopped: the live Add X position was not captured before opening All Contacts; no guessed tap was sent.`);
         break;
       }
-      const tapX = addTarget.x;
-      const tapY = center(selected.candidate).y;
+      // All Contacts exposes a misleading add_button node whose bounds can sit
+      // over the avatar/name side of the card. Keep its live row identity, but
+      // place the tap in the right-side action column using the button width and
+      // row inset measured from Find Friends. The row itself supplies the live Y.
+      const tapX = Math.round(
+        selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 2,
+      );
+      const tapY = center(selected.row).y;
       if (
         tapX < selected.row.bounds[0] ||
         tapX > selected.row.bounds[2] ||
@@ -726,12 +735,12 @@ async function runAddFriendsFromList(
         if (reservationKey !== null) releaseFriendReservation(reservationKey);
         attemptedFriends.add(friendKey);
         context.onLog(
-          `Add Friends: refusing the All Contacts Add tap for ${friendName}; learned X=${tapX} and placeholder center Y=${tapY} are outside the right-side action area of its live row.`,
+          `Add Friends: refusing the All Contacts Add tap for ${friendName}; measured right-side X=${tapX} and live row-center Y=${tapY} are outside its action area.`,
         );
         continue;
       }
       context.onLog(
-        `Add Friends: tapping All Contacts Add for ${friendName} at learned X=${tapX}, live row Y=${tapY}.`,
+        `Add Friends: tapping All Contacts Add for ${friendName} at measured right-side X=${tapX}, live row-center Y=${tapY}.`,
       );
       await android.tap(
         context.serial,

@@ -178,16 +178,16 @@ fixture.states = [
 ];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 388 &&
+  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 422 &&
   event[4] === "automation" && event[5] === true,
-), `All Contacts should tap at the live Find Friends X and current placeholder Y: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
+), `All Contacts should tap in the measured right-side action column and live row center: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
   "expected All Contacts placeholders to be detected as contact actions");
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 388,
-), `All Contacts tap must use the live action placeholder's Y rather than the row/avatar center: ${JSON.stringify(fixture.events)}`);
+  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 422,
+), `All Contacts tap must use the measured right-side action column, not the misleading left-side action-node bounds: ${JSON.stringify(fixture.events)}`);
 
 const historyFile = path.join(process.env.EQUINOX_DATA_DIR, "snapchat-added-friends.txt");
 await fs.writeFile(historyFile,
@@ -215,8 +215,8 @@ for (const [label, overrides] of [
   assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
-  assert.equal(addTap[1], 550, `${label}: expected learned Add X`);
-  assert.equal(addTap[2], 388, `${label}: expected the next row's live Add Y after measured swipe correction`);
+  assert.equal(addTap[1], 620, `${label}: expected right-edge position from live row and measured Add geometry`);
+  assert.equal(addTap[2], 422, `${label}: expected the next row's live center after measured swipe correction`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
   assert.equal(fixture.swipes.length, 2, `${label}: measure the first swipe and apply one correction`);
@@ -245,7 +245,7 @@ fixture.states = [
 assert.equal(await tool.runAddFriends(ctx(true)), true, "All Contacts must continue after its post-Add swipe");
 const addTaps = fixture.events.filter(event => event[0] === "coordinate-tap");
 assert(addTaps.some(event => event[3].includes("Casey Contact")), "the first All Contacts user should be added");
-assert(addTaps.some(event => event[3].includes("Jordan User") && event[2] === 388),
+assert(addTaps.some(event => event[3].includes("Jordan User") && event[1] === 620 && event[2] === 422),
   `a post-Add swipe should continue from the next user's current live row: ${JSON.stringify(addTaps)}; ${fixture.logs.join(" | ")}`);
 assert.equal(fixture.swipes.length, 2, "the post-Add All Contacts advance must use measured correction");
 assert(fixture.logs.some(message => message.includes("still shows Add after the dispatched tap")),
@@ -269,7 +269,7 @@ assert.equal(
   "an unmeasurable All Contacts next-row position must not stop the tool",
 );
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 462 &&
+  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 496 &&
   event[3].includes("Later Contact"),
 ), `continue only from a live, identified Add row after a failed scroll measurement: ${JSON.stringify(fixture.events)}`);
 assert(fixture.logs.some(message =>
