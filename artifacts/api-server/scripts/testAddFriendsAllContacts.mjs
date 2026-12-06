@@ -121,40 +121,6 @@ const afterMeasuredCorrection = [
   ...contactRow("Jordan User", "jordan88", 356),
   node("Invite to Snapchat", "", false, [30, 548, 346, 592]),
 ];
-const nextListWithOutOfOrderAddNodes = [
-  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
-  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
-  // Accessibility child order can differ from the visual row order. The swipe
-  // verified Jordan as next, so Peter must not win merely by appearing first.
-  ...contactRow("Peter Lambo", "peterlambo", 488),
-  ...contactRow("Morgan Verified", "morganverified", 356),
-  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
-];
-const twoContactListForIdentityGuard = [
-  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
-  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
-  ...contactRow("Casey Contact", "casey123", 356),
-  ...contactRow("Morgan Verified", "morganverified", 488),
-  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
-];
-const afterSkipForIdentityGuard = [
-  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
-  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
-  ...contactRow("Casey Contact", "casey123", 298),
-  ...contactRow("Morgan Verified", "morganverified", 430),
-  node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
-];
-const afterCorrectionForIdentityGuard = [
-  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
-  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
-  ...contactRow("Casey Contact", "casey123", 224),
-  ...contactRow("Morgan Verified", "morganverified", 356),
-  node("Invite to Snapchat", "", false, [30, 548, 346, 592]),
-];
 const emptyFriendRows = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
@@ -220,16 +186,16 @@ fixture.states = [
 ];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618 &&
+  event[0] === "coordinate-tap" && event[1] === 968 && event[2] === 618 &&
   event[4] === "automation" && event[5] === true,
-), `All Contacts should scale the measured right-side row target from UI tree to phone coordinates: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
+), `All Contacts should scale the right-half point of the measured Add target into phone coordinates: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
   "expected All Contacts placeholders to be detected as contact actions");
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618,
-), `All Contacts tap must scale its live row point into the phone's physical screen coordinates: ${JSON.stringify(fixture.events)}`);
+  event[0] === "coordinate-tap" && event[1] === 968 && event[2] === 618,
+), `All Contacts tap must use the right half of the measured action target: ${JSON.stringify(fixture.events)}`);
 fixture.screenSize = null;
 
 const historyFile = path.join(process.env.EQUINOX_DATA_DIR, "snapchat-added-friends.txt");
@@ -258,7 +224,7 @@ for (const [label, overrides] of [
   assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
-  assert.equal(addTap[1], 620, `${label}: expected right-edge position from live row and measured Add geometry`);
+  assert.equal(addTap[1], 645, `${label}: expected a tap in the right half of the measured Add target`);
   assert.equal(addTap[2], 422, `${label}: expected the next row's live center after measured swipe correction`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
@@ -270,29 +236,6 @@ for (const [label, overrides] of [
     message.includes("not exposed after the swipe") || message.includes("stopping this tool before another row"),
   ), `${label}: don't stop from the old alignment/disappearance guard`);
 }
-
-fixture.requested = 1;
-fixture.events = [];
-fixture.logs = [];
-fixture.swipes = [];
-fixture.states = [
-  entry, entry, contacts,
-  twoContactListForIdentityGuard,
-  twoContactListForIdentityGuard,
-  afterSkipForIdentityGuard,
-  afterCorrectionForIdentityGuard,
-  nextListWithOutOfOrderAddNodes,
-];
-assert.equal(await tool.runAddFriends(ctx(true, { skipAdded: true })), true);
-const verifiedNextTap = fixture.events.find(event => event[0] === "coordinate-tap");
-assert(verifiedNextTap?.[3].includes("Morgan Verified"),
-  `after the log verifies Morgan as next, never tap Peter from accessibility child order: ${JSON.stringify(fixture.events)}; ${fixture.logs.join(" | ")}`);
-assert(!verifiedNextTap[3].includes("Peter Lambo"),
-  "the first candidate in accessibility child order must not replace the verified next contact");
-assert(fixture.logs.some(message =>
-  message.includes("post-swipe Add target is the verified next contact Morgan Verified"),
-), "log the exact name the post-swipe Add is locked to");
-fixture.requested = undefined;
 
 fixture.requested = 2;
 fixture.events = [];
@@ -311,7 +254,7 @@ fixture.states = [
 assert.equal(await tool.runAddFriends(ctx(true)), true, "All Contacts must continue after its post-Add swipe");
 const addTaps = fixture.events.filter(event => event[0] === "coordinate-tap");
 assert(addTaps.some(event => event[3].includes("Casey Contact")), "the first All Contacts user should be added");
-assert(addTaps.some(event => event[3].includes("Jordan User") && event[1] === 620 && event[2] === 422),
+assert(addTaps.some(event => event[3].includes("Jordan User") && event[1] === 645 && event[2] === 422),
   `a post-Add swipe should continue from the next user's current live row: ${JSON.stringify(addTaps)}; ${fixture.logs.join(" | ")}`);
 assert.equal(fixture.swipes.length, 2, "the post-Add All Contacts advance must use measured correction");
 assert(fixture.logs.some(message => message.includes("still shows Add after the dispatched tap")),

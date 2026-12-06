@@ -284,7 +284,6 @@ async function runAddFriendsFromList(
   let needsSuggestionSectionReveal = true;
   const attemptedFriends = new Set<string>();
   const recoveryAttempts = new Map<string, number>();
-  let verifiedNextAllContactsTarget: { friendKey: string; friendName: string } | null = null;
   const skipAdded = context.tools.addFriends.skipAdded === true;
   const dismissNonEnglish = context.tools.addFriends.dismissNonEnglish === true;
   const avoidUsersContaining = context.tools.addFriends.avoidUsersContainingEnabled === true;
@@ -547,12 +546,6 @@ async function runAddFriendsFromList(
         await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
         return false;
       }
-      if (allContactsRoute && expectedNextName) {
-        verifiedNextAllContactsTarget = {
-          friendKey: normalizeFriendDisplayName(expectedNextName),
-          friendName: expectedNextName,
-        };
-      }
       await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
       return !context.isAborted();
     }
@@ -644,26 +637,7 @@ async function runAddFriendsFromList(
       needsSuggestionSectionReveal = false;
     }
     let { addButtons, candidates } = findAddCandidates(state.nodes);
-    let selected = verifiedNextAllContactsTarget
-      ? candidates.find(({ friendKey }) =>
-        friendKey === verifiedNextAllContactsTarget!.friendKey &&
-        !attemptedFriends.has(friendKey),
-      )
-      : candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
-    if (verifiedNextAllContactsTarget && !selected) {
-      noMoreAvailable = true;
-      context.onLog(
-        `Add Friends stopped: the verified next All Contacts user ${verifiedNextAllContactsTarget.friendName} ` +
-        `does not match any fresh live Add row; no different contact will be tapped.`,
-      );
-      break;
-    }
-    if (verifiedNextAllContactsTarget && selected) {
-      context.onLog(
-        `Add Friends: the post-swipe Add target is the verified next contact ` +
-        `${verifiedNextAllContactsTarget.friendName}; selecting that live row by name.`,
-      );
-    }
+    let selected = candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
     const candidate = selected?.candidate;
     if (!selected || !candidate) {
       noMoreAvailable = true;
@@ -704,14 +678,6 @@ async function runAddFriendsFromList(
     const positioned = await positionFriendForAction(state, selected);
     if (!positioned) {
       attemptedFriends.add(friendKey);
-      if (verifiedNextAllContactsTarget) {
-        noMoreAvailable = true;
-        context.onLog(
-          `Add Friends stopped: could not refresh the exact verified next contact ${verifiedNextAllContactsTarget.friendName}; ` +
-          `no other All Contacts row will be tapped.`,
-        );
-        break;
-      }
       context.onLog(
         `Add Friends: could not bring ${friendName} to the first contact position; ` +
         `skipping this row without sending an Add tap.`,
@@ -720,18 +686,6 @@ async function runAddFriendsFromList(
     }
     state = positioned.state;
     selected = positioned.selected;
-    if (
-      verifiedNextAllContactsTarget &&
-      selected.friendKey !== verifiedNextAllContactsTarget.friendKey
-    ) {
-      noMoreAvailable = true;
-      context.onLog(
-        `Add Friends stopped: the live row refreshed as ${selected.friendName}, not the verified next contact ` +
-        `${verifiedNextAllContactsTarget.friendName}; no Add tap was sent.`,
-      );
-      break;
-    }
-    if (verifiedNextAllContactsTarget) verifiedNextAllContactsTarget = null;
     const currentCandidate = selected.candidate;
     const expectedNextName = nextContactNameAfter(state.nodes, selected.friendName);
     const expectedTargetTop = selected.row.bounds[1];
@@ -769,8 +723,10 @@ async function runAddFriendsFromList(
       // over the avatar/name side of the card. Keep its live row identity, but
       // place the tap in the right-side action column using the button width and
       // row inset measured from Find Friends. The row itself supplies the live Y.
+      // Keep the tap within the measured Add control while biasing toward its
+      // right half; centered taps were landing left of the action on All Contacts.
       const tapX = Math.round(
-        selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 2,
+        selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 4,
       );
       const tapY = center(selected.row).y;
       const coordinateRoot = state.nodes
@@ -819,7 +775,7 @@ async function runAddFriendsFromList(
         continue;
       }
       context.onLog(
-        `Add Friends: tapping All Contacts Add for ${friendName} at UI point (${tapX},${tapY}), scaled to phone point (${deviceTapX},${deviceTapY}) from live ${coordinateRoot.bounds[2]}x${coordinateRoot.bounds[3]} tree bounds and ${screenWidth}x${screenHeight} display.`,
+        `Add Friends: tapping the right half of the measured All Contacts Add target for ${friendName} at UI point (${tapX},${tapY}), scaled to phone point (${deviceTapX},${deviceTapY}) from live ${coordinateRoot.bounds[2]}x${coordinateRoot.bounds[3]} tree bounds and ${screenWidth}x${screenHeight} display.`,
       );
       await android.tap(
         context.serial,
@@ -948,12 +904,6 @@ async function runAddFriendsFromList(
       );
       await context.onAddFriendsStepComplete?.({ action: "add", friendName });
       break;
-    }
-    if (addTargetInAllContacts && expectedNextName) {
-      verifiedNextAllContactsTarget = {
-        friendKey: normalizeFriendDisplayName(expectedNextName),
-        friendName: expectedNextName,
-      };
     }
     // Consume this Add's delay here, before examining another contact. Deferring
     // it until the next Add lets intervening dismissals inherit the pending wait.
