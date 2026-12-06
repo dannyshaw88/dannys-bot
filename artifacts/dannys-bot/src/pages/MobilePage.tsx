@@ -7156,32 +7156,39 @@ function CopySettingsDialog({
                       {ds.slots.map((slot, i) => ({ ...slot, i })).filter(slot => slot.platform === slotPlatform).map(({ slotId, username, platform, snapchatTrustScoreLabel, i }) => {
                         const isSelf = isCurrentDevice && i === currentSlotIdx;
                         return (
-                          <label key={slotId ?? i}
-                            className={`flex items-center gap-2 px-3 pl-6 py-1 select-none ${isSelf ? "opacity-40 cursor-default" : "cursor-pointer hover:bg-muted/20 transition-colors"}`}>
+                          <label
+                            key={slotId ?? i}
+                            data-testid={`copy-target-slot-row-${ds.phone.serial}-${slotId ?? i}`}
+                            className={`flex w-full min-w-0 items-center gap-2 px-3 pl-6 py-1 select-none ${isSelf ? "opacity-40 cursor-default" : "cursor-pointer hover:bg-muted/20 transition-colors"}`}
+                          >
                             <input
                               type="checkbox"
+                              data-testid={`copy-target-slot-checkbox-${ds.phone.serial}-${slotId ?? i}`}
                               className="w-3 h-3 accent-primary shrink-0"
                               checked={!isSelf && isSelected(ds.phone.serial, i)}
                               disabled={isSelf}
                               onChange={e => toggleTarget(ds.phone.serial, i, slotId, e.target.checked)}
                             />
-                            <span className="text-xs shrink-0" style={{
-                              width: "6.5rem",
-                              overflow: "hidden",
-                              whiteSpace: "nowrap",
-                              WebkitMaskImage: "linear-gradient(to right, black 70%, transparent 100%)",
-                              maskImage: "linear-gradient(to right, black 70%, transparent 100%)",
-                            }}>
+                            <span
+                              className="min-w-0 flex-1 truncate text-xs"
+                              title={username ? `@${username}` : `Slot ${i + 1}`}
+                              data-testid={`copy-target-slot-name-${ds.phone.serial}-${slotId ?? i}`}
+                            >
                               {username ? `@${username}` : `Slot ${i + 1}`}
                               {isSelf && <span className="text-muted-foreground ml-1">(source)</span>}
                             </span>
-                            {platform === "snapchat"
-                              ? <SnapchatTrustScoreLabelBadge
-                                  label={snapchatTrustScoreLabel ?? "WARMUP"}
-                                  width={65}
-                                  testId={`snapchat-trustscore-copy-slot-${ds.phone.serial}-${slotId ?? i}`}
-                                />
-                              : <SlotTrustScoreBadge serial={ds.phone.serial} slotIdx={i} width={65} hideIcon />}
+                            <div
+                              className="ml-auto flex shrink-0 items-center"
+                              data-testid={`copy-target-trustscore-container-${ds.phone.serial}-${slotId ?? i}`}
+                            >
+                              {platform === "snapchat"
+                                ? <SnapchatTrustScoreLabelBadge
+                                    label={snapchatTrustScoreLabel ?? "WARMUP"}
+                                    width={65}
+                                    testId={`snapchat-trustscore-copy-slot-${ds.phone.serial}-${slotId ?? i}`}
+                                  />
+                                : <SlotTrustScoreBadge serial={ds.phone.serial} slotIdx={i} width={65} hideIcon />}
+                            </div>
                           </label>
                         );
                       })}
