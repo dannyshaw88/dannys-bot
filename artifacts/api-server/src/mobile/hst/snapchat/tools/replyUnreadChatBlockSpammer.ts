@@ -322,8 +322,16 @@ export async function blockUnreadSpammerFromOpenChat(
     if (!confirmBlock) return failure(state, "the named dialog's Block button was absent or ambiguous.");
 
     context.onLog(`Reply to Unread Chats: confirming the block of ${JSON.stringify(displayName)}.`);
-    if (!await tapNode(context, confirmBlock, `confirm blocking ${displayName}`, 500, true)) {
+    if (!await tapNode(context, confirmBlock, `confirm blocking ${displayName}`, 0, true)) {
       return failure(state, "the final Block confirmation tap was aborted.");
+    }
+
+    context.onLog(
+      "Reply to Unread Chats: waiting 5 seconds for Snapchat to settle the Unread list after the confirmed block.",
+    );
+    await context.sleep(5_000, "exact");
+    if (context.isAborted()) {
+      return failure(state, "the block was confirmed, but the cycle was aborted before the Unread-list check.");
     }
 
     state = await dump(context.serial);

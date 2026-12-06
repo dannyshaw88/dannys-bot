@@ -189,10 +189,11 @@ try {
     transactions: 0,
   };
   const logs = [];
+  const blockWaits = [];
   const context = {
     serial: "test-device",
     isAborted: () => false,
-    sleep: async () => {},
+    sleep: async ms => { blockWaits.push(ms); },
     onLog: message => logs.push(message),
   };
   const successfulBlock = await blocker.blockUnreadSpammerFromOpenChat(
@@ -217,6 +218,7 @@ try {
     "block_dialog_confirm",
     "the dialog's black Block button must win over the background friendship action",
   );
+  assert.equal(blockWaits.at(-1), 5_000, "wait five seconds after confirming a block before reading the Unread list");
   assert(globalThis.phoneTest.taps.every(tap => tap.exact), "every interaction uses one exact live-node tap");
   assert.equal(globalThis.phoneTest.taps.some(tap => /back/i.test(tap.reason)), false);
   assert(logs.some(message => message.includes("returned to Unread after blocking")));
