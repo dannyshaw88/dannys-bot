@@ -681,7 +681,11 @@ async function handleNotAddedFriendNotice(
   state: UiState,
 ): Promise<"not-present" | "exited" | "exit-failed"> {
   if (!hasNotAddedFriendNotice(state)) return "not-present";
-  context.onLog(`Reply to Unread Chats: Snapchat says ${displayName} has not added this account; skipping the reply and exiting with two Android Back presses.`);
+  const backPressCount = context.tools.replyUnreadChats.messageNewFriends ? 1 : 2;
+  context.onLog(
+    `Reply to Unread Chats: Snapchat says ${displayName} has not added this account; skipping the reply and exiting with ` +
+    `${backPressCount} Android Back press${backPressCount === 1 ? "" : "es"}.`,
+  );
   const exited = await exitSnapchatConversation(context).catch(() => false);
   if (!exited) {
     context.onLog(`Reply to Unread Chats stopped: could not exit ${displayName}'s conversation after Snapchat showed the friend notice.`);

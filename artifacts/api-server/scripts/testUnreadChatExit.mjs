@@ -25,18 +25,27 @@ try {
   });
   const { exitSnapchatConversation } = await import(pathToFileURL(outfile).href);
   globalThis.exitEvents = [];
-  assert.equal(await exitSnapchatConversation({
+  const context = {
     serial: "TEST_ONLY",
     isAborted: () => false,
     onLog() {},
     sleep: async (...args) => globalThis.exitEvents.push(["sleep", ...args]),
-  }), true);
+    tools: { replyUnreadChats: { messageNewFriends: false } },
+  };
+  assert.equal(await exitSnapchatConversation(context), true);
   assert.deepEqual(globalThis.exitEvents, [
     ["back", "TEST_ONLY", 4],
     ["sleep", 500, "exact"],
     ["back", "TEST_ONLY", 4],
   ]);
-  console.log("PASS: exactly two Back presses separated by one 500ms wait; no screen reads.");
+  globalThis.exitEvents = [];
+  context.tools.replyUnreadChats.messageNewFriends = true;
+  assert.equal(await exitSnapchatConversation(context), true);
+  assert.deepEqual(globalThis.exitEvents, [
+    ["back", "TEST_ONLY", 4],
+    ["sleep", 500, "exact"],
+  ]);
+  console.log("PASS: two Back presses when new-friend messaging is off; exactly one when it is on.");
 } finally {
   delete globalThis.exitEvents;
   await fs.rm(directory, { recursive: true, force: true });
