@@ -160,6 +160,33 @@ assert.equal(
   "Partially Covered",
   "a row intersecting the sticky header remains a live row; it must not be inferred as removed",
 );
+const sectionHeaderWrapper = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already on Snapchat", "", false, [30, 296, 346, 340]),
+  node("", "", false, [30, 296, 690, 620], "android.widget.FrameLayout"),
+  ...contactRow("Abot Michael Clegg", "clegg1111", 356),
+  ...contactRow("Abot Peter Lambo", "peterlambo", 488),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const sectionHeaderRows = scrolling.findFriendsRows(sectionHeaderWrapper);
+assert.deepEqual(sectionHeaderRows.map(row => row.bounds), [
+  [30, 356, 690, 488],
+  [30, 488, 690, 620],
+], "a broad pinned-header wrapper must not become a contact row");
+assert.equal(
+  scrolling.contactNameInRow(sectionHeaderWrapper, sectionHeaderRows[0]),
+  "Abot Michael Clegg",
+  "the section header must never be read as the first contact's name",
+);
+fixture.events = [];
+fixture.logs = [];
+fixture.states = [entry, entry, contacts, sectionHeaderWrapper, sectionHeaderWrapper];
+assert.equal(await tool.runAddFriends(ctx(true)), true);
+assert(fixture.logs.some(message => message.includes("action for Abot Michael Clegg is Add")),
+  "a header wrapper must still route the first real contact to its Add action");
+assert(!fixture.logs.some(message => message.includes("action for Already on Snapchat")),
+  "never treat the All Contacts section heading as a contact action");
 // Each tool run must preserve entry order and add exactly one nested Back.
 for (const enabled of [false, true]) {
   fixture.events = [];
@@ -186,7 +213,7 @@ fixture.states = [
 ];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 968 && event[2] === 618 &&
+  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618 &&
   event[4] === "automation" && event[5] === true,
 ), `All Contacts should scale the right-half point of the measured Add target into phone coordinates: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
@@ -194,7 +221,7 @@ assert(!fixture.logs.some(message => message.includes("no friend-row Add control
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 968 && event[2] === 618,
+  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618,
 ), `All Contacts tap must use the right half of the measured action target: ${JSON.stringify(fixture.events)}`);
 fixture.screenSize = null;
 
@@ -224,7 +251,7 @@ for (const [label, overrides] of [
   assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
-  assert.equal(addTap[1], 645, `${label}: expected a tap in the right half of the measured Add target`);
+  assert.equal(addTap[1], 620, `${label}: expected the measured Add-button center from the live row`);
   assert.equal(addTap[2], 422, `${label}: expected the next row's live center after measured swipe correction`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
@@ -254,7 +281,7 @@ fixture.states = [
 assert.equal(await tool.runAddFriends(ctx(true)), true, "All Contacts must continue after its post-Add swipe");
 const addTaps = fixture.events.filter(event => event[0] === "coordinate-tap");
 assert(addTaps.some(event => event[3].includes("Casey Contact")), "the first All Contacts user should be added");
-assert(addTaps.some(event => event[3].includes("Jordan User") && event[1] === 645 && event[2] === 422),
+assert(addTaps.some(event => event[3].includes("Jordan User") && event[1] === 620 && event[2] === 422),
   `a post-Add swipe should continue from the next user's current live row: ${JSON.stringify(addTaps)}; ${fixture.logs.join(" | ")}`);
 assert.equal(fixture.swipes.length, 2, "the post-Add All Contacts advance must use measured correction");
 assert(fixture.logs.some(message => message.includes("still shows Add after the dispatched tap")),

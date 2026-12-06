@@ -723,10 +723,10 @@ async function runAddFriendsFromList(
       // over the avatar/name side of the card. Keep its live row identity, but
       // place the tap in the right-side action column using the button width and
       // row inset measured from Find Friends. The row itself supplies the live Y.
-      // Keep the tap within the measured Add control while biasing toward its
-      // right half; centered taps were landing left of the action on All Contacts.
+      // The visible All Contacts control inherits the measured Add center from
+      // the live Find Friends row; keep that device-specific point unchanged.
       const tapX = Math.round(
-        selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 4,
+        selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 2,
       );
       const tapY = center(selected.row).y;
       const coordinateRoot = state.nodes
@@ -775,7 +775,7 @@ async function runAddFriendsFromList(
         continue;
       }
       context.onLog(
-        `Add Friends: tapping the right half of the measured All Contacts Add target for ${friendName} at UI point (${tapX},${tapY}), scaled to phone point (${deviceTapX},${deviceTapY}) from live ${coordinateRoot.bounds[2]}x${coordinateRoot.bounds[3]} tree bounds and ${screenWidth}x${screenHeight} display.`,
+        `Add Friends: tapping the center of the measured All Contacts Add target for ${friendName} at UI point (${tapX},${tapY}), scaled to phone point (${deviceTapX},${deviceTapY}) from live ${coordinateRoot.bounds[2]}x${coordinateRoot.bounds[3]} tree bounds and ${screenWidth}x${screenHeight} display.`,
       );
       await android.tap(
         context.serial,

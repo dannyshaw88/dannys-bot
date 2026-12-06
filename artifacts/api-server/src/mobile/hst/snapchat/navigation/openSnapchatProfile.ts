@@ -147,12 +147,14 @@ export async function openSnapchatProfile(
   context.onLog(`Snapchat account check: top-left avatar target resolved from ${target.why} at [${target.node.bounds.join(",")}].`);
   let banner = overlappingAvatarBanner(state.nodes, target.node, screen.w, screen.h);
   if (banner) {
-    const bannerDeadline = Date.now() + 8_000;
     context.onLog(
       `Snapchat account check: blocking the avatar tap; overlapping banner "${banner.text || banner.desc || banner.resourceId}" at ${banner.bounds.join(",")}.`,
     );
-    while (!context.isAborted() && Date.now() < bannerDeadline) {
+    context.onLog("Snapchat account check: waiting until all overlapping banners clear; checking every 300ms.");
+    let lastBannerSignature = `${banner.resourceId}|${banner.text}|${banner.desc}|${banner.bounds.join(",")}`;
+    while (!context.isAborted()) {
       await context.sleep(300, "exact");
+      if (context.isAborted()) return null;
       state = await dump(context.serial);
       if (isSnapchatProfileSurface(state)) return state;
       if (!isSnapchatCameraSurface(state)) {
@@ -166,11 +168,16 @@ export async function openSnapchatProfile(
       }
       banner = overlappingAvatarBanner(state.nodes, target.node, screen.w, screen.h);
       if (!banner) break;
+      const bannerSignature = `${banner.resourceId}|${banner.text}|${banner.desc}|${banner.bounds.join(",")}`;
+      if (bannerSignature !== lastBannerSignature) {
+        context.onLog(
+          `Snapchat account check: another overlapping banner is still covering the avatar ` +
+          `("${banner.text || banner.desc || banner.resourceId}" at ${banner.bounds.join(",")}); continuing to wait.`,
+        );
+        lastBannerSignature = bannerSignature;
+      }
     }
-    if (banner) {
-      context.onLog("Snapchat account check: the overlapping banner did not clear; avatar was not tapped.");
-      return null;
-    }
+    if (context.isAborted()) return null;
     context.onLog("Snapchat account check: fresh Camera tree confirms the banner cleared before tapping.");
   } else {
     context.onLog("Snapchat account check: fresh Camera tree confirms no banner overlaps the avatar.");

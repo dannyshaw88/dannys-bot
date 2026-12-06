@@ -92,6 +92,11 @@ export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
   );
 }
 
+function isAllContactsSectionLabel(value: string): boolean {
+  return /^(?:already\s+on\s+snapchat|friends\s+on\s+snapchat|all\s+contacts|find\s+friends|invite\s+to\s+snapchat)$/i
+    .test(value.trim());
+}
+
 function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
   const inviteHeading = nodes.find(node =>
     [node.text, node.desc].some(value => /^invite\s+to\s+snapchat$/i.test(value.trim())),
@@ -109,15 +114,26 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
   const rows = new Map<string, UiNode>();
   for (const placeholder of placeholders) {
     const placeholderCenter = center(placeholder);
+    const placeholderHeight = Math.max(1, placeholder.bounds[3] - placeholder.bounds[1]);
     const containers = nodes.filter(node =>
       node !== placeholder &&
       priority(node) < 3 &&
+      // Reject a list/header wrapper that begins far above the live Add row.
+      placeholder.bounds[1] - node.bounds[1] <= placeholderHeight &&
       node.bounds[0] <= placeholderCenter.x &&
       node.bounds[1] <= placeholderCenter.y &&
       node.bounds[2] >= placeholderCenter.x &&
       node.bounds[3] >= placeholderCenter.y &&
       node.bounds[3] > heading.bounds[3] &&
       node.bounds[1] < rowBottom &&
+      !placeholders.some(other => {
+        if (other === placeholder) return false;
+        const otherCenter = center(other);
+        return otherCenter.x >= node.bounds[0] &&
+          otherCenter.x <= node.bounds[2] &&
+          otherCenter.y >= node.bounds[1] &&
+          otherCenter.y <= node.bounds[3];
+      }) &&
       node.bounds[2] > node.bounds[0] &&
       node.bounds[3] > node.bounds[1] &&
       nodes.some(label =>
@@ -127,9 +143,12 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
         label.bounds[2] <= node.bounds[2] &&
         label.bounds[3] <= node.bounds[3] &&
         Boolean(label.text.trim()) &&
+        !isAllContactsSectionLabel(label.text || label.desc) &&
         !/^(?:avatar|add_button|add button|in my contacts)$/i.test(label.text.trim()),
       ),
     ).sort((a, b) =>
+      Math.abs(a.bounds[1] - placeholder.bounds[1]) -
+        Math.abs(b.bounds[1] - placeholder.bounds[1]) ||
       ((a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])) -
         ((b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])) ||
       priority(a) - priority(b),
@@ -203,7 +222,8 @@ export function contactNameInRow(nodes: UiNode[], row: UiNode): string {
       node.bounds[2] <= row.bounds[2] &&
       node.bounds[3] <= row.bounds[3] &&
       Boolean(node.text.trim()) &&
-      !/^(?:avatar|add_button|add button|in my contacts)$/i.test(node.text.trim()),
+      !/^(?:avatar|add_button|add button|in my contacts)$/i.test(node.text.trim()) &&
+      !isAllContactsSectionLabel(node.text || node.desc),
     )
     .sort((a, b) => a.bounds[1] - b.bounds[1] || a.bounds[0] - b.bounds[0])[0]
     ?.text.trim() ?? "";
