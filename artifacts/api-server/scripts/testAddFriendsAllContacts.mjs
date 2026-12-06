@@ -275,15 +275,13 @@ fixture.states = [
 assert.equal(
   await tool.runAddFriends(ctx(true, { skipAdded: true })),
   true,
-  "an unmeasurable All Contacts next-row position must not stop the tool",
+  "an unmeasurable All Contacts next-row position should stop safely",
 );
-assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 496 &&
-  event[3].includes("Later Contact"),
-), `continue only from a live, identified Add row after a failed scroll measurement: ${JSON.stringify(fixture.events)}`);
+assert(!fixture.events.some(event => event[0] === "coordinate-tap"),
+  `do not tap any row when the expected next position was not verified: ${JSON.stringify(fixture.events)}`);
 assert(fixture.logs.some(message =>
-  message.includes("not treated as removed"),
-), "do not infer that the expected next contact disappeared");
+  message.includes("could not verify the exact next contact's position"),
+), "log that Add Friends stopped because the exact next position could not be verified");
 fixture.events = [];
 fixture.logs = [];
 fixture.states = [
@@ -299,5 +297,5 @@ assert(!fixture.logs.some(message => message.includes("added Casey Contact")),
   "an accidental profile open must not be counted as an Add");
 assert(fixture.logs.some(message => message.includes("stopping without retrying")),
   "an accidental profile open must stop the run without another Add tap");
-console.log("PASS: setting off/on, row matching, Invite exclusion, safe action coordinates, farm-list/word skips, safe continuation, profile-sheet recovery, failed navigation and extra Back.");
+console.log("PASS: setting off/on, row matching, Invite exclusion, safe action coordinates, farm-list/word skips, verified-position stop, profile-sheet recovery, failed navigation and extra Back.");
 await fs.rm(process.env.EQUINOX_DATA_DIR, { recursive: true, force: true });

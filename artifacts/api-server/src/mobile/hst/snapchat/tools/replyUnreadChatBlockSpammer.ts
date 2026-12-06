@@ -105,6 +105,52 @@ function hasBlockConfirmationFor(nodes: UiNode[], ...contactNames: string[]): bo
   });
 }
 
+function blockConfirmationAction(
+  nodes: UiNode[],
+  ...contactNames: string[]
+): UiNode | undefined {
+  const namedTitles = nodes.filter(node => {
+    const rawValue = normalized(nodeLabel(node));
+    const comparableValue = comparableContactName(nodeLabel(node));
+    return /^block\b/.test(rawValue) && contactNames.some(name => {
+      const target = comparableContactName(name);
+      return target
+        ? comparableValue.includes(target)
+        : rawValue.includes(normalized(name));
+    });
+  });
+  if (!namedTitles.length) return undefined;
+
+  const exactLabels = (label: string) => nodes.filter(node =>
+    [node.text, node.desc].some(value => normalized(value) === normalized(label)),
+  );
+  const blockLabels = exactLabels("Block");
+  const learnMoreLabels = exactLabels("Learn more");
+  const cancelLabels = exactLabels("Cancel");
+  const aligned = (left: UiNode, right: UiNode) =>
+    Math.abs(center(left).x - center(right).x) <=
+    Math.max(left.bounds[2] - left.bounds[0], right.bounds[2] - right.bounds[0]) / 2;
+
+  const scopedTargets = blockLabels.flatMap(blockLabel => {
+    const target = clickTargetForLabel(nodes, blockLabel);
+    if (!target) return [];
+    const belongsToNamedDialog = namedTitles.some(title =>
+      title.bounds[3] <= blockLabel.bounds[1] &&
+      learnMoreLabels.some(learnMore =>
+        blockLabel.bounds[3] <= learnMore.bounds[1] &&
+        cancelLabels.some(cancel =>
+          learnMore.bounds[3] <= cancel.bounds[1] &&
+          aligned(blockLabel, learnMore) &&
+          aligned(learnMore, cancel),
+        ),
+      ),
+    );
+    return belongsToNamedDialog ? [target] : [];
+  });
+  const uniqueTargets = uniqueBounds(scopedTargets);
+  return uniqueTargets.length === 1 ? uniqueTargets[0] : undefined;
+}
+
 function unreadListVisible(nodes: UiNode[], screenHeight: number): boolean {
   const unreadTabVisible = nodes.some(node =>
     node.clickable &&
@@ -267,14 +313,14 @@ export async function blockUnreadSpammerFromOpenChat(
       state,
       current =>
         hasBlockConfirmationFor(current.nodes, displayName, headerName) &&
-        Boolean(uniqueExactAction(current.nodes, ["Block"])),
+        Boolean(blockConfirmationAction(current.nodes, displayName, headerName)),
       `the named confirmation dialog for ${displayName}`,
     );
     if (!hasBlockConfirmationFor(state.nodes, displayName, headerName)) {
       return failure(state, `Snapchat did not show a Block confirmation matching ${displayName} and ${headerName}.`);
     }
-    const confirmBlock = uniqueExactAction(state.nodes, ["Block"]);
-    if (!confirmBlock) return failure(state, "the final Block button was absent or ambiguous.");
+    const confirmBlock = blockConfirmationAction(state.nodes, displayName, headerName);
+    if (!confirmBlock) return failure(state, "the named dialog's Block button was absent or ambiguous.");
 
     context.onLog(`Reply to Unread Chats: confirming the block of ${JSON.stringify(displayName)}.`);
     if (!await tapNode(context, confirmBlock, `confirm blocking ${displayName}`, 500, true)) {

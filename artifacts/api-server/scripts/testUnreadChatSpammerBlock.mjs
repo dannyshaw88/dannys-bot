@@ -168,7 +168,9 @@ try {
   const confirmation = state([
     node("Block Mezza 12 - mezza@example?", "block_dialog_title", [180, 450, 650, 540]),
     node("Block", "block_dialog_confirm", [250, 700, 550, 760], true, "android.widget.Button"),
-    node("Cancel", "block_dialog_cancel", [250, 780, 550, 830], true, "android.widget.Button"),
+    node("Learn more", "block_dialog_learn_more", [250, 780, 550, 830], true, "android.widget.Button"),
+    node("Cancel", "block_dialog_cancel", [250, 850, 550, 900], true, "android.widget.Button"),
+    node("Block", "background_manage_friendship_block", [100, 940, 600, 1000], true, "android.widget.TextView"),
   ]);
   const unreadList = state([
     node("Chat", "tab_chat", [0, 1500, 160, 1580], true),
@@ -205,6 +207,11 @@ try {
       "block_dialog_confirm",
     ],
   );
+  assert.equal(
+    globalThis.phoneTest.taps.at(-1).resourceId,
+    "block_dialog_confirm",
+    "the dialog's black Block button must win over the background friendship action",
+  );
   assert(globalThis.phoneTest.taps.every(tap => tap.exact), "every interaction uses one exact live-node tap");
   assert.equal(globalThis.phoneTest.taps.some(tap => /back/i.test(tap.reason)), false);
   assert(logs.some(message => message.includes("returned to Unread after blocking")));
@@ -228,6 +235,8 @@ try {
     states: [emojiChat, emojiProfile, profileMenu, manageMenu, state([
       node("Block 😎 - user123?", "block_dialog_title", [180, 450, 650, 540]),
       node("Block", "block_dialog_confirm", [250, 700, 550, 760], true, "android.widget.Button"),
+      node("Learn more", "block_dialog_learn_more", [250, 780, 550, 830], true, "android.widget.Button"),
+      node("Cancel", "block_dialog_cancel", [250, 850, 550, 900], true, "android.widget.Button"),
     ]), unreadList],
     stateIndex: 0,
     taps: [],
@@ -259,6 +268,8 @@ try {
     states: [chat, profile, profileMenu, manageMenu, state([
       node("Block Chris Robertson?", "block_dialog_title", [180, 450, 650, 540]),
       node("Block", "block_dialog_confirm", [250, 700, 550, 760], true, "android.widget.Button"),
+      node("Learn more", "block_dialog_learn_more", [250, 780, 550, 830], true, "android.widget.Button"),
+      node("Cancel", "block_dialog_cancel", [250, 850, 550, 900], true, "android.widget.Button"),
     ])],
     stateIndex: 0,
     taps: [],

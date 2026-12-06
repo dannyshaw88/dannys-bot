@@ -539,9 +539,11 @@ async function runAddFriendsFromList(
       }
       if (!advanced && allContactsRoute && !context.isAborted()) {
         context.onLog(
-          `Add Friends: the All Contacts swipe could not be measured; the skipped contact is not treated as removed. ` +
-          `Continuing with a fresh scan of currently exposed live rows.`,
+          `Add Friends stopped: the All Contacts swipe after skipping ${friendName} could not verify ` +
+          `the exact next contact's position; no other row will be tapped.`,
         );
+        await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
+        return false;
       }
       await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
       return !context.isAborted();
@@ -894,9 +896,11 @@ async function runAddFriendsFromList(
     }
     if (!advanced && addTargetInAllContacts && !context.isAborted()) {
       context.onLog(
-        `Add Friends: the All Contacts swipe after adding ${friendName} could not be measured; ` +
-        `continuing with a fresh scan of currently exposed live rows.`,
+        `Add Friends stopped: the All Contacts swipe after adding ${friendName} could not verify ` +
+        `the exact next contact's position; no other row will be tapped.`,
       );
+      await context.onAddFriendsStepComplete?.({ action: "add", friendName });
+      break;
     }
     // Consume this Add's delay here, before examining another contact. Deferring
     // it until the next Add lets intervening dismissals inherit the pending wait.
