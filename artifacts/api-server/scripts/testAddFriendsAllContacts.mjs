@@ -10,7 +10,7 @@ const node = (text, id = "title", clickable = false, bounds = [10, 100, 700, 150
   clickable, focusable: false, focused: false, selected: false, bounds,
 });
 const fixture = globalThis.__allContactsTest = {
-  states: [], events: [], logs: [], swipes: [], failDump: false,
+  states: [], events: [], logs: [], swipes: [], failDump: false, screenSize: null,
 };
 async function load(entry, extraStubs = false) {
   const output = await build({
@@ -31,7 +31,7 @@ async function load(entry, extraStubs = false) {
               export const tap=async()=>{};`
             : path.endsWith("androidManager")
               ? `export const keyevent=async(s,k)=>globalThis.__allContactsTest.events.push(["back",k]);
-                 export const getScreenSizeAsync=async()=>({w:720,h:1640});
+                 export const getScreenSizeAsync=async()=>globalThis.__allContactsTest.screenSize??({w:720,h:1640});
                   export const captureScreenPixels=()=>null;
                   export const swipe=async(s,x1,y1,x2,y2,duration)=>globalThis.__allContactsTest.swipes.push([x1,y1,x2,y2,duration]);`
                   + `export const tap=async(s,x,y,source,reason,origin,options)=>globalThis.__allContactsTest.events.push(["coordinate-tap",x,y,reason,origin,options?.exact]);`
@@ -65,6 +65,7 @@ const entry = [
 ];
 const contacts = [node("All Contacts")];
 const allContactsWithRows = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   node("", "", false, [30, 356, 690, 488], "android.widget.FrameLayout"),
@@ -90,6 +91,7 @@ const contactRow = (name, username, top) => [
   node("In my contacts", "", false, [30, top + 77, 189, top + 110], "javaClass"),
 ];
 const twoContactList = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 356),
@@ -97,12 +99,14 @@ const twoContactList = [
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const friendsOnSnapchatTwoRows = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 356),
   ...contactRow("Jordan User", "jordan88", 488),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const afterSkipScroll = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 298),
@@ -110,6 +114,7 @@ const afterSkipScroll = [
   node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
 ];
 const afterMeasuredCorrection = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 224),
@@ -117,11 +122,13 @@ const afterMeasuredCorrection = [
   node("Invite to Snapchat", "", false, [30, 548, 346, 592]),
 ];
 const emptyFriendRows = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const laterContactRows = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Later Contact", "later999", 430),
@@ -169,6 +176,7 @@ assert.equal(await tool.runAddFriends(ctx(true)), false);
 assert.deepEqual(fixture.events, [["entry"]]);
 fixture.events = [];
 fixture.logs = [];
+fixture.screenSize = { w: 1080, h: 2400 };
 fixture.states = [
   entry,
   entry,
@@ -178,16 +186,17 @@ fixture.states = [
 ];
 assert.equal(await tool.runAddFriends(ctx(true)), true);
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 422 &&
+  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618 &&
   event[4] === "automation" && event[5] === true,
-), `All Contacts should tap in the measured right-side action column and live row center: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
+), `All Contacts should scale the measured right-side row target from UI tree to phone coordinates: events=${JSON.stringify(fixture.events)} logs=${fixture.logs.join(" | ")}`);
 assert(!fixture.logs.some(message => message.includes("no friend-row Add controls")),
   "expected All Contacts placeholders to be detected as contact actions");
 assert(fixture.events.some(event => event[0] === "back" && event[1] === 4),
   "All Contacts should return with one additional Android Back");
 assert(fixture.events.some(event =>
-  event[0] === "coordinate-tap" && event[1] === 620 && event[2] === 422,
-), `All Contacts tap must use the measured right-side action column, not the misleading left-side action-node bounds: ${JSON.stringify(fixture.events)}`);
+  event[0] === "coordinate-tap" && event[1] === 930 && event[2] === 618,
+), `All Contacts tap must scale its live row point into the phone's physical screen coordinates: ${JSON.stringify(fixture.events)}`);
+fixture.screenSize = null;
 
 const historyFile = path.join(process.env.EQUINOX_DATA_DIR, "snapchat-added-friends.txt");
 await fs.writeFile(historyFile,

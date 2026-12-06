@@ -724,6 +724,11 @@ async function runAddFriendsFromList(
         selected.row.bounds[2] - addTarget.rightInset - addTarget.width / 2,
       );
       const tapY = center(selected.row).y;
+      const coordinateRoot = state.nodes
+        .filter(node => node.bounds[0] === 0 && node.bounds[1] === 0)
+        .sort((a, b) =>
+          (b.bounds[2] * b.bounds[3]) - (a.bounds[2] * a.bounds[3]),
+        )[0];
       if (
         tapX < selected.row.bounds[0] ||
         tapX > selected.row.bounds[2] ||
@@ -739,13 +744,38 @@ async function runAddFriendsFromList(
         );
         continue;
       }
+      if (!coordinateRoot || coordinateRoot.bounds[2] <= 0 || coordinateRoot.bounds[3] <= 0) {
+        if (reservationKey !== null) releaseFriendReservation(reservationKey);
+        attemptedFriends.add(friendKey);
+        context.onLog(
+          `Add Friends: refusing the All Contacts Add tap for ${friendName}; the live UI-tree coordinate space could not be matched to the phone display.`,
+        );
+        continue;
+      }
+      const scaleX = screenWidth / coordinateRoot.bounds[2];
+      const scaleY = screenHeight / coordinateRoot.bounds[3];
+      const deviceTapX = Math.round(tapX * scaleX);
+      const deviceTapY = Math.round(tapY * scaleY);
+      if (
+        deviceTapX < 0 ||
+        deviceTapX >= screenWidth ||
+        deviceTapY < 0 ||
+        deviceTapY >= screenHeight
+      ) {
+        if (reservationKey !== null) releaseFriendReservation(reservationKey);
+        attemptedFriends.add(friendKey);
+        context.onLog(
+          `Add Friends: refusing the All Contacts Add tap for ${friendName}; scaled point (${deviceTapX},${deviceTapY}) is outside the ${screenWidth}x${screenHeight} phone display.`,
+        );
+        continue;
+      }
       context.onLog(
-        `Add Friends: tapping All Contacts Add for ${friendName} at measured right-side X=${tapX}, live row-center Y=${tapY}.`,
+        `Add Friends: tapping All Contacts Add for ${friendName} at UI point (${tapX},${tapY}), scaled to phone point (${deviceTapX},${deviceTapY}) from live ${coordinateRoot.bounds[2]}x${coordinateRoot.bounds[3]} tree bounds and ${screenWidth}x${screenHeight} display.`,
       );
       await android.tap(
         context.serial,
-        tapX,
-        tapY,
+        deviceTapX,
+        deviceTapY,
         "manual",
         `Snapchat: All Contacts Add for ${friendName} at live row position`,
         "automation",
