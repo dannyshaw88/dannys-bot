@@ -354,7 +354,7 @@ function blankRowLane(
   screenWidth: number,
   minimumLaneWidth = 8,
 ): { x: number; leftWidth: number; rightWidth: number; fallback: boolean } {
-  if (row.clickable || row.focusable) {
+  if (row.clickable) {
     return { x: 0, leftWidth: 0, rightWidth: 0, fallback: true };
   }
   const children = nodes.filter(node => {
@@ -372,10 +372,9 @@ function blankRowLane(
       Boolean(node.text.trim() || node.desc.trim()) ||
       /(?:TextView|EditText|ImageView|Button|SurfaceView|TextureView)/i.test(node.className) ||
       /(?:avatar|friend-cell-dismiss|result-title|add-button|camera-button)/i.test(node.resourceId);
-    // Ignore a full-row wrapper only when it is non-interactive. An invisible
-    // clickable/focusable wrapper can open a profile, so its empty-looking
-    // bounds are not a safe swipe lane.
-    if (spansWholeRow && !hasVisibleContent && !node.clickable && !node.focusable) return false;
+    // A full-row clickable wrapper can open a profile on touch. Focusable-only
+    // wrappers do not claim touch input and may still contain safe blank lanes.
+    if (spansWholeRow && !hasVisibleContent && !node.clickable) return false;
     return true;
   });
   const edgePoint = (side: "left" | "right") => {
@@ -684,7 +683,10 @@ export async function scrollAddFriendsListOneSlot(
     }
   }
   const swipeX = swipeLane.x;
-  const anchorY = center(expectedNextRow).y;
+  // Keep touch-down inside the intended next row. Centering the gesture itself
+  // put its start at that row's lower edge for one-row moves, which is exactly
+  // the next contact's top edge and can open that contact's profile.
+  const anchorY = center(expectedNextRow).y - swipeDistance / 2;
   const gesture = fitVerticalGesture(
     anchorY,
     -swipeDistance,
@@ -813,7 +815,7 @@ export async function scrollAddFriendsListOneSlot(
         `(x=${correctionX}, left=${correctionLane.leftWidth}px, right=${correctionLane.rightWidth}px).`,
       );
     }
-    const correctionAnchorY = center(currentNextRow).y;
+    const correctionAnchorY = center(currentNextRow).y - correctionDistance / 2;
     const correctionFingerDelta = -correctionDistance;
     const correctionGesture = fitVerticalGesture(
       correctionAnchorY,

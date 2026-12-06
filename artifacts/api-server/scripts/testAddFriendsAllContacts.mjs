@@ -208,6 +208,35 @@ assert.equal(
 assert.equal(fixture.swipes.length, 0, "unsafe clickable row bounds must refuse the All Contacts swipe");
 
 fixture.swipes = [];
+const focusableContactWrapper = node("", "focusable-contact-wrapper", false, [30, 488, 690, 620], "android.view.View");
+focusableContactWrapper.focusable = true;
+const focusableRowWithAddZone = [
+  ...twoContactList,
+  focusableContactWrapper,
+  node("", "all-contacts-add-action-zone", false, [368, 488, 690, 620], "android.view.View"),
+];
+const focusableWrapperIO = {
+  dump: async () => ({ nodes: [] }),
+  swipe: async (...gesture) => fixture.swipes.push(gesture),
+};
+await scrolling.scrollAddFriendsListOneSlot(
+  ctx(true),
+  focusableRowWithAddZone,
+  720,
+  1640,
+  "Casey Contact",
+  "skipping",
+  focusableWrapperIO,
+  "Jordan User",
+  356,
+  340,
+  true,
+);
+assert.equal(fixture.swipes.length, 1, "a non-clickable focusable row wrapper must not block list scrolling");
+assert.equal(fixture.swipes[0][2], 554, "swipe touch-down must start at the intended next row's center");
+assert(fixture.swipes[0][2] < 620, "swipe must not start on the next profile's top boundary");
+
+fixture.swipes = [];
 fixture.logs = [];
 const rowWithAddZone = [
   ...twoContactList,
