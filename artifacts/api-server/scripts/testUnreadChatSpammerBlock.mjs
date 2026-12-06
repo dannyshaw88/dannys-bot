@@ -87,11 +87,15 @@ try {
   });
   const state = nodes => ({ nodes, xml: "<hierarchy/>" });
 
-  assert.equal(rules.isNinePlusNewSnapsLabel("9+ new Snaps"), true);
-  assert.equal(rules.isNinePlusNewSnapsLabel("  9+   NEW SNAPS "), true);
-  assert.equal(rules.isNinePlusNewSnapsLabel("10+ new Snaps"), false);
-  assert.equal(rules.isNinePlusNewSnapsLabel("9+ new Snaps and Chats"), false);
-  assert.equal(rules.isNinePlusNewSnapsLabel("9 new Snaps"), false);
+  assert.equal(rules.isSixPlusNewSnapsLabel("6 new Snaps"), true);
+  assert.equal(rules.isSixPlusNewSnapsLabel("  6+   NEW SNAPS "), true);
+  assert.equal(rules.isSixPlusNewSnapsLabel("7 new Snaps"), true);
+  assert.equal(rules.isSixPlusNewSnapsLabel("9+ new Snaps"), true);
+  assert.equal(rules.isSixPlusNewSnapsLabel("10+ new Snaps"), true);
+  assert.equal(rules.isSixPlusNewSnapsLabel("5+ new Snaps"), false);
+  assert.equal(rules.isSixPlusNewSnapsLabel("5 new Snaps"), false);
+  assert.equal(rules.isSixPlusNewSnapsLabel("6+ new Snaps and Chats"), false);
+  assert.equal(rules.isSixPlusNewSnapsLabel("6 new Chats"), false);
   assert.equal(rules.isNewFriendChatStatus("Double tap to Snap"), true);
   assert.equal(rules.isNewFriendChatStatus("You are now friends 🎉"), true);
   assert.equal(rules.isNewFriendChatStatus("Received · 1d"), false);
@@ -103,10 +107,10 @@ try {
     replyText.resolveReplySpinSyntax("{hello|hi} {there|friend}", () => 0.75),
     "hi friend",
   );
-  assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, true), true);
-  assert.equal(rules.shouldIncludeUnreadStatus("media", "10+ new Snaps", false, true), false);
-  assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, false), false);
-  assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", true, false), true);
+  assert.equal(rules.shouldIncludeUnreadStatus("media", "6 new Snaps", false, true), true);
+  assert.equal(rules.shouldIncludeUnreadStatus("media", "10+ new Snaps", false, true), true);
+  assert.equal(rules.shouldIncludeUnreadStatus("media", "6 new Snaps", false, false), false);
+  assert.equal(rules.shouldIncludeUnreadStatus("media", "6 new Snaps", true, false), true);
   const normalRow = { key: "normal", isSpammer: false };
   const spamRow = { key: "spam", isSpammer: true };
   assert.equal(rules.nextUnreadChatRow([normalRow, spamRow], new Set(), true), spamRow);
@@ -288,7 +292,7 @@ try {
   assert(replySource.includes("liveRow.isSpammer"));
   assert(replySource.includes("refusing to tap the row centre"));
   assert(replySource.includes("row.isSpammer,"));
-  console.log("PASS: exact 9+ new Snaps eligibility and unique row-contained chat icon detection.");
+  console.log("PASS: 6+ new Snaps eligibility and unique row-contained chat icon detection.");
   console.log("PASS: header → options → Manage Friendship → Block → named confirmation → Unread list.");
   console.log("PASS: ambiguous menu controls and mismatched confirmation stop before an unsafe tap.");
 } finally {

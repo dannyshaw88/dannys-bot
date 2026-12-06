@@ -202,7 +202,7 @@ function failure(state: UiState, reason: string): BlockResult {
 }
 
 /**
- * Block a contact whose live Unread row is marked exactly "9+ new Snaps".
+ * Block a contact whose live Unread row shows six or more new Snaps.
  * Every tap is made once against a freshly-read, semantically identified node.
  */
 export async function blockUnreadSpammerFromOpenChat(

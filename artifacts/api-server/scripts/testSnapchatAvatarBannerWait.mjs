@@ -69,7 +69,7 @@ try {
     serial: "test-phone",
     onLog: message => fixture.logs.push(message),
     isAborted: () => fixture.sleeps >= abortedAfter,
-    sleep: async ms => { assert.equal(ms, 300); fixture.sleeps++; },
+    sleep: async ms => { assert.equal(ms, 900); fixture.sleeps++; },
   });
   const banners = [
     { id: "in_app_notification_banner", text: "Banner one" },

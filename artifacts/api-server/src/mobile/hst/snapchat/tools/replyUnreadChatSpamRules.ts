@@ -1,7 +1,9 @@
 import type { UiNode } from "../context";
 
-export function isNinePlusNewSnapsLabel(value: string): boolean {
-  return value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() === "9+ new snaps";
+export function isSixPlusNewSnapsLabel(value: string): boolean {
+  const normalized = value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+  const match = /^(\d+)\+? new snaps$/.exec(normalized);
+  return Boolean(match && Number(match[1]) >= 6);
 }
 
 export function isNewFriendChatStatus(value: string): boolean {
@@ -16,7 +18,7 @@ export function shouldIncludeUnreadStatus(
 ): boolean {
   if (!status) return false;
   if (status !== "media") return true;
-  return replyToEverything || (blockSpammers && isNinePlusNewSnapsLabel(statusLabel));
+  return replyToEverything || (blockSpammers && isSixPlusNewSnapsLabel(statusLabel));
 }
 
 export function nextUnreadChatRow<T extends { key: string; isSpammer: boolean }>(

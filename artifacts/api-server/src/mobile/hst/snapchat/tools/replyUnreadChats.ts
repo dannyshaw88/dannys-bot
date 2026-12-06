@@ -40,7 +40,7 @@ import {
 import { blockUnreadSpammerFromOpenChat } from "./replyUnreadChatBlockSpammer";
 import {
   findUnreadChatActionIcon,
-  isNinePlusNewSnapsLabel,
+  isSixPlusNewSnapsLabel,
   isNewFriendChatStatus,
   nextUnreadChatRowForRun,
   shouldIncludeUnreadStatus,
@@ -394,7 +394,7 @@ function unreadChatRows(
 
     const status = unreadChatStatus(statusLabel);
     if (!status || !shouldIncludeUnreadStatus(status, statusLabel, replyToEverything, blockSpammers)) continue;
-    const isSpammer = blockSpammers && isNinePlusNewSnapsLabel(statusLabel);
+    const isSpammer = blockSpammers && isSixPlusNewSnapsLabel(statusLabel);
 
     const marker = rowMarkers
       .filter(candidate =>
@@ -760,7 +760,7 @@ async function runReplyUnreadChatsAttempt(
   context.onLog(
     `Reply to Unread Chats: Reply to everything is ${replyToEverything ? "on (media rows open through the conversation icon)" : "off (media-only rows stay excluded except eligible spam rows when blocking is enabled)"}.`,
   );
-  context.onLog(`Reply to Unread Chats: Block Spammers is ${blockSpammers ? "on (only the exact 9+ new Snaps label qualifies)" : "off"}.`);
+  context.onLog(`Reply to Unread Chats: Block Spammers is ${blockSpammers ? "on (6 or more new Snaps qualify)" : "off"}.`);
   context.onLog(blockSpammers
     ? `Reply to Unread Chats: target ${requested} replies; eligible spam blocks are additional and do not reduce that target.`
     : `Reply to Unread Chats: target ${requested} unread contact(s), one reply per contact.`);
@@ -776,7 +776,7 @@ async function runReplyUnreadChatsAttempt(
     return;
   }
   if (!replyGoal.trim() && !(messageNewFriends && newFriendText)) {
-    context.onLog("Reply to Unread Chats: no conversation goal is configured; only exact 9+ new Snaps rows will be processed for blocking.");
+    context.onLog("Reply to Unread Chats: no conversation goal is configured; only rows showing 6 or more new Snaps will be processed for blocking.");
   }
   const recordedSkips = new Set<string>();
   let activeContact: {
@@ -1074,7 +1074,7 @@ async function runReplyUnreadChatsAttempt(
           ? `Reply to Unread Chats: ${openFailures} unread row(s) could not be opened and no other recognized reply-eligible unread chat remains in the list.`
           : "Reply to Unread Chats: no recognized reply-eligible unread chat remains in the list.");
       } else if (blockSpammers) {
-        context.onLog("Reply to Unread Chats: reply target reached and no unprocessed 9+ new Snaps rows remain.");
+        context.onLog("Reply to Unread Chats: reply target reached and no unprocessed 6+ new Snaps rows remain.");
       }
       break;
     }
@@ -1133,7 +1133,7 @@ async function runReplyUnreadChatsAttempt(
         context.isAborted()
           ? "automation was aborted before the live unread row could be tapped."
           : row.isSpammer
-            ? "the 9+ new Snaps row did not expose one live conversation icon; no row-centre tap was made."
+            ? "the 6+ new Snaps row did not expose one live conversation icon; no row-centre tap was made."
             : "the contact was no longer visible in a fresh Unread-list scan, so no tap was made.",
         row.preview,
         !row.isSpammer,

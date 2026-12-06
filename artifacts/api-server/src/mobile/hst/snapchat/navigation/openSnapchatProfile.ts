@@ -150,10 +150,10 @@ export async function openSnapchatProfile(
     context.onLog(
       `Snapchat account check: blocking the avatar tap; overlapping banner "${banner.text || banner.desc || banner.resourceId}" at ${banner.bounds.join(",")}.`,
     );
-    context.onLog("Snapchat account check: waiting until all overlapping banners clear; checking every 300ms.");
+    context.onLog("Snapchat account check: waiting until all overlapping banners clear; checking every 900ms.");
     let lastBannerSignature = `${banner.resourceId}|${banner.text}|${banner.desc}|${banner.bounds.join(",")}`;
     while (!context.isAborted()) {
-      await context.sleep(300, "exact");
+      await context.sleep(900, "exact");
       if (context.isAborted()) return null;
       state = await dump(context.serial);
       if (isSnapchatProfileSurface(state)) return state;

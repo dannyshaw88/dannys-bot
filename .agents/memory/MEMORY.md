@@ -31,6 +31,7 @@
 - [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — preserve remote history and runtime-state safety; the user handles every GitHub push
 - [Instagram Stories safety pointers](instagram-stories-safety.md) — consult the detailed notes for viewer timing/exits, action identity, dialog handling, tray markers, and composers
 - [Snapchat account banner wait](snapchat-account-banner-wait.md) — wait indefinitely through recurring Camera banners; tap the profile avatar once they clear
+- [Snapchat spam-block threshold](snapchat-spam-block-threshold.md) — include unread rows with six or more new Snaps, excluding mixed Snap-and-Chat statuses
 - [Retired Story publisher](standalone-post-story-settings.md) — preserve legacy settings, but keep the unused publisher out of UI, Copy Settings, and automation dispatch
 - [HST toggle self-echo](hst-toggle-self-echo.md) — mark locally accepted toggles before same-window broadcast so the originating runtime does not replay its own immediate ON
 - [Reel Viewer repair log](../../REELVIEWERREPAIR.md) — read the dedicated filename → tool → sub-setting ledger before another Reel action fix
