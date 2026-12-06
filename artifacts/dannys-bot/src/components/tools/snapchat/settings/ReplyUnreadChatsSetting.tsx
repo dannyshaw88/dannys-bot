@@ -69,8 +69,8 @@ export function ReplyUnreadChatsSetting({
           disabled={loading || !value.enabled}
           className="w-full min-h-20 rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
         />
-        <div className="space-y-1">
-          <label className="inline-flex items-center gap-2 text-sm">
+        <div className="flex min-w-0 items-center gap-3">
+          <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
             <input
               type="checkbox"
               id={`message-new-friends-${slotIdx ?? 0}`}
@@ -89,8 +89,8 @@ export function ReplyUnreadChatsSetting({
             value={value.newFriendMessage}
             onChange={event => onUpdate({ newFriendMessage: event.target.value })}
             disabled={loading || !value.enabled || !value.messageNewFriends}
-            className="w-full max-w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
-            style={{ width: "min(75ch, 100%)" }}
+            className="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
+            style={{ flex: "1 1 75ch", width: "75ch", maxWidth: "75ch" }}
           />
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
