@@ -60,6 +60,12 @@ Snapchat tool switches need an immediate per-tool save and dirty-state protectio
 
 **How to apply:** Keep background hidden-slot hydration lightweight without mutating nested settings; save individual Snapchat switches immediately, preserve dirty values across overlapping reads, serialize writes by slot identity, and verify the current saved switch immediately before dispatch. A tool already running is not interrupted.
 
+The Snapchat “Message new friends” text needs a small keepalive save after a short typing pause and on page hide in addition to the normal full-settings autosave. Keep the normal full snapshot non-keepalive because it can contain large uploaded lists.
+
+**Why:** The regular autosave is debounced; closing the software can cancel the final pending full request. Full settings bodies may also exceed Chromium's keepalive limit.
+
+**How to apply:** Preserve the field in the nested Snapchat schema and merge the sparse `replyUnreadChats.newFriendMessage` patch into the saved tool object. Serialize it with the slot's normal settings-save queue, use keepalive only when the compact payload is below the size limit, and retain the ordinary full autosave as the main persistence path.
+
 The on-disk device-settings file must also fail closed: only a genuinely missing file on first run means “empty settings.” Parse/read failures must preserve the last known-good snapshot and block writes; persist new snapshots through a same-directory temporary file and atomic rename.
 
 **Why:** Treating every read error as `{}` makes all devices appear reset and lets the next save overwrite the entire settings file. Directly truncating the live file also risks leaving invalid JSON if the process is interrupted during an update or shutdown.

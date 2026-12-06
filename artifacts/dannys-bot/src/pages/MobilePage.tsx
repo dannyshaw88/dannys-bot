@@ -4910,6 +4910,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
   const lastSavedRef = useRef<string>(JSON.stringify(AUTOMATION_DEFAULTS));
   const lastSavedSnapchatToolsRef = useRef<string>(JSON.stringify(AUTOMATION_DEFAULTS.snapchatTools));
   const settingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const newFriendMessageSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settingsSaveSequenceRef = useRef(new Map<string, number>());
   const settingsDebugRequestCounterRef = useRef(0);
   const markOnlyEnabledAsSaved = (enabled: boolean) => {
@@ -5540,6 +5541,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     toSave: AutomationSettingsData,
     reportErrors = true,
     source = "unspecified",
+    options?: { payload?: Record<string, unknown>; keepalive?: boolean },
   ): Promise<boolean> => {
     const serial = phone?.serial;
     if (!serial) {
@@ -5571,9 +5573,14 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     settingsSaveSequenceRef.current.set(saveUrl, requestSequence);
     const saveIdentity = `${serial}:${slotIdx ?? 0}:${slotId ?? ""}`;
     const { enabled: _enabled, ...settingsWithoutToggle } = toSave;
-    const payload = slotIdx !== undefined
-      ? JSON.stringify(settingsWithoutToggle)
-      : toSaveStr;
+    const payload = JSON.stringify(options?.payload ?? (
+      slotIdx !== undefined ? settingsWithoutToggle : toSave
+    ));
+    // Keepalive is only used for the small, focused new-friend-message flush.
+    // Full settings snapshots can contain large lists and exceed Chromium's
+    // keepalive body limit.
+    const keepalive = options?.keepalive === true &&
+      new TextEncoder().encode(payload).byteLength <= 60_000;
     const saveDetail = {
       debugRequestId,
       serial,
@@ -5582,7 +5589,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       source,
       requestSequence,
       payloadBytes: new TextEncoder().encode(payload).byteLength,
-      keepalive: false,
+      keepalive,
       hydrated: hydratedRef.current,
       changedFields,
       toolSwitches: snapchatToolSwitchState(toSave.snapchatTools),
@@ -5616,6 +5623,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             "X-Settings-Debug-Id": debugRequestId,
           },
           body: payload,
+          keepalive,
         });
         const body = await response.json().catch(() => null);
         writeUiSpeedLog("automation-settings-save-response", {
@@ -6520,6 +6528,25 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     },
     [phone?.serial, slotIdx, slotId],
   );
+  const commitNewFriendMessage = useCallback(() => {
+    if (!hydratedRef.current) return Promise.resolve(false);
+    const current = settingsRef.current;
+    return enqueueSlotSettingsSave(
+      current,
+      true,
+      "snapchat-new-friend-message",
+      {
+        payload: {
+          snapchatTools: {
+            replyUnreadChats: {
+              newFriendMessage: current.snapchatTools.replyUnreadChats.newFriendMessage,
+            },
+          },
+        },
+        keepalive: true,
+      },
+    );
+  }, [enqueueSlotSettingsSave]);
   const updateSnapchatToolFromPanel = useCallback((
     tool: Exclude<keyof AutomationSettingsData["snapchatTools"], "shuffleToolOrder">,
     patch: Record<string, unknown>,
@@ -6561,7 +6588,23 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         writeUiSpeedLog("snapchat-tool-toggle-save-result", { ...toggleDetail, persisted });
       });
     }
-  }, [phone?.serial, slotIdx, slotId, enqueueSlotSettingsSave]);
+    if (tool === "replyUnreadChats" && typeof patch.newFriendMessage === "string") {
+      if (newFriendMessageSaveTimerRef.current) clearTimeout(newFriendMessageSaveTimerRef.current);
+      newFriendMessageSaveTimerRef.current = setTimeout(() => {
+        newFriendMessageSaveTimerRef.current = null;
+        void commitNewFriendMessage();
+      }, 250);
+    }
+  }, [phone?.serial, slotIdx, slotId, enqueueSlotSettingsSave, commitNewFriendMessage]);
+  useEffect(() => {
+    if (!phone || !isActive || slotPlatform !== "snapchat") return;
+    const flushMessage = () => { void commitNewFriendMessage(); };
+    window.addEventListener("pagehide", flushMessage);
+    return () => window.removeEventListener("pagehide", flushMessage);
+  }, [phone?.serial, isActive, slotPlatform, commitNewFriendMessage]);
+  useEffect(() => () => {
+    if (newFriendMessageSaveTimerRef.current) clearTimeout(newFriendMessageSaveTimerRef.current);
+  }, []);
 
   // Expose the union: client fetch in-flight OR server confirmed active.
   // This keeps the mirror live immediately on remount without waiting for
@@ -7469,7 +7512,7 @@ function CopySettingsDialog({
 
 export function AutomationSettingsPanel({
   phone, settings: baseSettings, setSettings: setSettingsExternal, setEnabledByUser, loading: loadingExternal, saveError, running, nextRunAt,
-  onSnapchatToolUpdate,
+  onSnapchatToolUpdate, commitNewFriendMessage,
   slotIdx, slotUsername, slotUsernames, slotPlatform, snapchatTrustScoreLabel, onCopied, showCopyDialog, setShowCopyDialog,
   templateLockedFields, trustScoreAssigned, trustScoreLabel, onOpenBrowserProfile, onOpenGestures, settingsScrollRef, sharedScrollTopRef, isActive, personality,
 }: {
@@ -7481,6 +7524,7 @@ export function AutomationSettingsPanel({
     tool: Exclude<keyof AutomationSettingsData["snapchatTools"], "shuffleToolOrder">,
     patch: Record<string, unknown>,
   ) => void;
+  commitNewFriendMessage?: () => Promise<boolean> | boolean;
   loading: boolean;
   saveError: string | null;
   running: boolean;
