@@ -85,22 +85,15 @@ const contactRow = (name, username, top) => [
   node("", "", false, [30, top, 690, top + 132], "android.view.View"),
   node("avatar", "", false, [48, top + 18, 144, top + 114], "android.view.View"),
   node("add_button", "", false, [30, top, 215, top + 64], "android.view.View"),
-  node(name, "", false, [30, top, 343, top + 44], "javaClass"),
-  node(username, "", false, [30, top + 44, 343, top + 77], "javaClass"),
-  node("In my contacts", "", false, [30, top + 77, 343, top + 110], "javaClass"),
+  node(name, "", false, [30, top, 225, top + 44], "javaClass"),
+  node(username, "", false, [30, top + 44, 226, top + 77], "javaClass"),
+  node("In my contacts", "", false, [30, top + 77, 189, top + 110], "javaClass"),
 ];
 const twoContactList = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 356),
-  ...contactRow("Jordan User", "jordan88", 500),
-  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
-];
-const afterSkipScroll = [
-  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
-  ...contactRow("Casey Contact", "casey123", 212),
-  ...contactRow("Jordan User", "jordan88", 356),
+  ...contactRow("Jordan User", "jordan88", 488),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const emptyFriendRows = [
@@ -177,21 +170,21 @@ for (const [label, overrides] of [
     entry, entry, contacts,
     twoContactList,
     twoContactList,
-    afterSkipScroll,
-    afterSkipScroll,
+    twoContactList,
     emptyFriendRows,
   ];
   assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
   assert.equal(addTap[1], 550, `${label}: expected learned Add X`);
-  assert.equal(addTap[2], 388, `${label}: expected the next row's live Add Y`);
+  assert.equal(addTap[2], 520, `${label}: expected the next row's live Add Y without moving the list`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
-  assert(fixture.swipes.length > 0, `${label}: should advance to the next All Contacts row`);
-  assert(fixture.swipes.every(([x1, , x2]) =>
-    x1 < 498 && x2 < 498,
-  ), `${label}: the All Contacts scroll must stay left of the learned Add-button action area`);
+  assert.equal(
+    fixture.swipes.length,
+    0,
+    `${label}: do not swipe when the next live All Contacts Add row is already visible`,
+  );
 }
 fixture.events = [];
 fixture.logs = [];
