@@ -44,8 +44,9 @@ try {
   assert.deepEqual(globalThis.exitEvents, [
     ["back", "TEST_ONLY", 4],
     ["sleep", 500, "exact"],
+    ["back", "TEST_ONLY", 4],
   ]);
-  console.log("PASS: two Back presses when new-friend messaging is off; exactly one when it is on.");
+  console.log("PASS: exactly two Back presses whether new-friend messaging is on or off.");
 } finally {
   delete globalThis.exitEvents;
   await fs.rm(directory, { recursive: true, force: true });

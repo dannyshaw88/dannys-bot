@@ -10,11 +10,8 @@ export function hasNotAddedFriendNotice(state: UiState): boolean {
 }
 
 export async function exitSnapchatConversation(context: SnapchatContext): Promise<boolean> {
-  const pressCount = context.tools.replyUnreadChats.messageNewFriends ? 1 : 2;
-  context.onLog(
-    `Reply to Unread Chats: exiting with ${pressCount} Android Back press${pressCount === 1 ? "" : "es"}` +
-    `${pressCount === 2 ? ", 500ms apart." : "."}`,
-  );
+  const pressCount = 2;
+  context.onLog("Reply to Unread Chats: exiting with two Android Back presses, 500ms apart.");
   for (let press = 1; press <= pressCount; press++) {
     if (context.isAborted()) return false;
     try {
