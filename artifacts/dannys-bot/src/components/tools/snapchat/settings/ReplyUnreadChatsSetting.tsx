@@ -69,6 +69,9 @@ export function ReplyUnreadChatsSetting({
           disabled={loading || !value.enabled}
           className="w-full min-h-20 rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
         />
+        <p className="text-xs text-muted-foreground">
+          Spin syntax: {"{hello|hi}"} or {"[hello|hi]"}; each group is chosen independently.
+        </p>
         <div className="flex min-w-0 items-center gap-3">
           <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-sm">
             <input
@@ -93,6 +96,9 @@ export function ReplyUnreadChatsSetting({
             style={{ flex: "1 1 75ch", width: "75ch", maxWidth: "75ch" }}
           />
         </div>
+        <p className="text-xs text-muted-foreground">
+          Spin syntax: {"{hello|hi}"} or {"[hello|hi]"}; a variant is chosen for each new friend.
+        </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button

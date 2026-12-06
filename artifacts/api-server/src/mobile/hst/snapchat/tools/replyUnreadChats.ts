@@ -25,6 +25,7 @@ import {
 } from "../runtime";
 import {
   normalizeSnapchatContactLabel,
+  resolveReplySpinSyntax,
   stripSnapchatPeerNamePrefix,
 } from "./replyUnreadChatText";
 import { labelConversationForLuna } from "./snapchatPendingMessages";
@@ -1395,9 +1396,9 @@ async function runReplyUnreadChatsAttempt(
     if (activeContact) activeContact.stage = "drafting-reply";
     try {
       reply = newFriendMode
-        ? newFriendText
+        ? resolveReplySpinSyntax(newFriendText)
         : await generateContextualReply(
-        replyGoal,
+        resolveReplySpinSyntax(replyGoal),
         contactKey,
         modelContext.transcript,
         history,

@@ -11,6 +11,7 @@ try {
     entryPoints: [
       "src/mobile/hst/snapchat/tools/replyUnreadChatSpamRules.ts",
       "src/mobile/hst/snapchat/tools/replyUnreadChatBlockSpammer.ts",
+      "src/mobile/hst/snapchat/tools/replyUnreadChatText.ts",
     ],
     bundle: true,
     platform: "node",
@@ -64,6 +65,7 @@ try {
 
   const rules = await import(pathToFileURL(path.join(directory, "replyUnreadChatSpamRules.mjs")).href);
   const blocker = await import(pathToFileURL(path.join(directory, "replyUnreadChatBlockSpammer.mjs")).href);
+  const replyText = await import(pathToFileURL(path.join(directory, "replyUnreadChatText.mjs")).href);
   const node = (
     text,
     resourceId,
@@ -94,6 +96,13 @@ try {
   assert.equal(rules.isNewFriendChatStatus("You are now friends 🎉"), true);
   assert.equal(rules.isNewFriendChatStatus("Received · 1d"), false);
   assert.equal(rules.isNewFriendChatStatus("9+ new Snaps"), false);
+  assert.equal(replyText.resolveReplySpinSyntax("Hi {there|you}!", () => 0), "Hi there!");
+  assert.equal(replyText.resolveReplySpinSyntax("Hi [there|you]!", () => 0.99), "Hi you!");
+  assert.equal(replyText.resolveReplySpinSyntax("{outer|{inner|nested}}", () => 0), "{outer|inner}");
+  assert.equal(
+    replyText.resolveReplySpinSyntax("{hello|hi} {there|friend}", () => 0.75),
+    "hi friend",
+  );
   assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, true), true);
   assert.equal(rules.shouldIncludeUnreadStatus("media", "10+ new Snaps", false, true), false);
   assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, false), false);
