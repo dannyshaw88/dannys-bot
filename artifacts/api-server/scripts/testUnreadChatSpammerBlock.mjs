@@ -174,7 +174,8 @@ try {
   ]);
   const unreadList = state([
     node("Chat", "tab_chat", [0, 1500, 160, 1580], true),
-    node("Unread", "tab_unread", [50, 150, 200, 210], true),
+    node("", "list-picker-pill-Unread", [50, 150, 200, 210]),
+    node("Unread", "", [70, 160, 180, 200]),
   ]);
 
   globalThis.phoneTest = {

@@ -153,7 +153,6 @@ function blockConfirmationAction(
 
 function unreadListVisible(nodes: UiNode[], screenHeight: number): boolean {
   const unreadTabVisible = nodes.some(node =>
-    node.clickable &&
     (
       [node.text, node.desc].some(value =>
         /^unread(?:\s+messages?)?(?:\s*(?:\(\d+\)|\d+))?$/i.test(value.trim()),
