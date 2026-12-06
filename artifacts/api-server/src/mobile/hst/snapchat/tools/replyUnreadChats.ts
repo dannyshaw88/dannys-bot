@@ -13,6 +13,7 @@ import { exitSnapchatConversation, hasNotAddedFriendNotice } from "../navigation
 import { dismissAdExperiencePrompt, isAdExperiencePrompt } from "../navigation/dismissAdExperiencePrompt";
 import { recoverFromUnreadSnapViewer } from "../navigation/recoverUnreadSnapViewer";
 import { waitForUnreadTab } from "../navigation/openUnreadTab";
+import { findAllChatsTab } from "../navigation/openAllChatsTab";
 import {
   center,
   dump,
@@ -22,6 +23,7 @@ import {
   randomCount,
   shortResourceId,
   tapExact,
+  tapNode,
 } from "../runtime";
 import {
   normalizeSnapchatContactLabel,
@@ -1029,15 +1031,30 @@ async function runReplyUnreadChatsAttempt(
           `Reply to Unread Chats: ${replied}/${requested} unread replies confirmed; switching to all chats ` +
           `to fill the remaining ${requested - replied} with the configured new-friend message.`,
         );
-        await android.keyevent(context.serial, 4);
-        await context.sleep(500, "exact");
+        const allTab = findAllChatsTab(list.nodes, screenHeight);
+        if (!allTab) {
+          noMoreEligible = true;
+          context.onLog("Reply to Unread Chats stopped: the live All tab beside Unread was not identified; no new-friend message was sent.");
+          break;
+        }
+        context.onLog(
+          `Reply to Unread Chats: tapping the live All filter once at bounds=${allTab.bounds.join(",")}.`,
+        );
+        if (!await tapNode(context, allTab, "open the All chat filter", 500, true)) {
+          noMoreEligible = true;
+          context.onLog("Reply to Unread Chats stopped: the All tab tap was aborted; no new-friend message was sent.");
+          break;
+        }
         list = await dump(context.serial);
         const allChatsListNode = hasScrollableChatList(list);
         if (!allChatsListNode || !exactClickable(list.nodes, ["Chat"]) || findChatComposer(list.nodes, screenHeight)) {
           noMoreEligible = true;
-          context.onLog("Reply to Unread Chats stopped: Android Back did not restore the all-chats list; no new-friend message was sent.");
+          context.onLog("Reply to Unread Chats stopped: tapping All did not restore the chat list; no new-friend message was sent.");
           break;
         }
+        context.onLog(
+          `Reply to Unread Chats: All chat list is open; found ${readRows(list.nodes, true).length} new-friend candidate row(s).`,
+        );
         newFriendMode = true;
         visited.clear();
         continue;
