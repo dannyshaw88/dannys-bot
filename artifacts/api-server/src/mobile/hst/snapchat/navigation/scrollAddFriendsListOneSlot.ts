@@ -556,6 +556,19 @@ export async function scrollAddFriendsListOneSlot(
     ? expectedTargetTop!
     : visibleRows[0].bounds[1];
   let headingBottom = title.bounds[3];
+  const isAllContactsPage = activeNodes.some(node =>
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  ) && !activeNodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  );
+  if (isAllContactsPage) {
+    // Keep the next contact clearly below the pinned "Already on Snapchat"
+    // heading. Aligning it immediately under that heading can hide its row
+    // during RecyclerView re-layout, making the next live Add control vanish.
+    const rowHeight = Math.max(0, expectedNextRow.bounds[3] - expectedNextRow.bounds[1]);
+    const headerClearance = Math.max(alignmentTolerance, Math.round(rowHeight * 0.4));
+    expectedNextTop = Math.max(expectedNextTop, headingBottom + headerClearance);
+  }
   if (Number.isFinite(priorHeadingBottom) && priorHeadingBottom! >= safeTop && headingBottom >= safeTop) {
     expectedNextTop += headingBottom - priorHeadingBottom!;
   }

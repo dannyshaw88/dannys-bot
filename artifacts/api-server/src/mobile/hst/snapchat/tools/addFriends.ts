@@ -361,13 +361,6 @@ async function runAddFriendsFromList(
     });
     return { addButtons, candidates };
   };
-  const findVisibleAllContactsCandidate = (nodes: UiNode[], friendName: string) => {
-    if (!isAllContactsList(nodes)) return undefined;
-    const friendKey = normalizeFriendDisplayName(friendName);
-    return findAddCandidates(nodes).candidates.find(candidate =>
-      candidate.friendKey === friendKey,
-    );
-  };
   const contactNameForRow = (nodes: UiNode[], row: UiNode): string => {
     return contactNameInRow(nodes, row);
   };
@@ -516,17 +509,8 @@ async function runAddFriendsFromList(
           `Add Friends: the post-Skip screen dump is empty; retrying the list read and per-contact scroll fallback.`,
         );
       }
-      const nextVisibleCandidate = expectedNextName
-        ? findVisibleAllContactsCandidate(liveState.nodes, expectedNextName)
-        : undefined;
-      if (nextVisibleCandidate) {
-        context.onLog(
-          `Add Friends: after skipping ${friendName}, ${expectedNextName} is already exposed with a live All Contacts Add row ` +
-          `(row top=${nextVisibleCandidate.row.bounds[1]}); continuing without an alignment swipe.`,
-        );
-        await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
-        return !context.isAborted();
-      }
+      // All Contacts skips do not dismiss rows; they must advance by swiping
+      // the live list past the skipped contact before selecting another row.
       if (!await scrollAddFriendsListOneSlot(
         context,
         nodesWithAllContactsActionZones(liveState.nodes),
@@ -841,15 +825,7 @@ async function runAddFriendsFromList(
       break;
     }
     const afterAdd = await dump(context.serial);
-    const nextVisibleCandidate = addTargetInAllContacts && expectedNextName
-      ? findVisibleAllContactsCandidate(afterAdd.nodes, expectedNextName)
-      : undefined;
-    if (nextVisibleCandidate) {
-      context.onLog(
-        `Add Friends: after adding ${friendName}, ${expectedNextName} is already exposed with a live All Contacts Add row ` +
-        `(row top=${nextVisibleCandidate.row.bounds[1]}); continuing without an alignment swipe.`,
-      );
-    } else if (!await scrollAddFriendsListOneSlot(
+    if (!await scrollAddFriendsListOneSlot(
         context,
         nodesWithAllContactsActionZones(afterAdd.nodes),
         screenWidth,
@@ -862,9 +838,9 @@ async function runAddFriendsFromList(
         priorHeadingBottom,
         addTargetInAllContacts,
       )) {
-        context.onLog("Add Friends: could not confirm the next contact after Add; stopping this tool before another row can be selected.");
-        await context.onAddFriendsStepComplete?.({ action: "add", friendName });
-        break;
+      context.onLog("Add Friends: could not confirm the next contact after Add; stopping this tool before another row can be selected.");
+      await context.onAddFriendsStepComplete?.({ action: "add", friendName });
+      break;
     }
     // Consume this Add's delay here, before examining another contact. Deferring
     // it until the next Add lets intervening dismissals inherit the pending wait.

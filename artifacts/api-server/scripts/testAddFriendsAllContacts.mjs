@@ -96,6 +96,13 @@ const twoContactList = [
   ...contactRow("Jordan User", "jordan88", 488),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
+const afterSkipScroll = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 261),
+  ...contactRow("Jordan User", "jordan88", 393),
+  node("Invite to Snapchat", "", false, [30, 585, 346, 629]),
+];
 const emptyFriendRows = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
@@ -170,21 +177,21 @@ for (const [label, overrides] of [
     entry, entry, contacts,
     twoContactList,
     twoContactList,
-    twoContactList,
+    afterSkipScroll,
+    afterSkipScroll,
     emptyFriendRows,
   ];
   assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
   assert.equal(addTap[1], 550, `${label}: expected learned Add X`);
-  assert.equal(addTap[2], 520, `${label}: expected the next row's live Add Y without moving the list`);
+  assert.equal(addTap[2], 425, `${label}: expected the next row's live Add Y after the All Contacts swipe`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
-  assert.equal(
-    fixture.swipes.length,
-    0,
-    `${label}: do not swipe when the next live All Contacts Add row is already visible`,
-  );
+  assert(fixture.swipes.length > 0, `${label}: the All Contacts list must swipe past the skipped contact`);
+  assert(fixture.swipes.every(([x1, , x2]) =>
+    x1 > 226 && x1 < 498 && x2 > 226 && x2 < 498,
+  ), `${label}: swipe through blank content gap only, left of the Add-button action area`);
 }
 fixture.events = [];
 fixture.logs = [];
