@@ -4619,7 +4619,39 @@ function NoAdbPanel({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function NoPhonesPanel({ rawOutput, restarting = false }: { rawOutput?: string | null; restarting?: boolean }) {
+function NoPhonesPanel({
+  rawOutput,
+  restarting = false,
+  deviceSerial,
+  farmSlotIndex,
+  onDeleteDevice,
+}: {
+  rawOutput?: string | null;
+  restarting?: boolean;
+  deviceSerial?: string | null;
+  farmSlotIndex?: number | null;
+  onDeleteDevice?: () => Promise<void>;
+}) {
+  const [confirmDeleteDevice, setConfirmDeleteDevice] = React.useState(false);
+  const [deletingDevice, setDeletingDevice] = React.useState(false);
+  const [deleteDeviceError, setDeleteDeviceError] = React.useState<string | null>(null);
+  const canDeleteDevice = !restarting && Boolean(deviceSerial?.trim()) &&
+    farmSlotIndex !== null && farmSlotIndex !== undefined && Boolean(onDeleteDevice);
+
+  const handleDeleteDevice = async () => {
+    if (!onDeleteDevice) return;
+    setDeletingDevice(true);
+    setDeleteDeviceError(null);
+    try {
+      await onDeleteDevice();
+      setConfirmDeleteDevice(false);
+    } catch (error: any) {
+      setDeleteDeviceError(error?.message ?? "Failed to remove this device.");
+    } finally {
+      setDeletingDevice(false);
+    }
+  };
+
   if (restarting) {
     return (
       <div className="max-w-xl mx-auto mt-20 px-4">
@@ -4645,9 +4677,37 @@ function NoPhonesPanel({ rawOutput, restarting = false }: { rawOutput?: string |
         <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-4">
           <Usb className="w-8 h-8 text-muted-foreground" />
         </div>
-        <h2 className="text-lg font-bold text-foreground">No phones detected</h2>
+        <h2 className="text-lg font-bold text-foreground" data-testid="status-no-phones-detected">No phones detected</h2>
         <p className="text-sm text-muted-foreground mt-1">Follow these steps to connect your Android phone.</p>
       </div>
+      {canDeleteDevice && (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">Disconnected Phone Farm device</p>
+            <p className="mt-1 text-xs text-muted-foreground" data-testid={`text-disconnected-device-${farmSlotIndex}`}>
+              Slot {farmSlotIndex} · {deviceSerial}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="destructive"
+            data-testid="button-delete-disconnected-device"
+            disabled={deletingDevice}
+            onClick={() => {
+              setDeleteDeviceError(null);
+              setConfirmDeleteDevice(true);
+            }}
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete device
+          </Button>
+          {deleteDeviceError && (
+            <p className="w-full text-xs text-destructive" data-testid="status-delete-disconnected-device-error">
+              {deleteDeviceError}
+            </p>
+          )}
+        </div>
+      )}
       {rawOutput && rawOutput.trim().length > 0 && (
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-xs font-semibold text-foreground mb-2">What ADB sees right now:</p>
@@ -4663,6 +4723,41 @@ function NoPhonesPanel({ rawOutput, restarting = false }: { rawOutput?: string |
         <div className="border-t border-border/50" />
         <SetupStep n={4} title="Enable the SECOND USB debugging toggle (MIUI/Xiaomi)" body={<>In <strong>Settings → Developer Options</strong>, also turn on <strong>"USB debugging (Security settings)"</strong> — a separate toggle from step 2. It requires signing into a Mi account and a reboot. Without it, taps/keys silently fail and the phone mirror can't stream real video (it falls back to slow screenshots).</>} />
       </div>
+      <AlertDialog
+        open={confirmDeleteDevice}
+        onOpenChange={open => {
+          if (!deletingDevice) setConfirmDeleteDevice(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this disconnected device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes Phone Farm slot {farmSlotIndex} ({deviceSerial}) and clears its saved account slots and automation state. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteDeviceError && <p className="text-sm text-destructive">{deleteDeviceError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              data-testid="button-cancel-delete-disconnected-device"
+              disabled={deletingDevice}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="button-confirm-delete-disconnected-device"
+              disabled={deletingDevice || !canDeleteDevice}
+              onClick={event => {
+                event.preventDefault();
+                void handleDeleteDevice();
+              }}
+            >
+              {deletingDevice ? "Deleting…" : "Delete device"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -14395,7 +14490,19 @@ export function MobilePage() {
             {data && !data.adbFound && !error && <NoAdbPanel onSaved={() => refresh(true)} />}
 
             {data && data.adbFound && phones.length === 0 && !loading && !error && (
-              <NoPhonesPanel rawOutput={data.rawOutput} restarting={restartRequested} />
+              <NoPhonesPanel
+                rawOutput={data.rawOutput}
+                restarting={restartRequested}
+                deviceSerial={targetSerial}
+                farmSlotIndex={farmSlotIndex}
+                onDeleteDevice={async () => {
+                  if (!targetSerial || farmSlotIndex === null) {
+                    throw new Error("This device is no longer registered in Phone Farm.");
+                  }
+                  await removeFarmDevice(farmSlotIndex, targetSerial);
+                  setLocation("/mobile");
+                }}
+              />
             )}
           </div>
         )}
