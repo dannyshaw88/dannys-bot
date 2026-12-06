@@ -29,6 +29,7 @@ export type UiNode = {
   focusable: boolean;
   focused: boolean;
   selected: boolean;
+  scrollable?: boolean;
   bounds: [number, number, number, number];
 };
 

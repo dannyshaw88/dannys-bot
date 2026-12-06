@@ -51,8 +51,8 @@ const root = "artifacts/api-server/src/mobile/hst/snapchat/";
 const nav = await load(root + "navigation/openAllContacts.ts");
 const scrolling = await load(root + "navigation/scrollAddFriendsListOneSlot.ts");
 const tool = await load(root + "tools/addFriends.ts", true);
-const ctx = (enabled, addFriendsOverrides = {}) => ({
-  serial: "TEST", tools: { addFriends: {
+const ctx = (enabled, addFriendsOverrides = {}, serial = "TEST") => ({
+  serial, tools: { addFriends: {
     enabled: true, min: 1, max: 1, fromAllContacts: enabled, ...addFriendsOverrides,
   } },
   onLog(message) { fixture.logs.push(message); }, sleep: async () => {}, isAborted: () => false,
@@ -90,12 +90,34 @@ const contactRow = (name, username, top) => [
   node(username, "", false, [30, top + 44, 226, top + 77], "javaClass"),
   node("In my contacts", "", false, [30, top + 77, 189, top + 110], "javaClass"),
 ];
+const scrollableContacts = node(
+  "",
+  "contacts-list",
+  false,
+  [0, 130, 720, 1540],
+  "androidx.recyclerview.widget.RecyclerView",
+);
+scrollableContacts.scrollable = true;
+const contactsHeaderControls = [
+  scrollableContacts,
+  node("Search", "contacts-search", true, [44, 180, 616, 260], "android.widget.EditText"),
+];
 const twoContactList = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 356),
   ...contactRow("Jordan User", "jordan88", 488),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const afterOneListScroll = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 224),
+  ...contactRow("Jordan User", "jordan88", 356),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const friendsOnSnapchatTwoRows = [
@@ -107,6 +129,7 @@ const friendsOnSnapchatTwoRows = [
 ];
 const afterSkipScroll = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 298),
@@ -115,6 +138,7 @@ const afterSkipScroll = [
 ];
 const afterMeasuredCorrection = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Casey Contact", "casey123", 224),
@@ -123,12 +147,14 @@ const afterMeasuredCorrection = [
 ];
 const emptyFriendRows = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
 const laterContactRows = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
   ...contactRow("Later Contact", "later999", 430),
@@ -162,6 +188,7 @@ assert.equal(
 );
 const sectionHeaderWrapper = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  ...contactsHeaderControls,
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already on Snapchat", "", false, [30, 296, 346, 340]),
   node("", "", false, [30, 296, 690, 620], "android.widget.FrameLayout"),
@@ -184,28 +211,31 @@ const clickableContactWrapper = [
   ...twoContactList,
   node("", "clickable-contact-wrapper", true, [30, 488, 690, 620], "android.view.View"),
 ];
-const noSwipeIO = {
-  dump: async () => ({ nodes: [] }),
+const headerSwipeIO = {
+  dump: async () => ({ nodes: afterOneListScroll }),
   swipe: async (...gesture) => fixture.swipes.push(gesture),
 };
 assert.equal(
   await scrolling.scrollAddFriendsListOneSlot(
-    ctx(true),
+    ctx(true, {}, "TEST-CLICKABLE"),
     clickableContactWrapper,
     720,
     1640,
     "Casey Contact",
     "skipping",
-    noSwipeIO,
+    headerSwipeIO,
     "Jordan User",
     356,
     340,
     true,
   ),
-  false,
-  "never swipe through an invisible clickable full-row wrapper",
+  true,
+  "scroll through the live header lane rather than touching a clickable contact row",
 );
-assert.equal(fixture.swipes.length, 0, "unsafe clickable row bounds must refuse the All Contacts swipe");
+assert.equal(fixture.swipes.length, 1, "the safe list-header gesture should scroll exactly once");
+assert.equal(fixture.swipes[0][2], 352, "touch-down stays above the first contact row");
+assert.equal(fixture.swipes[0][4], 220, "the swipe moves upward through the live header lane");
+assert(fixture.swipes[0][1] > 616, "the gesture avoids the live search field and contact contents");
 
 fixture.swipes = [];
 const focusableContactWrapper = node("", "focusable-contact-wrapper", false, [30, 488, 690, 620], "android.view.View");
@@ -216,11 +246,11 @@ const focusableRowWithAddZone = [
   node("", "all-contacts-add-action-zone", false, [368, 488, 690, 620], "android.view.View"),
 ];
 const focusableWrapperIO = {
-  dump: async () => ({ nodes: [] }),
+  dump: async () => ({ nodes: afterOneListScroll }),
   swipe: async (...gesture) => fixture.swipes.push(gesture),
 };
 await scrolling.scrollAddFriendsListOneSlot(
-  ctx(true),
+  ctx(true, {}, "TEST-FOCUSABLE"),
   focusableRowWithAddZone,
   720,
   1640,
@@ -233,8 +263,8 @@ await scrolling.scrollAddFriendsListOneSlot(
   true,
 );
 assert.equal(fixture.swipes.length, 1, "a non-clickable focusable row wrapper must not block list scrolling");
-assert.equal(fixture.swipes[0][2], 554, "swipe touch-down must start at the intended next row's center");
-assert(fixture.swipes[0][2] < 620, "swipe must not start on the next profile's top boundary");
+assert.equal(fixture.swipes[0][2], 352, "the scroll gesture starts in the header strip, not a contact row");
+assert.equal(fixture.swipes[0][1], fixture.swipes[0][3], "the gesture keeps a stable horizontal lane");
 
 fixture.swipes = [];
 fixture.logs = [];
@@ -248,7 +278,7 @@ const profileOpeningIO = {
 };
 assert.equal(
   await scrolling.scrollAddFriendsListOneSlot(
-    ctx(true),
+    ctx(true, {}, "TEST-PROFILE"),
     rowWithAddZone,
     720,
     1640,
@@ -265,6 +295,93 @@ assert.equal(
 );
 assert.equal(fixture.swipes.length, 1, "do not retry after the profile action sheet appears");
 assert(fixture.logs.some(message => message.includes("swipe opened a contact profile action sheet")));
+
+fixture.swipes = [];
+const blockedHeaderLane = [
+  ...twoContactList,
+  node("", "interactive-header-overlay", true, [0, 210, 720, 353], "android.view.View"),
+];
+assert.equal(
+  await scrolling.scrollAddFriendsListOneSlot(
+    ctx(true, {}, "TEST-BLOCKED"),
+    blockedHeaderLane,
+    720,
+    1640,
+    "Casey Contact",
+    "skipping",
+    headerSwipeIO,
+    "Jordan User",
+    356,
+    340,
+    true,
+  ),
+  false,
+  "refuse to swipe when the live header strip has no clear lane",
+);
+assert.equal(fixture.swipes.length, 0, "an obstructed header lane must not fall back to a contact-row swipe");
+
+const inspectedScrollContainer = node(
+  "",
+  "contacts-list",
+  false,
+  [41, 104, 1039, 2330],
+  "androidx.recyclerview.widget.RecyclerView",
+);
+inspectedScrollContainer.scrollable = true;
+const inspectedContactRow = (name, username, top) => [
+  node("", "scu_search_friend_cell", false, [41, top, 1039, top + 182], "android.widget.FrameLayout"),
+  node("add_button", "", false, [41, top, 292, top + 64], "android.view.View"),
+  node("avatar", "", false, [66, top + 30, 150, top + 126], "android.widget.ImageView"),
+  node(name, "", false, [160, top + 16, 520, top + 60], "android.widget.TextView"),
+  node(username, "", false, [160, top + 60, 520, top + 96], "android.widget.TextView"),
+  node("In my contacts", "", false, [160, top + 96, 520, top + 132], "android.widget.TextView"),
+];
+const inspectedAllContacts = [
+  inspectedScrollContainer,
+  node("Search", "contacts-search", true, [66, 269, 926, 373], "android.widget.EditText"),
+  node("All Contacts", "page-title", false, [100, 140, 620, 220]),
+  node("Already on Snapchat", "", false, [41, 417, 463, 477]),
+  ...inspectedContactRow("Abot Danny Booth", "danny_booth95", 499),
+  ...inspectedContactRow("Abot Michael Clegg", "clegg1111", 681),
+  ...inspectedContactRow("Abot Peter Lambo", "anycxs18", 863),
+  node("Invite to Snapchat", "", false, [41, 1200, 463, 1244]),
+];
+const inspectedAfterScroll = [
+  inspectedScrollContainer,
+  node("Search", "contacts-search", true, [66, 269, 926, 373], "android.widget.EditText"),
+  node("All Contacts", "page-title", false, [100, 140, 620, 220]),
+  node("Already on Snapchat", "", false, [41, 417, 463, 477]),
+  ...inspectedContactRow("Abot Danny Booth", "danny_booth95", 317),
+  ...inspectedContactRow("Abot Michael Clegg", "clegg1111", 499),
+  ...inspectedContactRow("Abot Peter Lambo", "anycxs18", 681),
+  node("Invite to Snapchat", "", false, [41, 1200, 463, 1244]),
+];
+fixture.swipes = [];
+const inspectedGeometryIO = {
+  dump: async () => ({ nodes: inspectedAfterScroll }),
+  swipe: async (...gesture) => fixture.swipes.push(gesture),
+};
+assert.equal(
+  await scrolling.scrollAddFriendsListOneSlot(
+    ctx(true, {}, "TEST-INSPECT-GEOMETRY"),
+    inspectedAllContacts,
+    1080,
+    2460,
+    "Abot Danny Booth",
+    "skipping",
+    inspectedGeometryIO,
+    "Abot Michael Clegg",
+    499,
+    477,
+    true,
+  ),
+  true,
+  "advance to Michael by scrolling the live RecyclerView rather than touching his row",
+);
+assert.equal(fixture.swipes.length, 1, "the inspected one-row move should use one verified swipe");
+assert(fixture.swipes[0][1] > 926, "the swipe uses the live clear strip to the right of Search");
+assert.equal(fixture.swipes[0][2], 495, "touch-down begins above Danny's row");
+assert.equal(fixture.swipes[0][4], 313, "the verified 182px move travels upward above every contact row");
 
 fixture.events = [];
 fixture.logs = [];
@@ -335,17 +452,17 @@ for (const [label, overrides] of [
     afterMeasuredCorrection,
     emptyFriendRows,
   ];
-  assert.equal(await tool.runAddFriends(ctx(true, overrides)), true, `${label}: should continue to the next contact`);
+  assert.equal(await tool.runAddFriends(ctx(true, overrides, `TEST-${label}`)), true, `${label}: should continue to the next contact`);
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
-  assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
+  assert(addTap, `${label}: expected an Add tap for the next eligible contact; logs=${fixture.logs.join(" | ")}`);
   assert.equal(addTap[1], 620, `${label}: expected the measured Add-button center from the live row`);
   assert.equal(addTap[2], 422, `${label}: expected the next row's live center after measured swipe correction`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
   assert.equal(fixture.swipes.length, 2, `${label}: measure the first swipe and apply one correction`);
   assert(fixture.swipes.every(([x1, , x2]) =>
-    x1 > 226 && x1 < 498 && x2 > 226 && x2 < 498,
-  ), `${label}: swipe through blank content gap only, left of the Add-button action area`);
+    x1 > 616 && x1 === x2,
+  ), `${label}: swipe in the live header strip outside search and contact controls`);
   assert(!fixture.logs.some(message =>
     message.includes("not exposed after the swipe") || message.includes("stopping this tool before another row"),
   ), `${label}: don't stop from the old alignment/disappearance guard`);

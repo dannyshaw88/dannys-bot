@@ -534,6 +534,71 @@ function fitVerticalGesture(
   };
 }
 
+function allContactsHeaderSwipePath(
+  nodes: UiNode[],
+  firstVisibleRow: UiNode | undefined,
+  distance: number,
+  screenWidth: number,
+  screenHeight: number,
+): { x: number; startY: number; endY: number; distance: number; laneWidth: number } | null {
+  if (!firstVisibleRow || distance <= 0 || screenWidth <= 0 || screenHeight <= 0) return null;
+  const scrollContainers = nodes.filter(node =>
+    node.scrollable === true &&
+    node.bounds[0] <= firstVisibleRow.bounds[0] &&
+    node.bounds[1] <= firstVisibleRow.bounds[1] &&
+    node.bounds[2] >= firstVisibleRow.bounds[2] &&
+    node.bounds[3] >= firstVisibleRow.bounds[3],
+  );
+  if (scrollContainers.length !== 1) return null;
+
+  const container = scrollContainers[0];
+  const safeTop = Math.ceil(screenHeight * 0.12);
+  const safeBottom = Math.floor(screenHeight * 0.82);
+  const startY = firstVisibleRow.bounds[1] - 4;
+  const endY = startY - Math.round(distance);
+  const minimumY = Math.max(container.bounds[1] + 4, safeTop);
+  const maximumY = Math.min(container.bounds[3] - 4, safeBottom);
+  if (startY > maximumY || endY < minimumY || endY >= startY) return null;
+
+  const minimumX = Math.max(container.bounds[0] + 4, Math.ceil(screenWidth * 0.04) + 4);
+  const maximumX = Math.min(container.bounds[2] - 4, screenWidth - Math.ceil(screenWidth * 0.04) - 4);
+  const bandTop = endY;
+  const bandBottom = startY;
+  const blockers = nodes.filter(node => {
+    if (node === container ||
+        node.bounds[1] >= bandBottom ||
+        node.bounds[3] <= bandTop) return false;
+    return node.clickable ||
+      Boolean(node.text.trim() || node.desc.trim()) ||
+      /(?:TextView|EditText|ImageView|ImageButton|Button|Switch|CheckBox)/i.test(node.className);
+  });
+  let segments = [{ min: minimumX, max: maximumX }];
+  for (const blocker of blockers) {
+    const blockedMin = blocker.bounds[0] - 2;
+    const blockedMax = blocker.bounds[2] + 2;
+    segments = segments.flatMap(segment => {
+      if (blockedMax <= segment.min || blockedMin >= segment.max) return [segment];
+      const remaining: Array<{ min: number; max: number }> = [];
+      if (blockedMin > segment.min) remaining.push({ min: segment.min, max: blockedMin });
+      if (blockedMax < segment.max) remaining.push({ min: blockedMax, max: segment.max });
+      return remaining;
+    });
+  }
+  const minimumLaneWidth = Math.max(8, Math.round(screenWidth * 0.01));
+  const lane = segments
+    .filter(segment => segment.max - segment.min >= minimumLaneWidth)
+    .sort((a, b) => (b.max - b.min) - (a.max - a.min))[0];
+  if (!lane) return null;
+
+  return {
+    x: Math.round((lane.min + lane.max) / 2),
+    startY,
+    endY,
+    distance: startY - endY,
+    laneWidth: Math.round(lane.max - lane.min),
+  };
+}
+
 export async function scrollAddFriendsListOneSlot(
   context: SnapchatContext,
   nodes: UiNode[],
@@ -662,12 +727,28 @@ export async function scrollAddFriendsListOneSlot(
     return false;
   }
   const minimumLaneWidth = Math.max(8, Math.round(screenWidth * 0.01));
-  const swipeLane = blankRowLane(
-    activeNodes,
-    expectedNextRow,
-    screenWidth,
-    minimumLaneWidth,
-  );
+  const allContactsPath = refuseFallbackSwipe
+    ? allContactsHeaderSwipePath(activeNodes, visibleRows[0], swipeDistance, screenWidth, screenHeight)
+    : null;
+  if (refuseFallbackSwipe && !allContactsPath) {
+    const firstVisibleTop = visibleRows[0]?.bounds[1];
+    const scrollableCount = activeNodes.filter(node => node.scrollable).length;
+    context.onLog(
+      `Add Friends stopped: the live scrollable list did not expose a clear header lane above its contact rows; ` +
+      `scrollable views=${scrollableCount}, first visible row top=${firstVisibleTop ?? "unknown"}, ` +
+      `next contact=${expectedNextName}, row top=${expectedNextRow.bounds[1]}, target=${expectedNextTop}, ` +
+      `requested swipe=${swipeDistance}px; no contact-row swipe or guessed fallback was sent.`,
+    );
+    return false;
+  }
+  const swipeLane = allContactsPath
+    ? {
+      x: allContactsPath.x,
+      leftWidth: allContactsPath.laneWidth,
+      rightWidth: 0,
+      fallback: false,
+    }
+    : blankRowLane(activeNodes, expectedNextRow, screenWidth, minimumLaneWidth);
   if (swipeLane.fallback) {
     context.onLog(
       `Add Friends: using this row's widest available side gutter ` +
@@ -683,11 +764,8 @@ export async function scrollAddFriendsListOneSlot(
     }
   }
   const swipeX = swipeLane.x;
-  // Keep touch-down inside the intended next row. Centering the gesture itself
-  // put its start at that row's lower edge for one-row moves, which is exactly
-  // the next contact's top edge and can open that contact's profile.
   const anchorY = center(expectedNextRow).y - swipeDistance / 2;
-  const gesture = fitVerticalGesture(
+  const gesture = allContactsPath ?? fitVerticalGesture(
     anchorY,
     -swipeDistance,
     Math.max(listTop + 6, safeTop),
@@ -700,8 +778,10 @@ export async function scrollAddFriendsListOneSlot(
     `Add Friends: after ${actionLabel} ${friendName}, moving ${expectedNextName} ` +
       `${Math.round(preSwipeAlignmentError)}px to the prior contact's top ` +
     `(row top=${expectedNextRow.bounds[1]}, target=${expectedNextTop}, row bounds=${expectedNextRow.bounds.join(",")}); ` +
-    `sending swipe ${gesture.distance}px/${durationMs}ms at x=${swipeX}, y=${startY}→${endY} ` +
-    `(side gutters left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`,
+      `sending swipe ${gesture.distance}px/${durationMs}ms at x=${swipeX}, y=${startY}→${endY} ` +
+      (allContactsPath
+        ? `(inside the live scrollable list's clear header lane, ${allContactsPath.laneWidth}px wide; above all contact rows).`
+        : `(side gutters left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`),
   );
   await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
   recordForwardSwipePace(context.serial, gesture.distance, durationMs);
@@ -795,12 +875,28 @@ export async function scrollAddFriendsListOneSlot(
       return false;
     }
     const correctionDistance = Math.min(requestedCorrectionDistance, maxSafeCorrection);
-    const correctionLane = blankRowLane(
-      currentNodes,
-      currentNextRow,
-      screenWidth,
-      minimumLaneWidth,
-    );
+    const correctionVisibleRows = findFriendsRows(currentNodes).filter(row =>
+      row.bounds[1] > Math.max(listTop, safeTop) &&
+      row.bounds[3] < safeBottom,
+    ).sort((a, b) => a.bounds[1] - b.bounds[1]);
+    const correctionPath = refuseFallbackSwipe
+      ? allContactsHeaderSwipePath(
+        currentNodes,
+        correctionVisibleRows[0],
+        correctionDistance,
+        screenWidth,
+        screenHeight,
+      )
+      : null;
+    if (refuseFallbackSwipe && !correctionPath) {
+      context.onLog(
+        `Add Friends stopped: no clear live header lane remained for the All Contacts correction; no swipe was sent.`,
+      );
+      return false;
+    }
+    const correctionLane = correctionPath
+      ? { x: correctionPath.x, leftWidth: correctionPath.laneWidth, rightWidth: 0, fallback: false }
+      : blankRowLane(currentNodes, currentNextRow, screenWidth, minimumLaneWidth);
     const correctionX = correctionLane.x;
     if (refuseFallbackSwipe && correctionLane.fallback) {
       context.onLog(
@@ -817,7 +913,7 @@ export async function scrollAddFriendsListOneSlot(
     }
     const correctionAnchorY = center(currentNextRow).y - correctionDistance / 2;
     const correctionFingerDelta = -correctionDistance;
-    const correctionGesture = fitVerticalGesture(
+    const correctionGesture = correctionPath ?? fitVerticalGesture(
       correctionAnchorY,
       correctionFingerDelta,
       Math.max(listTop + 6, safeTop),
@@ -832,7 +928,10 @@ export async function scrollAddFriendsListOneSlot(
     context.onLog(
       `Add Friends: the previous ${previousGestureDistance}px swipe moved content ${measuredContentMovement}px; ` +
       `sending correction ${attempt} of 3 for ${correctionGesture.distance}px/${correctionDurationMs}ms ` +
-      `to move ${currentNextName} to the top.`,
+      `to move ${currentNextName} to the top` +
+      (correctionPath
+        ? ` through the live scrollable list's clear header lane at x=${correctionPath.x}.`
+        : "."),
     );
     await replayIO.swipe(
       context.serial,

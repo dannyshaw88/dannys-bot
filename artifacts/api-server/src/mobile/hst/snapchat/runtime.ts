@@ -57,6 +57,7 @@ export function parseNodes(xml: string): UiNode[] {
       focusable: get("focusable") === "true",
       focused: get("focused") === "true",
       selected: get("selected") === "true",
+      scrollable: get("scrollable") === "true",
       bounds: boundsMatch.slice(1).map(Number) as [number, number, number, number],
     });
   }
