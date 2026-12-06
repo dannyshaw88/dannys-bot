@@ -63,14 +63,24 @@ function recordForwardSwipePace(serial: string, fingerTravel: number, durationMs
 }
 
 export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
-  const isAllContacts = nodes.some(node =>
+  const hasAllContactsTitle = nodes.some(node =>
     [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
   ) && !nodes.some(node =>
     [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
   );
+  const hasFriendsOnSnapchatHeading = !nodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  ) && nodes.some(node =>
+    [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
+  );
+  const isAllContacts = hasAllContactsTitle || hasFriendsOnSnapchatHeading;
   if (isAllContacts) {
     return nodes.find(node =>
       [node.text, node.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim())),
+    ) ?? nodes.find(node =>
+      [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
+    ) ?? nodes.find(node =>
+      [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
     );
   }
   return nodes.find(node =>
@@ -106,7 +116,7 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
       node.bounds[1] <= placeholderCenter.y &&
       node.bounds[2] >= placeholderCenter.x &&
       node.bounds[3] >= placeholderCenter.y &&
-      node.bounds[1] > heading.bounds[3] &&
+      node.bounds[3] > heading.bounds[3] &&
       node.bounds[1] < rowBottom &&
       node.bounds[2] > node.bounds[0] &&
       node.bounds[3] > node.bounds[1] &&
@@ -134,10 +144,16 @@ export function findFriendsRows(nodes: UiNode[]): UiNode[] {
   const heading = findFriendListHeading(nodes);
   const titleIndex = heading ? nodes.indexOf(heading) : -1;
   if (!heading || titleIndex < 0) return [];
-  if ([heading.text, heading.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim()))) {
+  const isAllContacts = nodes.some(node =>
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  ) && !nodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  ) || [heading.text, heading.desc].some(value =>
+    /^(?:already\s+on\s+snapchat|friends\s+on\s+snapchat)$/i.test(value.trim()),
+  );
+  if (isAllContacts) {
     return allContactsFriendRows(nodes, heading);
   }
-  const isAllContacts = [heading.text, heading.desc].some(value => /^all\s+contacts$/i.test(value.trim()));
   const firstContactSectionIndex = isAllContacts
     ? nodes.findIndex((node, index) =>
       index > titleIndex &&
@@ -168,11 +184,17 @@ export function contactNameInRow(nodes: UiNode[], row: UiNode): string {
     node.bounds[3] <= row.bounds[3],
   );
   if (resultTitle) return resultTitle.text.trim() || resultTitle.desc.trim();
-  const isAllContacts = nodes.some(node =>
+  const isAllContactsTitle = nodes.some(node =>
     [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
   ) && !nodes.some(node =>
     [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
   );
+  const hasFriendsOnSnapchatHeading = !nodes.some(node =>
+    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  ) && nodes.some(node =>
+    [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
+  );
+  const isAllContacts = isAllContactsTitle || hasFriendsOnSnapchatHeading;
   if (!isAllContacts) return "";
   return nodes
     .filter(node =>
@@ -556,10 +578,18 @@ export async function scrollAddFriendsListOneSlot(
     ? expectedTargetTop!
     : visibleRows[0].bounds[1];
   let headingBottom = title.bounds[3];
-  const isAllContactsPage = activeNodes.some(node =>
-    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
-  ) && !activeNodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+  const isAllContactsPage = refuseFallbackSwipe || (
+    activeNodes.some(node =>
+      [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+    ) && !activeNodes.some(node =>
+      [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+    )
+  ) || (
+    !activeNodes.some(node =>
+      [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+    ) && activeNodes.some(node =>
+      [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
+    )
   );
   if (isAllContactsPage) {
     // Keep the next contact clearly below the pinned "Already on Snapchat"
@@ -653,7 +683,7 @@ export async function scrollAddFriendsListOneSlot(
   if (context.isAborted()) return false;
 
   let afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
-  refreshHeadingTarget(afterSwipeNodes);
+  if (!isAllContactsPage) refreshHeadingTarget(afterSwipeNodes);
   let afterSwipeRows = findFriendsRows(afterSwipeNodes);
   let nextRowAfterSwipe = closestNamedRow(
     afterSwipeNodes,
@@ -661,6 +691,40 @@ export async function scrollAddFriendsListOneSlot(
     expectedNextName,
     expectedNextTop,
   );
+  if (isAllContactsPage) {
+    if (!nextRowAfterSwipe) {
+      await context.sleep(500, "exact");
+      if (context.isAborted()) return false;
+      afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
+      afterSwipeRows = findFriendsRows(afterSwipeNodes);
+      nextRowAfterSwipe = closestNamedRow(
+        afterSwipeNodes,
+        afterSwipeRows,
+        expectedNextName,
+        expectedNextTop,
+      );
+    }
+    if (nextRowAfterSwipe) {
+      const contentMovement = expectedNextRow.bounds[1] - nextRowAfterSwipe.bounds[1];
+      recordForwardScrollRatio(
+        context.serial,
+        expectedNextRow.bounds[1],
+        nextRowAfterSwipe.bounds[1],
+        gesture.distance,
+      );
+      context.onLog(
+        `Add Friends: All Contacts forward swipe completed; ${expectedNextName} remains exposed ` +
+        `at its live row top=${nextRowAfterSwipe.bounds[1]} ` +
+        `(content moved ${Math.round(contentMovement)}px). Continuing from that live row without another alignment guard.`,
+      );
+    } else {
+      context.onLog(
+        `Add Friends: All Contacts forward swipe was sent, but ${expectedNextName} is not in this accessibility snapshot. ` +
+        `The contact is not marked removed or completed; continuing with a fresh scan of live rows.`,
+      );
+    }
+    return true;
+  }
   if (!nextRowAfterSwipe) {
     context.onLog(
       `Add Friends: ${expectedNextName} was not exposed after the swipe; refusing to act on another row.`,

@@ -27,7 +27,7 @@ async function load(entry, extraStubs = false) {
               export const dump=async()=>{if(f.failDump)throw Error("dump failed");return {nodes:f.states.shift()??[]}};
               export const tapNode=async(c,n)=>{f.events.push(["tap",n.text]);return true};
               export const shortResourceId=n=>n.resourceId; export const center=n=>({x:Math.round((n.bounds[0]+n.bounds[2])/2),y:Math.round((n.bounds[1]+n.bounds[3])/2)});
-              export const logAction=()=>{}; export const randomCount=()=>1; export const waitBetweenActions=async()=>{};
+              export const logAction=()=>{}; export const randomCount=()=>f.requested??1; export const waitBetweenActions=async()=>{};
               export const tap=async()=>{};`
             : path.endsWith("androidManager")
               ? `export const keyevent=async(s,k)=>globalThis.__allContactsTest.events.push(["back",k]);
@@ -96,17 +96,29 @@ const twoContactList = [
   ...contactRow("Jordan User", "jordan88", 488),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
 ];
+const friendsOnSnapchatTwoRows = [
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 356),
+  ...contactRow("Jordan User", "jordan88", 488),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
 const afterSkipScroll = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
-  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
-  ...contactRow("Casey Contact", "casey123", 261),
-  ...contactRow("Jordan User", "jordan88", 393),
-  node("Invite to Snapchat", "", false, [30, 585, 346, 629]),
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 298),
+  ...contactRow("Jordan User", "jordan88", 430),
+  node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
 ];
 const emptyFriendRows = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
   node("Already On Snapchat", "", false, [30, 296, 346, 340]),
   node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const laterContactRows = [
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Later Contact", "later999", 430),
+  node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
 ];
 const unexpectedProfileSheet = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
@@ -123,6 +135,17 @@ assert.deepEqual(scrolling.findFriendsRows([
 ]).map(n => n.resourceId), ["scu_search_friend_cell"]);
 assert.deepEqual(scrolling.findFriendsRows(allContactsWithRows).map(n => n.bounds), [[30, 356, 690, 488]]);
 assert.equal(scrolling.contactNameInRow(allContactsWithRows, scrolling.findFriendsRows(allContactsWithRows)[0]), "Casey Contact");
+const partialAllContactsRows = [
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Partially Covered", "partial123", 298),
+  ...contactRow("Visible Next", "visible456", 430),
+  node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
+];
+assert.equal(
+  scrolling.contactNameInRow(partialAllContactsRows, scrolling.findFriendsRows(partialAllContactsRows)[0]),
+  "Partially Covered",
+  "a row intersecting the sticky header remains a live row; it must not be inferred as removed",
+);
 // Each tool run must preserve entry order and add exactly one nested Back.
 for (const enabled of [false, true]) {
   fixture.events = [];
@@ -185,14 +208,64 @@ for (const [label, overrides] of [
   const addTap = fixture.events.find(event => event[0] === "coordinate-tap");
   assert(addTap, `${label}: expected an Add tap for the next eligible contact`);
   assert.equal(addTap[1], 550, `${label}: expected learned Add X`);
-  assert.equal(addTap[2], 425, `${label}: expected the next row's live Add Y after the All Contacts swipe`);
+  assert.equal(addTap[2], 462, `${label}: expected the next row's live Add Y after the All Contacts swipe`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
-  assert(fixture.swipes.length > 0, `${label}: the All Contacts list must swipe past the skipped contact`);
+  assert.equal(fixture.swipes.length, 1, `${label}: use one forward swipe, not alignment retries`);
   assert(fixture.swipes.every(([x1, , x2]) =>
     x1 > 226 && x1 < 498 && x2 > 226 && x2 < 498,
   ), `${label}: swipe through blank content gap only, left of the Add-button action area`);
+  assert(!fixture.logs.some(message =>
+    message.includes("not exposed after the swipe") || message.includes("stopping this tool before another row"),
+  ), `${label}: don't stop from the old alignment/disappearance guard`);
 }
+
+fixture.requested = 2;
+fixture.events = [];
+fixture.logs = [];
+fixture.swipes = [];
+fixture.states = [
+  entry, entry, contacts,
+  twoContactList,
+  friendsOnSnapchatTwoRows,
+  twoContactList,
+  afterSkipScroll,
+  afterSkipScroll,
+  emptyFriendRows,
+];
+assert.equal(await tool.runAddFriends(ctx(true)), true, "All Contacts must continue after its post-Add swipe");
+const addTaps = fixture.events.filter(event => event[0] === "coordinate-tap");
+assert(addTaps.some(event => event[3].includes("Casey Contact")), "the first All Contacts user should be added");
+assert(addTaps.some(event => event[3].includes("Jordan User") && event[2] === 462),
+  `a post-Add swipe should continue from the next user's current live row: ${JSON.stringify(addTaps)}; ${fixture.logs.join(" | ")}`);
+assert.equal(fixture.swipes.length, 1, "the post-Add All Contacts advance must not enter alignment retries");
+assert(fixture.logs.some(message => message.includes("still shows Add after the dispatched tap")),
+  "a contact that remains listed after one Add tap is counted once, not treated as removed");
+fixture.requested = undefined;
+
+fixture.events = [];
+fixture.logs = [];
+fixture.swipes = [];
+fixture.states = [
+  entry, entry, contacts,
+  twoContactList,
+  twoContactList,
+  laterContactRows,
+  laterContactRows,
+  laterContactRows,
+];
+assert.equal(
+  await tool.runAddFriends(ctx(true, { skipAdded: true })),
+  true,
+  "an unmeasurable All Contacts next-row position must not stop the tool",
+);
+assert(fixture.events.some(event =>
+  event[0] === "coordinate-tap" && event[1] === 550 && event[2] === 462 &&
+  event[3].includes("Later Contact"),
+), `continue only from a live, identified Add row after a failed scroll measurement: ${JSON.stringify(fixture.events)}`);
+assert(fixture.logs.some(message =>
+  message.includes("not marked removed or completed"),
+), "do not infer that the expected next contact disappeared");
 fixture.events = [];
 fixture.logs = [];
 fixture.states = [

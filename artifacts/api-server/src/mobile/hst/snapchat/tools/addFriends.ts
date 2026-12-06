@@ -312,8 +312,10 @@ async function runAddFriendsFromList(
     }
   };
   const isAllContactsList = (nodes: UiNode[]): boolean =>
-    nodes.some(node => [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim()))) &&
-    !nodes.some(node => [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())));
+    !nodes.some(node => [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim()))) &&
+    nodes.some(node => [node.text, node.desc].some(value =>
+      /^(?:all\s+contacts|friends\s+on\s+snapchat)$/i.test(value.trim()),
+    ));
   const isUnexpectedProfileActionSheet = (nodes: UiNode[]): boolean => {
     const labels = nodes.flatMap(node => [node.text, node.desc]).map(value => value.trim().toLowerCase());
     return labels.some(value => value === "block") &&
@@ -470,6 +472,7 @@ async function runAddFriendsFromList(
     }
     state = positioned.state;
     selectedFriend = positioned.selected;
+    const allContactsRoute = isAllContactsList(state.nodes);
     const { friendName, row } = selectedFriend;
     const previousTopY = row.bounds[1];
     const expectedNextName = nextContactNameAfter(state.nodes, friendName);
@@ -496,9 +499,11 @@ async function runAddFriendsFromList(
         );
         return false;
       }
-      context.onLog(
-        `Add Friends: action for ${friendName} is Skip because its row Hide control was not exposed; ` +
-        `it matched ${matchDescription}.`,
+      context.onLog(allContactsRoute
+        ? `Add Friends: action for ${friendName} is Skip on All Contacts; no Hide/Dismiss action is used. ` +
+          `It matched ${matchDescription}.`
+        : `Add Friends: action for ${friendName} is Skip because its row Hide control was not exposed; ` +
+          `it matched ${matchDescription}.`,
       );
       await context.sleep(3000, "exact");
       if (context.isAborted()) return false;
@@ -511,7 +516,7 @@ async function runAddFriendsFromList(
       }
       // All Contacts skips do not dismiss rows; they must advance by swiping
       // the live list past the skipped contact before selecting another row.
-      if (!await scrollAddFriendsListOneSlot(
+      const advanced = await scrollAddFriendsListOneSlot(
         context,
         nodesWithAllContactsActionZones(liveState.nodes),
         screenWidth,
@@ -522,11 +527,18 @@ async function runAddFriendsFromList(
         expectedNextName,
         previousTopY,
         priorHeadingBottom,
-        isAllContactsList(liveState.nodes),
-      )) {
+        allContactsRoute,
+      );
+      if (!advanced && !allContactsRoute) {
         context.onLog("Add Friends: could not confirm the next contact after Skip; stopping this tool before another row can be selected.");
         await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
         return false;
+      }
+      if (!advanced && allContactsRoute && !context.isAborted()) {
+        context.onLog(
+          `Add Friends: the All Contacts swipe could not be measured; the skipped contact is not treated as removed. ` +
+          `Continuing with a fresh scan of currently exposed live rows.`,
+        );
       }
       await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
       return !context.isAborted();
@@ -792,12 +804,10 @@ async function runAddFriendsFromList(
     }
     if (addTargetInAllContacts &&
         findAddCandidates(afterTap.nodes).candidates.some(candidate => candidate.friendKey === friendKey)) {
-      if (reservationKey !== null) releaseFriendReservation(reservationKey);
-      attemptedFriends.add(friendKey);
       context.onLog(
-        `Add Friends stopped: ${friendName} still exposes an Add control after the single All Contacts tap; not retrying or counting it, to avoid tapping through an unexpected profile surface.`,
+        `Add Friends: ${friendName}'s row still shows Add after the dispatched tap; ` +
+        `counting this single action without retrying or assuming the row disappeared.`,
       );
-      break;
     }
     attemptedFriends.add(friendKey);
     recoveryAttempts.delete(friendKey);
@@ -825,7 +835,7 @@ async function runAddFriendsFromList(
       break;
     }
     const afterAdd = await dump(context.serial);
-    if (!await scrollAddFriendsListOneSlot(
+    const advanced = await scrollAddFriendsListOneSlot(
         context,
         nodesWithAllContactsActionZones(afterAdd.nodes),
         screenWidth,
@@ -837,10 +847,17 @@ async function runAddFriendsFromList(
         expectedTargetTop,
         priorHeadingBottom,
         addTargetInAllContacts,
-      )) {
+      );
+    if (!advanced && !addTargetInAllContacts) {
       context.onLog("Add Friends: could not confirm the next contact after Add; stopping this tool before another row can be selected.");
       await context.onAddFriendsStepComplete?.({ action: "add", friendName });
       break;
+    }
+    if (!advanced && addTargetInAllContacts && !context.isAborted()) {
+      context.onLog(
+        `Add Friends: the All Contacts swipe after adding ${friendName} could not be measured; ` +
+        `continuing with a fresh scan of currently exposed live rows.`,
+      );
     }
     // Consume this Add's delay here, before examining another contact. Deferring
     // it until the next Add lets intervening dismissals inherit the pending wait.
