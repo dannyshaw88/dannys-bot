@@ -591,14 +591,6 @@ export async function scrollAddFriendsListOneSlot(
       [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
     )
   );
-  if (isAllContactsPage) {
-    // Keep the next contact clearly below the pinned "Already on Snapchat"
-    // heading. Aligning it immediately under that heading can hide its row
-    // during RecyclerView re-layout, making the next live Add control vanish.
-    const rowHeight = Math.max(0, expectedNextRow.bounds[3] - expectedNextRow.bounds[1]);
-    const headerClearance = Math.max(alignmentTolerance, Math.round(rowHeight * 0.4));
-    expectedNextTop = Math.max(expectedNextTop, headingBottom + headerClearance);
-  }
   if (Number.isFinite(priorHeadingBottom) && priorHeadingBottom! >= safeTop && headingBottom >= safeTop) {
     expectedNextTop += headingBottom - priorHeadingBottom!;
   }
@@ -610,7 +602,7 @@ export async function scrollAddFriendsListOneSlot(
     const shift = liveTitle.bounds[3] - headingBottom;
     if (shift !== 0) {
       expectedNextTop += shift;
-      context.onLog(`Add Friends: live Find friends header moved ${shift}px; next-contact target updated to ${expectedNextTop}.`);
+      context.onLog(`Add Friends: live contact-list heading moved ${shift}px; next-contact target updated to ${expectedNextTop}.`);
     }
     headingBottom = liveTitle.bounds[3];
     listTop = headingBottom;
@@ -683,7 +675,7 @@ export async function scrollAddFriendsListOneSlot(
   if (context.isAborted()) return false;
 
   let afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
-  if (!isAllContactsPage) refreshHeadingTarget(afterSwipeNodes);
+  refreshHeadingTarget(afterSwipeNodes);
   let afterSwipeRows = findFriendsRows(afterSwipeNodes);
   let nextRowAfterSwipe = closestNamedRow(
     afterSwipeNodes,
@@ -691,43 +683,11 @@ export async function scrollAddFriendsListOneSlot(
     expectedNextName,
     expectedNextTop,
   );
-  if (isAllContactsPage) {
-    if (!nextRowAfterSwipe) {
-      await context.sleep(500, "exact");
-      if (context.isAborted()) return false;
-      afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
-      afterSwipeRows = findFriendsRows(afterSwipeNodes);
-      nextRowAfterSwipe = closestNamedRow(
-        afterSwipeNodes,
-        afterSwipeRows,
-        expectedNextName,
-        expectedNextTop,
-      );
-    }
-    if (nextRowAfterSwipe) {
-      const contentMovement = expectedNextRow.bounds[1] - nextRowAfterSwipe.bounds[1];
-      recordForwardScrollRatio(
-        context.serial,
-        expectedNextRow.bounds[1],
-        nextRowAfterSwipe.bounds[1],
-        gesture.distance,
-      );
-      context.onLog(
-        `Add Friends: All Contacts forward swipe completed; ${expectedNextName} remains exposed ` +
-        `at its live row top=${nextRowAfterSwipe.bounds[1]} ` +
-        `(content moved ${Math.round(contentMovement)}px). Continuing from that live row without another alignment guard.`,
-      );
-    } else {
-      context.onLog(
-        `Add Friends: All Contacts forward swipe was sent, but ${expectedNextName} is not in this accessibility snapshot. ` +
-        `The contact is not marked removed or completed; continuing with a fresh scan of live rows.`,
-      );
-    }
-    return true;
-  }
   if (!nextRowAfterSwipe) {
-    context.onLog(
-      `Add Friends: ${expectedNextName} was not exposed after the swipe; refusing to act on another row.`,
+    context.onLog(isAllContactsPage
+      ? `Add Friends: the All Contacts tree did not identify ${expectedNextName} after the swipe; ` +
+        `this does not mean the contact was removed. Refreshing its live row position.`
+      : `Add Friends: ${expectedNextName} was not exposed after the swipe; refusing to act on another row.`,
     );
     await context.sleep(500, "exact");
     afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
@@ -849,8 +809,10 @@ export async function scrollAddFriendsListOneSlot(
       expectedNextTop,
     );
     if (!alignedNextRow) {
-      context.onLog(
-        `Add Friends: ${expectedNextName} disappeared during correction; refusing to substitute another contact.`,
+      context.onLog(isAllContactsPage
+        ? `Add Friends: ${expectedNextName} was not identified in the All Contacts tree after correction; ` +
+          `it is not treated as removed, and the caller will scan current live rows.`
+        : `Add Friends: ${expectedNextName} disappeared during correction; refusing to substitute another contact.`,
       );
       return false;
     }

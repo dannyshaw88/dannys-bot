@@ -57,7 +57,7 @@ try {
     assert.equal(swipes, 2, "The old target must not be accepted after the header moves.");
     const row = nodes.find(n => n.resourceId === "scu_search_friend_cell" && n.bounds[1] > 400 * scale);
     assert(Math.abs(row.bounds[1] - 463 * scale) <= 1, "Jake must align to the updated live header position.");
-    assert(logs.some(line => line.includes("header moved")));
+    assert(logs.some(line => line.includes("heading moved")));
   }
   }
   console.log("PASS: Add and Dismiss follow the live header target at two resolutions.");
