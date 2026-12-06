@@ -121,6 +121,40 @@ const afterMeasuredCorrection = [
   ...contactRow("Jordan User", "jordan88", 356),
   node("Invite to Snapchat", "", false, [30, 548, 346, 592]),
 ];
+const nextListWithOutOfOrderAddNodes = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  // Accessibility child order can differ from the visual row order. The swipe
+  // verified Jordan as next, so Peter must not win merely by appearing first.
+  ...contactRow("Peter Lambo", "peterlambo", 488),
+  ...contactRow("Morgan Verified", "morganverified", 356),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const twoContactListForIdentityGuard = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Already On Snapchat", "", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 356),
+  ...contactRow("Morgan Verified", "morganverified", 488),
+  node("Invite to Snapchat", "", false, [30, 680, 346, 724]),
+];
+const afterSkipForIdentityGuard = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 298),
+  ...contactRow("Morgan Verified", "morganverified", 430),
+  node("Invite to Snapchat", "", false, [30, 622, 346, 666]),
+];
+const afterCorrectionForIdentityGuard = [
+  node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
+  node("All Contacts", "page-title", false, [100, 80, 620, 130]),
+  node("Friends on Snapchat", "section-title", false, [30, 296, 346, 340]),
+  ...contactRow("Casey Contact", "casey123", 224),
+  ...contactRow("Morgan Verified", "morganverified", 356),
+  node("Invite to Snapchat", "", false, [30, 548, 346, 592]),
+];
 const emptyFriendRows = [
   node("", "", false, [0, 0, 720, 1640], "android.widget.FrameLayout"),
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
@@ -236,6 +270,29 @@ for (const [label, overrides] of [
     message.includes("not exposed after the swipe") || message.includes("stopping this tool before another row"),
   ), `${label}: don't stop from the old alignment/disappearance guard`);
 }
+
+fixture.requested = 1;
+fixture.events = [];
+fixture.logs = [];
+fixture.swipes = [];
+fixture.states = [
+  entry, entry, contacts,
+  twoContactListForIdentityGuard,
+  twoContactListForIdentityGuard,
+  afterSkipForIdentityGuard,
+  afterCorrectionForIdentityGuard,
+  nextListWithOutOfOrderAddNodes,
+];
+assert.equal(await tool.runAddFriends(ctx(true, { skipAdded: true })), true);
+const verifiedNextTap = fixture.events.find(event => event[0] === "coordinate-tap");
+assert(verifiedNextTap?.[3].includes("Morgan Verified"),
+  `after the log verifies Morgan as next, never tap Peter from accessibility child order: ${JSON.stringify(fixture.events)}; ${fixture.logs.join(" | ")}`);
+assert(!verifiedNextTap[3].includes("Peter Lambo"),
+  "the first candidate in accessibility child order must not replace the verified next contact");
+assert(fixture.logs.some(message =>
+  message.includes("post-swipe Add target is the verified next contact Morgan Verified"),
+), "log the exact name the post-swipe Add is locked to");
+fixture.requested = undefined;
 
 fixture.requested = 2;
 fixture.events = [];

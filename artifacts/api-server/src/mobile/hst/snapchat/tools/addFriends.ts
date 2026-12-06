@@ -205,7 +205,7 @@ function recordAddedFriendName(displayName: string): void {
 
 export async function runAddFriends(context: SnapchatContext): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   let enteredAllContacts = false;
-  let allContactsAddTarget: { width: number; rightInset: number } | null = null;
+  let allContactsAddTarget: { x: number; width: number; rightInset: number } | null = null;
   const openFriendList = async () => {
     if (!await openAddFriendsForSuggestions(context)) return false;
     if (!context.tools.addFriends.fromAllContacts) return true;
@@ -231,6 +231,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
       return false;
     }
     allContactsAddTarget = {
+      x: center(liveAdd).x,
       width: liveAdd.bounds[2] - liveAdd.bounds[0],
       rightInset: liveAddRow.bounds[2] - liveAdd.bounds[2],
     };
@@ -257,7 +258,7 @@ export async function runAddFriends(context: SnapchatContext): Promise<boolean |
 async function runAddFriendsFromList(
   context: SnapchatContext,
   openFriendList: () => Promise<boolean>,
-  getAllContactsAddTarget: () => { x: number; width: number } | null,
+  getAllContactsAddTarget: () => { x: number; width: number; rightInset: number } | null,
 ): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   const requested = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
   if (!context.tools.addFriends.enabled || requested === 0) return false;
@@ -283,6 +284,7 @@ async function runAddFriendsFromList(
   let needsSuggestionSectionReveal = true;
   const attemptedFriends = new Set<string>();
   const recoveryAttempts = new Map<string, number>();
+  let verifiedNextAllContactsTarget: { friendKey: string; friendName: string } | null = null;
   const skipAdded = context.tools.addFriends.skipAdded === true;
   const dismissNonEnglish = context.tools.addFriends.dismissNonEnglish === true;
   const avoidUsersContaining = context.tools.addFriends.avoidUsersContainingEnabled === true;
@@ -545,6 +547,12 @@ async function runAddFriendsFromList(
         await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
         return false;
       }
+      if (allContactsRoute && expectedNextName) {
+        verifiedNextAllContactsTarget = {
+          friendKey: normalizeFriendDisplayName(expectedNextName),
+          friendName: expectedNextName,
+        };
+      }
       await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
       return !context.isAborted();
     }
@@ -636,7 +644,26 @@ async function runAddFriendsFromList(
       needsSuggestionSectionReveal = false;
     }
     let { addButtons, candidates } = findAddCandidates(state.nodes);
-    let selected = candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
+    let selected = verifiedNextAllContactsTarget
+      ? candidates.find(({ friendKey }) =>
+        friendKey === verifiedNextAllContactsTarget!.friendKey &&
+        !attemptedFriends.has(friendKey),
+      )
+      : candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
+    if (verifiedNextAllContactsTarget && !selected) {
+      noMoreAvailable = true;
+      context.onLog(
+        `Add Friends stopped: the verified next All Contacts user ${verifiedNextAllContactsTarget.friendName} ` +
+        `does not match any fresh live Add row; no different contact will be tapped.`,
+      );
+      break;
+    }
+    if (verifiedNextAllContactsTarget && selected) {
+      context.onLog(
+        `Add Friends: the post-swipe Add target is the verified next contact ` +
+        `${verifiedNextAllContactsTarget.friendName}; selecting that live row by name.`,
+      );
+    }
     const candidate = selected?.candidate;
     if (!selected || !candidate) {
       noMoreAvailable = true;
@@ -677,6 +704,14 @@ async function runAddFriendsFromList(
     const positioned = await positionFriendForAction(state, selected);
     if (!positioned) {
       attemptedFriends.add(friendKey);
+      if (verifiedNextAllContactsTarget) {
+        noMoreAvailable = true;
+        context.onLog(
+          `Add Friends stopped: could not refresh the exact verified next contact ${verifiedNextAllContactsTarget.friendName}; ` +
+          `no other All Contacts row will be tapped.`,
+        );
+        break;
+      }
       context.onLog(
         `Add Friends: could not bring ${friendName} to the first contact position; ` +
         `skipping this row without sending an Add tap.`,
@@ -685,6 +720,18 @@ async function runAddFriendsFromList(
     }
     state = positioned.state;
     selected = positioned.selected;
+    if (
+      verifiedNextAllContactsTarget &&
+      selected.friendKey !== verifiedNextAllContactsTarget.friendKey
+    ) {
+      noMoreAvailable = true;
+      context.onLog(
+        `Add Friends stopped: the live row refreshed as ${selected.friendName}, not the verified next contact ` +
+        `${verifiedNextAllContactsTarget.friendName}; no Add tap was sent.`,
+      );
+      break;
+    }
+    if (verifiedNextAllContactsTarget) verifiedNextAllContactsTarget = null;
     const currentCandidate = selected.candidate;
     const expectedNextName = nextContactNameAfter(state.nodes, selected.friendName);
     const expectedTargetTop = selected.row.bounds[1];
@@ -901,6 +948,12 @@ async function runAddFriendsFromList(
       );
       await context.onAddFriendsStepComplete?.({ action: "add", friendName });
       break;
+    }
+    if (addTargetInAllContacts && expectedNextName) {
+      verifiedNextAllContactsTarget = {
+        friendKey: normalizeFriendDisplayName(expectedNextName),
+        friendName: expectedNextName,
+      };
     }
     // Consume this Add's delay here, before examining another contact. Deferring
     // it until the next Add lets intervening dismissals inherit the pending wait.
