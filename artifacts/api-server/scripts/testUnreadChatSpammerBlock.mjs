@@ -90,6 +90,10 @@ try {
   assert.equal(rules.isNinePlusNewSnapsLabel("10+ new Snaps"), false);
   assert.equal(rules.isNinePlusNewSnapsLabel("9+ new Snaps and Chats"), false);
   assert.equal(rules.isNinePlusNewSnapsLabel("9 new Snaps"), false);
+  assert.equal(rules.isNewFriendChatStatus("Double tap to Snap"), true);
+  assert.equal(rules.isNewFriendChatStatus("You are now friends 🎉"), true);
+  assert.equal(rules.isNewFriendChatStatus("Received · 1d"), false);
+  assert.equal(rules.isNewFriendChatStatus("9+ new Snaps"), false);
   assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, true), true);
   assert.equal(rules.shouldIncludeUnreadStatus("media", "10+ new Snaps", false, true), false);
   assert.equal(rules.shouldIncludeUnreadStatus("media", "9+ new Snaps", false, false), false);

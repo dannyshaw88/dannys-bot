@@ -4,6 +4,10 @@ export function isNinePlusNewSnapsLabel(value: string): boolean {
   return value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() === "9+ new snaps";
 }
 
+export function isNewFriendChatStatus(value: string): boolean {
+  return /^(?:double tap to snap|you are now friends\b)/i.test(value.trim());
+}
+
 export function shouldIncludeUnreadStatus(
   status: string | undefined,
   statusLabel: string,

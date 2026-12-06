@@ -7,6 +7,8 @@ export type ReplyUnreadChatsSettings = {
   replyGoal: string;
   replyToEverything: boolean;
   blockSpammers: boolean;
+  messageNewFriends: boolean;
+  newFriendMessage: string;
 };
 
 export const replyUnreadChatsSettingsDefault: ReplyUnreadChatsSettings = {
@@ -18,4 +20,6 @@ export const replyUnreadChatsSettingsDefault: ReplyUnreadChatsSettings = {
   replyGoal: "",
   replyToEverything: false,
   blockSpammers: false,
+  messageNewFriends: false,
+  newFriendMessage: "",
 };

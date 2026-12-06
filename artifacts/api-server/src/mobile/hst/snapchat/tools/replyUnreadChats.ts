@@ -38,6 +38,7 @@ import { blockUnreadSpammerFromOpenChat } from "./replyUnreadChatBlockSpammer";
 import {
   findUnreadChatActionIcon,
   isNinePlusNewSnapsLabel,
+  isNewFriendChatStatus,
   nextUnreadChatRowForRun,
   shouldIncludeUnreadStatus,
 } from "./replyUnreadChatSpamRules";
@@ -345,9 +346,15 @@ async function tapUnreadChatNameArea(
   };
 }
 
-type UnreadChatStatus = "chat" | "mixed" | "story" | "media";
+type UnreadChatStatus = "chat" | "mixed" | "story" | "media" | "new-friend";
+
+function hasScrollableChatList(state: UiState): boolean {
+  return /scrollable="true"/i.test(state.xml) &&
+    state.nodes.some(node => /RecyclerView/i.test(node.className));
+}
 
 function unreadChatStatus(value: string): UnreadChatStatus | undefined {
+  if (isNewFriendChatStatus(value)) return "new-friend";
   if (/\b(?:(?:\d+)\s+)?new chats?\b/i.test(value)) return "chat";
   if (/\b(?:\d+\s+)?snaps?\s+and\s+chats?\b/i.test(value)) return "mixed";
   if (/\breplied to your chats?\b/i.test(value)) return "chat";
@@ -727,7 +734,15 @@ async function runReplyUnreadChatsAttempt(
   requested: number,
   adPopupRetryUsed: boolean,
 ): Promise<void> {
-  const { enabled, replyGoal, replyToEverything, blockSpammers } = context.tools.replyUnreadChats;
+  const {
+    enabled,
+    replyGoal,
+    replyToEverything,
+    blockSpammers,
+    messageNewFriends,
+    newFriendMessage,
+  } = context.tools.replyUnreadChats;
+  const newFriendText = newFriendMessage.trim();
   const promptFingerprint = `sha256:${createHash("sha256").update(replyGoal, "utf8").digest("hex").slice(0, 16)}`;
   if (!enabled || (requested === 0 && !blockSpammers)) return;
   logAction(context, blockSpammers
@@ -743,18 +758,18 @@ async function runReplyUnreadChatsAttempt(
   context.onLog(blockSpammers
     ? `Reply to Unread Chats: target ${requested} replies; eligible spam blocks are additional and do not reduce that target.`
     : `Reply to Unread Chats: target ${requested} unread contact(s), one reply per contact.`);
-  if (!context.slotId && replyGoal.trim()) {
+  if (!context.slotId && (replyGoal.trim() || (messageNewFriends && newFriendText))) {
     context.onLog("Reply to Unread Chats stopped: this Snapchat slot has no stable saved ID for private history.");
     logAction(context, "0 replies sent; the slot has no saved history ID");
     return;
   }
   const slotId = context.slotId ?? "";
-  if (!replyGoal.trim() && !blockSpammers) {
+  if (!replyGoal.trim() && !blockSpammers && !(messageNewFriends && newFriendText)) {
     context.onLog("Reply to Unread Chats skipped: add a conversation goal in Snapchat Step 2 first.");
     logAction(context, "0 replies sent; no conversation goal is configured");
     return;
   }
-  if (!replyGoal.trim()) {
+  if (!replyGoal.trim() && !(messageNewFriends && newFriendText)) {
     context.onLog("Reply to Unread Chats: no conversation goal is configured; only exact 9+ new Snaps rows will be processed for blocking.");
   }
   const recordedSkips = new Set<string>();
@@ -886,16 +901,90 @@ async function runReplyUnreadChatsAttempt(
   let noMoreEligible = false;
   let openFailures = 0;
   const visited = new Set<string>();
-  const readUnreadRows = (nodes: UiNode[]) =>
+  let newFriendMode = false;
+  const readRows = (nodes: UiNode[], includeNewFriends = false) =>
     unreadChatRows(nodes, replyToEverything, blockSpammers)
-      .filter(row => Boolean(replyGoal.trim()) || row.isSpammer);
+      .filter(row => includeNewFriends
+        ? row.status === "new-friend"
+        : row.status !== "new-friend" && (Boolean(replyGoal.trim()) || row.isSpammer));
+  const scrollAllChatsOnce = async (state: UiState): Promise<{ state: UiState; moved: boolean }> => {
+    if (!hasScrollableChatList(state)) return { state, moved: false };
+    const listNode = state.nodes
+      .filter(node => /RecyclerView/i.test(node.className))
+      .sort((left, right) =>
+        (right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1]) -
+        (left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1]),
+      )[0];
+    if (!listNode) return { state, moved: false };
+    const [left, top, right, bottom] = listNode.bounds;
+    const width = right - left;
+    if (width < 80) return { state, moved: false };
+    const visibleRows = state.nodes
+      .filter(node =>
+        /ff_item/i.test(shortResourceId(node)) &&
+        node.bounds[1] >= top &&
+        node.bounds[3] <= bottom,
+      )
+      .sort((a, b) => a.bounds[1] - b.bounds[1]);
+    if (visibleRows.length < 2) return { state, moved: false };
+    let safeLane: { left: number; right: number }[] = [{ left: left + 1, right: right - 1 }];
+    for (const row of visibleRows) {
+      const occupied = state.nodes
+        .filter(node =>
+          node !== row &&
+          node.bounds[0] >= row.bounds[0] &&
+          node.bounds[1] >= row.bounds[1] &&
+          node.bounds[2] <= row.bounds[2] &&
+          node.bounds[3] <= row.bounds[3] &&
+          node.bounds[3] - node.bounds[1] > 0,
+        )
+        .map(node => ({ left: node.bounds[0], right: node.bounds[2] }))
+        .sort((a, b) => a.left - b.left);
+      const free: { left: number; right: number }[] = [];
+      let cursor = row.bounds[0];
+      for (const span of occupied) {
+        if (span.left - cursor >= 8) free.push({ left: cursor, right: span.left });
+        cursor = Math.max(cursor, span.right);
+      }
+      if (row.bounds[2] - cursor >= 8) free.push({ left: cursor, right: row.bounds[2] });
+      safeLane = safeLane.flatMap(lane => free
+        .map(gap => ({ left: Math.max(lane.left, gap.left), right: Math.min(lane.right, gap.right) }))
+        .filter(gap => gap.right - gap.left >= 8));
+      if (!safeLane.length) return { state, moved: false };
+    }
+    const lane = safeLane.sort((a, b) => (b.right - b.left) - (a.right - a.left))[0];
+    const x = Math.round((lane.left + lane.right) / 2);
+    const startY = Math.round((visibleRows[visibleRows.length - 1].bounds[1] + visibleRows[visibleRows.length - 1].bounds[3]) / 2);
+    const endY = Math.round((visibleRows[0].bounds[1] + visibleRows[0].bounds[3]) / 2);
+    if (startY - endY < 80) return { state, moved: false };
+    const before = state.nodes
+      .filter(node => /ff_item/i.test(shortResourceId(node)))
+      .map(node => `${node.desc || node.text}:${node.bounds.join(",")}`)
+      .sort()
+      .join("|");
+    context.onLog(
+      `Reply to Unread Chats: scrolling the current live chat list inside its RecyclerView bounds ` +
+      `(${left},${top})–(${right},${bottom}) using the shared clear lane at x=${x}, from ` +
+      `visible row y=${startY} to y=${endY}.`,
+    );
+    await android.swipe(context.serial, x, startY, x, endY, 420, false);
+    await context.sleep(650, "exact");
+    if (context.isAborted()) return { state: await dump(context.serial), moved: false };
+    const afterState = await dump(context.serial);
+    const after = afterState.nodes
+      .filter(node => /ff_item/i.test(shortResourceId(node)))
+      .map(node => `${node.desc || node.text}:${node.bounds.join(",")}`)
+      .sort()
+      .join("|");
+    return { state: afterState, moved: before !== after };
+  };
   try {
   while (!context.isAborted()) {
-    let rows = readUnreadRows(list.nodes);
+    let rows = readRows(list.nodes, newFriendMode);
     for (let retry = 0; rows.length === 0 && retry < 4 && !context.isAborted(); retry++) {
       await context.sleep(500, "exact");
       list = await dump(context.serial);
-      rows = readUnreadRows(list.nodes);
+      rows = readRows(list.nodes, newFriendMode);
     }
     if (rows.length === 0 && isAdExperiencePrompt(list)) {
       const recovery = await recoverAdExperiencePromptAfterChatMiss(context, list, adPopupRetryUsed);
@@ -910,11 +999,54 @@ async function runReplyUnreadChatsAttempt(
         return;
       }
       list = recovery.state;
-      rows = readUnreadRows(list.nodes);
+      rows = readRows(list.nodes, newFriendMode);
     }
-    context.onLog(`Reply to Unread Chats: found ${rows.length} conversation row(s) from recognized unread labels.`);
+    context.onLog(
+      `Reply to Unread Chats: found ${rows.length} ${newFriendMode ? "new-friend" : "unread"} conversation row(s).`,
+    );
     const row = nextUnreadChatRowForRun(rows, visited, blockSpammers, requested - replied);
     if (!row) {
+      if (replied >= requested) {
+        if (blockSpammers) {
+          context.onLog("Reply to Unread Chats: reply target reached; no additional new-friend messages will be sent.");
+        }
+        break;
+      }
+      if (!context.isAborted()) {
+        const scroll = await scrollAllChatsOnce(list);
+        if (scroll.moved) {
+          list = scroll.state;
+          continue;
+        }
+        list = scroll.state;
+      }
+      if (!newFriendMode && messageNewFriends && newFriendText && replied < requested) {
+        context.onLog(
+          `Reply to Unread Chats: ${replied}/${requested} unread replies confirmed; switching to all chats ` +
+          `to fill the remaining ${requested - replied} with the configured new-friend message.`,
+        );
+        await android.keyevent(context.serial, 4);
+        await context.sleep(500, "exact");
+        list = await dump(context.serial);
+        const allChatsListNode = hasScrollableChatList(list);
+        if (!allChatsListNode || !exactClickable(list.nodes, ["Chat"]) || findChatComposer(list.nodes, screenHeight)) {
+          noMoreEligible = true;
+          context.onLog("Reply to Unread Chats stopped: Android Back did not restore the all-chats list; no new-friend message was sent.");
+          break;
+        }
+        newFriendMode = true;
+        visited.clear();
+        continue;
+      }
+      if (newFriendMode && !context.isAborted()) {
+        noMoreEligible = replied < requested;
+        if (noMoreEligible) {
+          context.onLog(
+            `Reply to Unread Chats: no additional ${JSON.stringify(["Double tap to Snap", "You are now friends"])} contacts remain in the scrolled list.`,
+          );
+        }
+        break;
+      }
       if (replied < requested) {
         noMoreEligible = true;
         context.onLog(openFailures > 0
@@ -1168,7 +1300,7 @@ async function runReplyUnreadChatsAttempt(
       attemptId,
       verifiedUsername: verifiedIdentity.username,
     };
-    if (transcript.length === 0) {
+    if (transcript.length === 0 && !newFriendMode) {
       recordNotReplied(
         row.displayName,
         "reading-conversation",
@@ -1195,7 +1327,7 @@ async function runReplyUnreadChatsAttempt(
     // Legacy name-only records remain separate, but must not block a reply
     // whose contact username was just obtained from the opened profile.
     const modelContext = labelConversationForLuna(transcript, history.sentReplies);
-    if (!modelContext.unansweredIncomingMessages.length) {
+    if (!newFriendMode && !modelContext.unansweredIncomingMessages.length) {
       recordNotReplied(
         row.displayName,
         "reading-conversation",
@@ -1206,16 +1338,33 @@ async function runReplyUnreadChatsAttempt(
       list = await dump(context.serial);
       continue;
     }
-    context.onLog(
-      `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} unansweredIncoming=${JSON.stringify(modelContext.unansweredIncomingMessages)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
-    );
-    context.onLog(
-      `Reply to Unread Chats: preparing a role-labelled conversation with ${history.sentReplies.length} prior Luna reply record(s); next reply #${history.previousReplyCount + 1}.`,
-    );
+    if (newFriendMode && history.previousReplyCount > 0) {
+      recordNotReplied(
+        row.displayName,
+        "new-friend-history",
+        "a prior reply already exists for this contact, so the new-friend message was not sent.",
+        transcript,
+      );
+      await exitSnapchatConversation(context).catch(() => false);
+      list = await dump(context.serial);
+      continue;
+    }
+    if (!newFriendMode) {
+      context.onLog(
+        `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} unansweredIncoming=${JSON.stringify(modelContext.unansweredIncomingMessages)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
+      );
+      context.onLog(
+        `Reply to Unread Chats: preparing a role-labelled conversation with ${history.sentReplies.length} prior Luna reply record(s); next reply #${history.previousReplyCount + 1}.`,
+      );
+    } else {
+      context.onLog(
+        `Reply to Unread Chats: verified ${contactLabel} as a new-friend contact; using the configured message (${newFriendText.length} characters).`,
+      );
+    }
     const linkReplyIndex = history.sentReplies.findIndex(entry =>
       containsSnapchatBoundlusLink(entry.sentText),
     );
-    if (history.previousReplyCount >= 5) {
+    if (!newFriendMode && history.previousReplyCount >= 5) {
       recordNotReplied(
         row.displayName,
         "reply-limit",
@@ -1226,7 +1375,7 @@ async function runReplyUnreadChatsAttempt(
       list = await dump(context.serial);
       continue;
     }
-    if (linkReplyIndex >= 0) {
+    if (!newFriendMode && linkReplyIndex >= 0) {
       const repliesAfterLink = history.sentReplies.length - linkReplyIndex - 1;
       if (repliesAfterLink >= 2) {
         recordNotReplied(
@@ -1245,7 +1394,9 @@ async function runReplyUnreadChatsAttempt(
     }
     if (activeContact) activeContact.stage = "drafting-reply";
     try {
-      reply = await generateContextualReply(
+      reply = newFriendMode
+        ? newFriendText
+        : await generateContextualReply(
         replyGoal,
         contactKey,
         modelContext.transcript,
@@ -1505,7 +1656,7 @@ async function runReplyUnreadChatsAttempt(
     : replied >= requested
       ? `the selected run target of ${requested} replies was reached before this contact was processed.`
       : "the run stopped before this unread contact could be processed.";
-  for (const row of readUnreadRows(list.nodes)) {
+  for (const row of readRows(list.nodes, newFriendMode)) {
     if (visited.has(row.key)) continue;
     if (row.isSpammer && blockSpammers) {
       context.onLog(
@@ -1526,7 +1677,10 @@ async function runReplyUnreadChatsAttempt(
         stopReason
       }`);
   } else {
-    context.onLog(`Reply to Unread Chats: confirmed ${replied}/${requested} GPT-6 Luna replies.`);
+    context.onLog(
+      `Reply to Unread Chats: confirmed ${replied}/${requested} replies` +
+      `${messageNewFriends && newFriendText ? " (new-friend messages counted toward the same target)" : ""}.`,
+    );
     logAction(context, replied === requested
       ? `${replied} replies sent`
       : `${replied} of ${requested} replies sent; ${

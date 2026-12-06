@@ -9,6 +9,8 @@ export const replyUnreadChatsSettingsDefault = {
   replyGoal: "",
   replyToEverything: false,
   blockSpammers: false,
+  messageNewFriends: false,
+  newFriendMessage: "",
 };
 
 export const replyUnreadChatsSettingsSchema = z.object({
@@ -20,4 +22,6 @@ export const replyUnreadChatsSettingsSchema = z.object({
   replyGoal: z.string().default(""),
   replyToEverything: z.boolean().default(false),
   blockSpammers: z.boolean().default(false),
+  messageNewFriends: z.boolean().default(false),
+  newFriendMessage: z.string().default(""),
 }).default(replyUnreadChatsSettingsDefault);

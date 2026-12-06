@@ -6638,6 +6638,8 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "replyToEverything", label: "Reply to everything", fields: ["replyToEverything"] },
     { key: "blockSpammers", label: "Block Spammers", fields: ["blockSpammers"] },
     { key: "replyGoal", label: "Copy reply prompt", fields: ["replyGoal"] },
+    { key: "messageNewFriends", label: "Message new friends", fields: ["messageNewFriends"] },
+    { key: "newFriendMessage", label: "Copy new-friend message", fields: ["newFriendMessage"] },
   ] },
 ] as const;
 type SnapchatCopyKey = typeof SNAPCHAT_COPY_OPTIONS[number]["key"];
@@ -6646,7 +6648,9 @@ const SNAPCHAT_COPY_SUBSETTING_KEYS = SNAPCHAT_COPY_OPTIONS.flatMap(option =>
   option.settings.map(setting => snapchatCopySubKey(option.key, setting.key)),
 );
 const SNAPCHAT_COPY_DEFAULT_SUBSETTING_KEYS = SNAPCHAT_COPY_SUBSETTING_KEYS.filter(
-  key => key !== snapchatCopySubKey("replyUnreadChats", "replyGoal"),
+  key =>
+    key !== snapchatCopySubKey("replyUnreadChats", "replyGoal") &&
+    key !== snapchatCopySubKey("replyUnreadChats", "newFriendMessage"),
 );
 
 function deviceLabel(p: CopyDevicePhone): string {

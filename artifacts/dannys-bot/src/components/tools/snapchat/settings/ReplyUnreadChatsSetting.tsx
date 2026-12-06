@@ -62,12 +62,37 @@ export function ReplyUnreadChatsSetting({
         <textarea
           placeholder="Conversation goal and purpose"
           aria-label="Conversation goal and purpose"
+          data-testid={`textarea-reply-conversation-goal-${slotIdx ?? 0}`}
           value={value.replyGoal}
           rows={5}
           onChange={event => onUpdate({ replyGoal: event.target.value })}
           disabled={loading || !value.enabled}
           className="w-full min-h-20 rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
         />
+        <div className="space-y-1">
+          <label className="inline-flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              id={`message-new-friends-${slotIdx ?? 0}`}
+              data-testid={`checkbox-message-new-friends-${slotIdx ?? 0}`}
+              checked={value.messageNewFriends}
+              onChange={event => onUpdate({ messageNewFriends: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            Message new friends with
+          </label>
+          <input
+            type="text"
+            aria-label="Message new friends"
+            data-testid={`input-message-new-friends-${slotIdx ?? 0}`}
+            value={value.newFriendMessage}
+            onChange={event => onUpdate({ newFriendMessage: event.target.value })}
+            disabled={loading || !value.enabled || !value.messageNewFriends}
+            className="w-full max-w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
+            style={{ width: "min(75ch, 100%)" }}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button
