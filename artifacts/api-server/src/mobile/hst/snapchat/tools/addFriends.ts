@@ -369,20 +369,26 @@ async function runAddFriendsFromList(
     if (!isAllContactsList(nodes) || !addTarget) return nodes;
     const halfWidth = Math.max(1, Math.round(addTarget.width / 2));
     const screenLeft = Math.max(0, addTarget.x - halfWidth);
-    const screenRight = Math.min(screenWidth, addTarget.x + halfWidth);
-    if (screenRight <= screenLeft) return nodes;
-    const blockers = findFriendsRows(nodes).map(row => ({
-      text: "",
-      desc: "",
-      resourceId: "",
-      className: "android.view.View",
-      packageName: "com.snapchat.android",
-      clickable: false,
-      focusable: false,
-      focused: false,
-      selected: false,
-      bounds: [screenLeft, row.bounds[1], screenRight, row.bounds[3]] as [number, number, number, number],
-    }));
+    // All Contacts can place its visible Add control farther right than the
+    // Find Friends control used to learn X. Reserve the entire right-side row
+    // from that X onward so a vertical scroll cannot cross an unlabelled Add.
+    const blockers = findFriendsRows(nodes).flatMap(row => {
+      const blockerLeft = Math.max(screenLeft, row.bounds[0]);
+      const blockerRight = Math.min(screenWidth, row.bounds[2]);
+      if (blockerRight <= blockerLeft) return [];
+      return [{
+        text: "",
+        desc: "",
+        resourceId: "all-contacts-add-action-zone",
+        className: "android.view.View",
+        packageName: "com.snapchat.android",
+        clickable: false,
+        focusable: false,
+        focused: false,
+        selected: false,
+        bounds: [blockerLeft, row.bounds[1], blockerRight, row.bounds[3]] as [number, number, number, number],
+      }];
+    });
     return [...nodes, ...blockers];
   };
   const suggestionHeadingBottom = (nodes: UiNode[]): number | undefined => findFriendListHeading(nodes)?.bounds[3];

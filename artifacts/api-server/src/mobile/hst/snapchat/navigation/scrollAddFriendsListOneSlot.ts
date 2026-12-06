@@ -353,8 +353,11 @@ function blankRowLane(
     };
   }
 
-  const firstContentX = Math.min(...children.map(node => node.bounds[0]));
-  const lastContentX = Math.max(...children.map(node => node.bounds[2]));
+  const visibleContent = children.filter(node =>
+    node.resourceId !== "all-contacts-add-action-zone",
+  );
+  const firstContentX = Math.min(...visibleContent.map(node => node.bounds[0]));
+  const lastContentX = Math.max(...visibleContent.map(node => node.bounds[2]));
   const inset = Math.round(screenWidth * 0.04);
   const lanes = [
     {
@@ -366,12 +369,37 @@ function blankRowLane(
       max: Math.min(row.bounds[2] - 4, screenWidth - inset - 4),
     },
   ];
-  const leftWidth = Math.max(0, lanes[0].max - lanes[0].min);
-  const rightWidth = Math.max(0, lanes[1].max - lanes[1].min);
-  const safeLane = lanes.find(lane => lane.max - lane.min >= minimumLaneWidth);
+  // Subtract row-local blockers from the blank side gutters. All Contacts
+  // inherits the Add-button X from Find Friends, so its known action column is
+  // represented as a blocker even when Snapchat exposes no button node there.
+  // Treating the whole right gutter as clear could otherwise swipe directly
+  // through the live Add controls and leave the next contact unmoved.
+  const clearSegments = (lane: { min: number; max: number }) => {
+    if (lane.max <= lane.min) return [];
+    let segments = [{ min: lane.min, max: lane.max }];
+    for (const blocker of children) {
+      const blockedMin = blocker.bounds[0] - 2;
+      const blockedMax = blocker.bounds[2] + 2;
+      segments = segments.flatMap(segment => {
+        if (blockedMax <= segment.min || blockedMin >= segment.max) return [segment];
+        const remaining = [];
+        if (blockedMin > segment.min) remaining.push({ min: segment.min, max: blockedMin });
+        if (blockedMax < segment.max) remaining.push({ min: blockedMax, max: segment.max });
+        return remaining;
+      });
+    }
+    return segments.filter(segment => segment.max > segment.min);
+  };
+  const laneSegments = lanes.map(clearSegments);
+  const maxSegmentWidth = (segments: Array<{ min: number; max: number }>) =>
+    Math.max(0, ...segments.map(segment => segment.max - segment.min));
+  const leftWidth = maxSegmentWidth(laneSegments[0]);
+  const rightWidth = maxSegmentWidth(laneSegments[1]);
+  const safeLane = laneSegments.flat().find(segment =>
+    segment.max - segment.min >= minimumLaneWidth,
+  );
   if (!safeLane) {
-    const widestLane = [...lanes]
-      .filter(lane => lane.max > lane.min)
+    const widestLane = laneSegments.flat()
       .sort((left, right) => (right.max - right.min) - (left.max - left.min))[0];
     if (widestLane) {
       return {

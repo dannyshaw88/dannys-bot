@@ -93,6 +93,12 @@ When Add Friends' “Avoid Users Containing” filter matches a suggestion, tap 
 
 ### Forward-only contact settling
 
+When scrolling All Contacts, reserve the entire right side from the learned Find Friends Add-button's left edge through each row's right edge. Snapchat can place the All Contacts buttons farther right, beyond the learned center; never leave that gutter available for a swipe.
+
+**Why:** After a Skip, a real All Contacts run swiped at x=651 while the learned action center was x=522, crossing Snapchat's farther-right Add button and failing to advance reliably.
+
+**How to apply:** Keep this exclusion conditional on All Contacts action-zone blockers, derive blank gaps from visible content while subtracting the full blocked range, preserve the normal Find Friends route, and fail closed if no clear lane remains.
+
 The saved previous contact top is relative to the visible Find Friends header, not an immutable screen coordinate. Track the live heading's movement across post-action reads and correction swipes; shift the next-contact target by the same amount. Ignore off-screen cached section headings.
 
 **Why:** A live run reported Jake aligned at Daniel's former top while the header had moved up and Daniel remained partly visible. Matching a stale target was not proof of correct placement.

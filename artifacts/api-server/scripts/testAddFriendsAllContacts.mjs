@@ -10,7 +10,7 @@ const node = (text, id = "title", clickable = false, bounds = [10, 100, 700, 150
   clickable, focusable: false, focused: false, selected: false, bounds,
 });
 const fixture = globalThis.__allContactsTest = {
-  states: [], events: [], logs: [], failDump: false,
+  states: [], events: [], logs: [], swipes: [], failDump: false,
 };
 async function load(entry, extraStubs = false) {
   const output = await build({
@@ -32,8 +32,9 @@ async function load(entry, extraStubs = false) {
             : path.endsWith("androidManager")
               ? `export const keyevent=async(s,k)=>globalThis.__allContactsTest.events.push(["back",k]);
                  export const getScreenSizeAsync=async()=>({w:720,h:1640});
-                 export const captureScreenPixels=()=>null; export const swipe=async()=>{};
-                 export const tap=async(s,x,y,source,reason,origin,options)=>globalThis.__allContactsTest.events.push(["coordinate-tap",x,y,reason,origin,options?.exact]);`
+                  export const captureScreenPixels=()=>null;
+                  export const swipe=async(s,x1,y1,x2,y2,duration)=>globalThis.__allContactsTest.swipes.push([x1,y1,x2,y2,duration]);`
+                  + `export const tap=async(s,x,y,source,reason,origin,options)=>globalThis.__allContactsTest.events.push(["coordinate-tap",x,y,reason,origin,options?.exact]);`
               : path.endsWith("/storage") ? `export const sqlite={name:"/tmp/allcontacts-test.db",prepare:()=>({all:()=>[]})};`
               : path.endsWith("handleFriendRequestCooldown") ? `export const handleFriendRequestLimit=async()=>null;`
               : path.endsWith("/openAddFriends")
@@ -84,9 +85,9 @@ const contactRow = (name, username, top) => [
   node("", "", false, [30, top, 690, top + 132], "android.view.View"),
   node("avatar", "", false, [48, top + 18, 144, top + 114], "android.view.View"),
   node("add_button", "", false, [30, top, 215, top + 64], "android.view.View"),
-  node(name, "", false, [30, top, 200, top + 44], "javaClass"),
-  node(username, "", false, [30, top + 44, 200, top + 77], "javaClass"),
-  node("In my contacts", "", false, [30, top + 77, 200, top + 110], "javaClass"),
+  node(name, "", false, [30, top, 343, top + 44], "javaClass"),
+  node(username, "", false, [30, top + 44, 343, top + 77], "javaClass"),
+  node("In my contacts", "", false, [30, top + 77, 343, top + 110], "javaClass"),
 ];
 const twoContactList = [
   node("All Contacts", "page-title", false, [100, 80, 620, 130]),
@@ -171,6 +172,7 @@ for (const [label, overrides] of [
 ]) {
   fixture.events = [];
   fixture.logs = [];
+  fixture.swipes = [];
   fixture.states = [
     entry, entry, contacts,
     twoContactList,
@@ -186,6 +188,10 @@ for (const [label, overrides] of [
   assert.equal(addTap[2], 388, `${label}: expected the next row's live Add Y`);
   assert(addTap[3].includes("Jordan User"), `${label}: should add Jordan after skipping Casey`);
   assert(!addTap[3].includes("Casey Contact"), `${label}: must not tap the skipped contact`);
+  assert(fixture.swipes.length > 0, `${label}: should advance to the next All Contacts row`);
+  assert(fixture.swipes.every(([x1, , x2]) =>
+    x1 < 498 && x2 < 498,
+  ), `${label}: the All Contacts scroll must stay left of the learned Add-button action area`);
 }
 fixture.events = [];
 fixture.logs = [];
