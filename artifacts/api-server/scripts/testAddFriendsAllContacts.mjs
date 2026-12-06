@@ -179,6 +179,64 @@ assert.equal(
   "Abot Michael Clegg",
   "the section header must never be read as the first contact's name",
 );
+fixture.swipes = [];
+const clickableContactWrapper = [
+  ...twoContactList,
+  node("", "clickable-contact-wrapper", true, [30, 488, 690, 620], "android.view.View"),
+];
+const noSwipeIO = {
+  dump: async () => ({ nodes: [] }),
+  swipe: async (...gesture) => fixture.swipes.push(gesture),
+};
+assert.equal(
+  await scrolling.scrollAddFriendsListOneSlot(
+    ctx(true),
+    clickableContactWrapper,
+    720,
+    1640,
+    "Casey Contact",
+    "skipping",
+    noSwipeIO,
+    "Jordan User",
+    356,
+    340,
+    true,
+  ),
+  false,
+  "never swipe through an invisible clickable full-row wrapper",
+);
+assert.equal(fixture.swipes.length, 0, "unsafe clickable row bounds must refuse the All Contacts swipe");
+
+fixture.swipes = [];
+fixture.logs = [];
+const rowWithAddZone = [
+  ...twoContactList,
+  node("", "all-contacts-add-action-zone", false, [368, 488, 690, 620], "android.view.View"),
+];
+const profileOpeningIO = {
+  dump: async () => ({ nodes: unexpectedProfileSheet }),
+  swipe: async (...gesture) => fixture.swipes.push(gesture),
+};
+assert.equal(
+  await scrolling.scrollAddFriendsListOneSlot(
+    ctx(true),
+    rowWithAddZone,
+    720,
+    1640,
+    "Casey Contact",
+    "skipping",
+    profileOpeningIO,
+    "Jordan User",
+    356,
+    340,
+    true,
+  ),
+  false,
+  "stop immediately if a swipe produces a profile action sheet instead of list movement",
+);
+assert.equal(fixture.swipes.length, 1, "do not retry after the profile action sheet appears");
+assert(fixture.logs.some(message => message.includes("swipe opened a contact profile action sheet")));
+
 fixture.events = [];
 fixture.logs = [];
 fixture.states = [entry, entry, contacts, sectionHeaderWrapper, sectionHeaderWrapper];

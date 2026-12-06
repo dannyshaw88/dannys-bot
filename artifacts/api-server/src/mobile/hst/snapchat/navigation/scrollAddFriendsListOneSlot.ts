@@ -354,6 +354,9 @@ function blankRowLane(
   screenWidth: number,
   minimumLaneWidth = 8,
 ): { x: number; leftWidth: number; rightWidth: number; fallback: boolean } {
+  if (row.clickable || row.focusable) {
+    return { x: 0, leftWidth: 0, rightWidth: 0, fallback: true };
+  }
   const children = nodes.filter(node => {
     const insideRow =
       node !== row &&
@@ -369,10 +372,10 @@ function blankRowLane(
       Boolean(node.text.trim() || node.desc.trim()) ||
       /(?:TextView|EditText|ImageView|Button|SurfaceView|TextureView)/i.test(node.className) ||
       /(?:avatar|friend-cell-dismiss|result-title|add-button|camera-button)/i.test(node.resourceId);
-    // UIAutomator may expose a full-row layout wrapper as clickable even though
-    // it has no visible content. Use the visible child nodes to verify the
-    // gutters; swiping the blank gutter is distinct from tapping that wrapper.
-    if (spansWholeRow && !hasVisibleContent) return false;
+    // Ignore a full-row wrapper only when it is non-interactive. An invisible
+    // clickable/focusable wrapper can open a profile, so its empty-looking
+    // bounds are not a safe swipe lane.
+    if (spansWholeRow && !hasVisibleContent && !node.clickable && !node.focusable) return false;
     return true;
   });
   const edgePoint = (side: "left" | "right") => {
@@ -469,6 +472,14 @@ function blankRowLane(
     rightWidth,
     fallback: false,
   };
+}
+
+function hasFriendProfileActionSheet(nodes: UiNode[]): boolean {
+  const labels = nodes.flatMap(node => [node.text, node.desc])
+    .map(value => value.trim().toLowerCase());
+  return labels.includes("block") &&
+    labels.includes("report") &&
+    labels.some(value => value.startsWith("send profile to"));
 }
 
 function closestNamedRow(
@@ -686,8 +697,9 @@ export async function scrollAddFriendsListOneSlot(
   context.onLog(
     `Add Friends: after ${actionLabel} ${friendName}, moving ${expectedNextName} ` +
       `${Math.round(preSwipeAlignmentError)}px to the prior contact's top ` +
-    `(row top=${expectedNextRow.bounds[1]}, target=${expectedNextTop}); ` +
-    `sending ${gesture.distance}px/${durationMs}ms in blank lane x=${swipeX}.`,
+    `(row top=${expectedNextRow.bounds[1]}, target=${expectedNextTop}, row bounds=${expectedNextRow.bounds.join(",")}); ` +
+    `sending swipe ${gesture.distance}px/${durationMs}ms at x=${swipeX}, y=${startY}→${endY} ` +
+    `(side gutters left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`,
   );
   await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
   recordForwardSwipePace(context.serial, gesture.distance, durationMs);
@@ -695,6 +707,13 @@ export async function scrollAddFriendsListOneSlot(
   if (context.isAborted()) return false;
 
   let afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
+  if (hasFriendProfileActionSheet(afterSwipeNodes)) {
+    context.onLog(
+      `Add Friends stopped: the swipe opened a contact profile action sheet instead of moving the list; ` +
+      `no profile or Add action will be tapped.`,
+    );
+    return false;
+  }
   refreshHeadingTarget(afterSwipeNodes);
   let afterSwipeRows = findFriendsRows(afterSwipeNodes);
   let nextRowAfterSwipe = closestNamedRow(
@@ -781,6 +800,13 @@ export async function scrollAddFriendsListOneSlot(
       minimumLaneWidth,
     );
     const correctionX = correctionLane.x;
+    if (refuseFallbackSwipe && correctionLane.fallback) {
+      context.onLog(
+        `Add Friends stopped: no verified blank side gutter was exposed for the All Contacts correction; ` +
+        `no swipe was sent.`,
+      );
+      return false;
+    }
     if (correctionLane.fallback) {
       context.onLog(
         `Add Friends: using the widest available side gutter for alignment ` +
@@ -820,6 +846,13 @@ export async function scrollAddFriendsListOneSlot(
     if (context.isAborted()) return false;
     const afterCorrectionState = await replayIO.dump(context.serial);
     const afterCorrectionNodes = afterCorrectionState.nodes;
+    if (hasFriendProfileActionSheet(afterCorrectionNodes)) {
+      context.onLog(
+        `Add Friends stopped: a correction swipe opened a contact profile action sheet; ` +
+        `no profile or Add action will be tapped.`,
+      );
+      return false;
+    }
     refreshHeadingTarget(afterCorrectionNodes);
     const correctedRows = findFriendsRows(afterCorrectionNodes);
     const alignedNextRow = closestNamedRow(
