@@ -15,8 +15,8 @@ The delete endpoint must accept known-safe paths from older app versions as well
 
 **How to apply:** When generated phone filenames or supported formats change, preserve exact safe legacy patterns in the delete validator and test old/new names plus arbitrary paths and traversal rejection.
 
-Manual media writes to DCIM/Camera and triggers a scan using the canonical `/storage/emulated/0/DCIM/Camera/` path. Report that the file was copied; do not claim Gallery indexing was verified.
+Manual media writes to DCIM/Camera and triggers a scan using the canonical `/storage/emulated/0/DCIM/Camera/` path. For the manual picker flow, verify the remote byte count matches the PC source before reporting the copy succeeded. Do not claim Gallery indexing was verified. The localStorage list is only a transfer record and can be stale after a phone reset.
 
-**Why:** On Motorola moto e30, Gallery displayed the copied image while `content query` failed and added roughly ten times the normal delay. That query was not reliable evidence of Gallery visibility.
+**Why:** ADB push success alone does not prove the expected file is present at the destination, while Motorola moto e30 Gallery indexing can make `content query` fail and add roughly ten times the normal delay. The localStorage list also survives device resets, so it cannot prove a saved path still exists.
 
-**How to apply:** After manual ADB pushes, keep the single canonical-path scan and avoid MediaStore query loops. Never delete the copied file because a MediaStore query failed.
+**How to apply:** After manual ADB pushes, perform one bounded remote byte-count check, then keep the single canonical-path scan and avoid MediaStore query loops. Never delete a verified copy because a MediaStore query failed.
