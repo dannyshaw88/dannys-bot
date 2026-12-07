@@ -6655,6 +6655,11 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "skipAdded", label: "Skip Added", fields: ["skipAdded"] },
     { key: "dismissNonEnglish", label: "Dismiss Non-English", fields: ["dismissNonEnglish"] },
     {
+      key: "onlyUsersContaining",
+      label: "Only Users Containing",
+      fields: ["onlyUsersContainingEnabled", "onlyUsersContainingWords", "onlyUsersContainingFileName"],
+    },
+    {
       key: "avoidUsersContaining",
       label: "Avoid Users Containing",
       fields: ["avoidUsersContainingEnabled", "avoidUsersContainingWords", "avoidUsersContainingFileName"],

@@ -212,6 +212,16 @@ async function runAddFriendsFromList(
 ): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
   const requested = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
   if (!context.tools.addFriends.enabled || requested === 0) return false;
+  const onlyUsersContainingEnabled = context.tools.addFriends.onlyUsersContainingEnabled === true;
+  const onlyUsersContainingText = typeof context.tools.addFriends.onlyUsersContainingWords === "string"
+    ? context.tools.addFriends.onlyUsersContainingWords
+    : "";
+  const onlyUsersContainingTerms = onlyUsersContainingEnabled
+    ? onlyUsersContainingText
+      .split(",")
+      .map(term => normalizeFriendDisplayName(term))
+      .filter(Boolean)
+    : [];
   const dailyLimitReached = () => {
     if (!context.tools.addFriends.maxFollowsEnabled) return false;
     const day = dailyAddFriendsState(context);
@@ -222,7 +232,15 @@ async function runAddFriendsFromList(
     }
     return false;
   };
+  if (onlyUsersContainingEnabled && onlyUsersContainingTerms.length === 0) {
+    context.onLog("Add Friends: Only Users Containing is enabled, but no comma-separated words are loaded; no friend requests will be sent.");
+    logAction(context, "0 friends added; Only Users Containing has no valid words");
+    return false;
+  }
   if (dailyLimitReached()) return false;
+  if (onlyUsersContainingEnabled) {
+    context.onLog(`Add Friends: Only Users Containing is active with ${onlyUsersContainingTerms.length} word(s).`);
+  }
   logAction(context, `Add ${requested} friends`);
   if (!await openFriendList()) {
     logAction(context, "0 friends added; could not open the friend list");
@@ -285,8 +303,10 @@ async function runAddFriendsFromList(
         node.bounds[1] >= row.bounds[1] &&
         node.bounds[2] <= row.bounds[2] &&
         node.bounds[3] <= row.bounds[3] &&
-        shortResourceId(node) === "result-title" ||
-        /(?:^|[_-])(?:username|user-name|display-name|display_name)(?:$|[_-])/i.test(shortResourceId(node)),
+        (
+          shortResourceId(node) === "result-title" ||
+          /(?:^|[_-])(?:username|user-name|display-name|display_name)(?:$|[_-])/i.test(shortResourceId(node))
+        ),
       );
       const identityText = [...new Set([
         friendName,
@@ -341,6 +361,10 @@ async function runAddFriendsFromList(
     );
     return match?.label;
   };
+  const matchesOnlyUsersContaining = (selectedFriend: { identityText: string[] }): boolean =>
+    !onlyUsersContainingEnabled || onlyUsersContainingTerms.some(term =>
+      selectedFriend.identityText.some(value => normalizeFriendDisplayName(value).includes(term)),
+    );
   const getNonEnglishLetter = (selectedFriend: { identityText: string[] }): string | undefined =>
     selectedFriend.identityText
       .flatMap(value => [...value.normalize("NFKC")])
@@ -531,6 +555,14 @@ async function runAddFriendsFromList(
         state,
         selected,
         describeNonEnglishLetter(nonEnglishLetterBeforeWait),
+      )) break;
+      continue;
+    }
+    if (!matchesOnlyUsersContaining(selected)) {
+      if (!await dismissSuggestion(
+        state,
+        selected,
+        "does not contain any configured Only Users Containing word",
       )) break;
       continue;
     }

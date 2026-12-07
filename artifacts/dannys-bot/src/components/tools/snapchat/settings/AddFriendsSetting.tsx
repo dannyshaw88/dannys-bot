@@ -13,10 +13,16 @@ type AddFriendsSettingProps = {
 
 export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettingProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const onlyFileInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
   const avoidWords = typeof value.avoidUsersContainingWords === "string" ? value.avoidUsersContainingWords : "";
   const fileName = typeof value.avoidUsersContainingFileName === "string" ? value.avoidUsersContainingFileName : "";
   const termCount = avoidWords
+    .split(",")
+    .filter(term => term.trim()).length;
+  const onlyWords = typeof value.onlyUsersContainingWords === "string" ? value.onlyUsersContainingWords : "";
+  const onlyFileName = typeof value.onlyUsersContainingFileName === "string" ? value.onlyUsersContainingFileName : "";
+  const onlyTermCount = onlyWords
     .split(",")
     .filter(term => term.trim()).length;
 
@@ -43,6 +49,36 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
       });
     } catch {
       setFileError("Could not read the selected text file.");
+    }
+  };
+
+  const loadOnlyWordsFile = async (file?: File) => {
+    if (!file) return;
+    setFileError("");
+    if (
+      !/\.(?:txt|csv)$/i.test(file.name) &&
+      file.type !== "text/plain" &&
+      file.type !== "text/csv"
+    ) {
+      setFileError("Choose a .txt or .csv file.");
+      return;
+    }
+    if (file.size > 1_000_000) {
+      setFileError("The text file must be 1 MB or smaller.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (!text.trim()) {
+        setFileError("The selected file is empty.");
+        return;
+      }
+      onUpdate({
+        onlyUsersContainingWords: text,
+        onlyUsersContainingFileName: file.name.slice(0, 255),
+      });
+    } catch {
+      setFileError("Could not read the selected file.");
     }
   };
 
@@ -114,6 +150,47 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
               />
               Dismiss Non-English
             </label>
+            <label
+              className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none"
+              title="Passes a suggestion when its name or username contains any comma-separated entry in the uploaded file."
+            >
+              <input
+                type="checkbox"
+                checked={value.onlyUsersContainingEnabled}
+                onChange={event => onUpdate({ onlyUsersContainingEnabled: event.target.checked })}
+                disabled={loading || !value.enabled}
+                className="h-3 w-3 accent-primary"
+                data-testid="checkbox-only-users-containing"
+              />
+              Only Users Containing
+            </label>
+            <input
+              ref={onlyFileInputRef}
+              type="file"
+              accept=".txt,.csv,text/plain,text/csv"
+              className="hidden"
+              disabled={loading || !value.enabled}
+              onChange={event => {
+                void loadOnlyWordsFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => onlyFileInputRef.current?.click()}
+              disabled={loading || !value.enabled}
+              aria-label="Upload Only Users Containing words"
+              title={onlyFileName || "Upload comma-separated words"}
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              data-testid="button-upload-only-users-containing"
+            >
+              {onlyFileName ? <FileText className="h-3 w-3" /> : <Upload className="h-3 w-3" />}
+            </button>
+            {onlyFileName && (
+              <span className="max-w-[90px] shrink-0 truncate text-[9px] text-muted-foreground" title={onlyFileName}>
+                {onlyTermCount.toLocaleString()} words
+              </span>
+            )}
             <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input
                 type="checkbox"

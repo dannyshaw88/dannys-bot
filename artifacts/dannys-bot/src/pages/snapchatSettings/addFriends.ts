@@ -9,6 +9,9 @@ export type AddFriendsSettings = {
   maxFollowsMin: number;
   maxFollowsMax: number;
   dismissNonEnglish: boolean;
+  onlyUsersContainingEnabled: boolean;
+  onlyUsersContainingWords: string;
+  onlyUsersContainingFileName: string;
   avoidUsersContainingEnabled: boolean;
   avoidUsersContainingWords: string;
   avoidUsersContainingFileName: string;
@@ -27,6 +30,9 @@ export const addFriendsSettingsDefault: AddFriendsSettings = {
   maxFollowsMin: 50,
   maxFollowsMax: 100,
   dismissNonEnglish: false,
+  onlyUsersContainingEnabled: false,
+  onlyUsersContainingWords: "",
+  onlyUsersContainingFileName: "",
   avoidUsersContainingEnabled: false,
   avoidUsersContainingWords: "",
   avoidUsersContainingFileName: "",

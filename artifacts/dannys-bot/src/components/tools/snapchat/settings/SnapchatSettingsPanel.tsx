@@ -39,6 +39,13 @@ export function SnapchatSettingsPanel({
     ...snapchatToolSettingsDefaults.addFriends,
     ...settings.addFriends,
     dismissNonEnglish: settings.addFriends?.dismissNonEnglish === true,
+    onlyUsersContainingEnabled: settings.addFriends?.onlyUsersContainingEnabled === true,
+    onlyUsersContainingWords: typeof settings.addFriends?.onlyUsersContainingWords === "string"
+      ? settings.addFriends.onlyUsersContainingWords
+      : "",
+    onlyUsersContainingFileName: typeof settings.addFriends?.onlyUsersContainingFileName === "string"
+      ? settings.addFriends.onlyUsersContainingFileName
+      : "",
     avoidUsersContainingEnabled: settings.addFriends?.avoidUsersContainingEnabled === true,
     avoidUsersContainingWords: typeof settings.addFriends?.avoidUsersContainingWords === "string"
       ? settings.addFriends.avoidUsersContainingWords

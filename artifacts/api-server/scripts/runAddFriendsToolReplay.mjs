@@ -91,6 +91,8 @@ try {
       enabled: true, min: input.requestedCount ?? 1, max: input.requestedCount ?? 1,
       delayMinSeconds: input.delaySeconds ?? 0, delayMaxSeconds: input.delaySeconds ?? 0,
       skipAdded: false, dismissNonEnglish: false,
+      onlyUsersContainingEnabled: input.onlyUsersContainingEnabled === true,
+      onlyUsersContainingWords: input.onlyUsersContainingWords ?? "",
       maxFollowsEnabled: input.maxFollowsEnabled === true,
       maxFollowsMin: input.maxFollowsMin ?? 50,
       maxFollowsMax: input.maxFollowsMax ?? 100,

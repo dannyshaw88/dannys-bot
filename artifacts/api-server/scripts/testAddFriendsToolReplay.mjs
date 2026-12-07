@@ -192,6 +192,75 @@ try {
   assert.equal(capped.done.swipes.length, 0);
   assert(capped.done.logs.some(line => line.includes("daily Max Follows reached")));
   console.log("PASS: daily cap skips the actual tool before any device input.");
+
+  const onlyMatchingWord = await execute(contacts, "unused", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 2,
+    onlyUsersContainingEnabled: true,
+    onlyUsersContainingWords: "ES 11",
+  });
+  assert.deepEqual(
+    onlyMatchingWord.done.actions.map(action => [action.action, action.name]),
+    [["dismiss", "Entourage Mike Hunt"], ["add", "Yes 119"]],
+  );
+  assert(onlyMatchingWord.done.logs.some(line =>
+    line.includes("Only Users Containing is active with 1 word(s)."),
+  ));
+  console.log("PASS: Only Users Containing uses case-insensitive substring matching.");
+
+  const unrelatedUsername = {
+    text: "Andrew",
+    desc: "Andrew",
+    resourceId: "com.snapchat.android:id/username",
+    className: "android.widget.TextView",
+    packageName: "com.snapchat.android",
+    clickable: false,
+    focusable: false,
+    focused: false,
+    selected: false,
+    bounds: [4, 4, 120, 28],
+  };
+  const noCrossRowIdentity = await execute({
+    ...contacts,
+    nodes: [...contacts.nodes, unrelatedUsername],
+  }, "unused", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 1,
+    onlyUsersContainingEnabled: true,
+    onlyUsersContainingWords: "andrew",
+  });
+  assert.deepEqual(
+    noCrossRowIdentity.done.actions.map(action => [action.action, action.name]),
+    [["dismiss", "Entourage Mike Hunt"]],
+    "An unrelated username node outside a contact row must not qualify that contact.",
+  );
+  console.log("PASS: the inclusion filter ignores username nodes outside the candidate row.");
+
+  const onlyMatchingAfterDismiss = await execute(contacts, "unused", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 2,
+    onlyUsersContainingEnabled: true,
+    onlyUsersContainingWords: "yes",
+  });
+  assert.deepEqual(onlyMatchingAfterDismiss.done.completedSteps, [
+    { action: "dismiss", friendName: "Entourage Mike Hunt" },
+    { action: "add", friendName: "Yes 119" },
+  ]);
+  assert(onlyMatchingAfterDismiss.done.logs.some(line =>
+    line.includes("does not contain any configured Only Users Containing word"),
+  ));
+  console.log("PASS: nonmatching suggestions are dismissed; only a matching name is added.");
+
+  const onlyWithoutWords = await execute(contacts, "unused", "add", {
+    onlyUsersContainingEnabled: true,
+    onlyUsersContainingWords: " ,  , ",
+  });
+  assert.equal(onlyWithoutWords.done.actions.length, 0);
+  assert.equal(onlyWithoutWords.done.swipes.length, 0);
+  assert(onlyWithoutWords.done.logs.some(line =>
+    line.includes("no comma-separated words are loaded; no friend requests will be sent"),
+  ));
+  console.log("PASS: an enabled inclusion filter with no words fails closed before device input.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }
