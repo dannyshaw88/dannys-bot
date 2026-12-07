@@ -11452,7 +11452,7 @@ export async function pushFileToDevice(
       await checkDeviceFile(true, fileSize);
       report("media-index-query-scheduled", {
         devicePath,
-        delayMs: 1_000,
+        delayMs: 2_000,
         note: "single read-only MediaStore lookup; transfer does not wait for the result",
       });
       const mediaIndexTimer = setTimeout(() => {
@@ -11471,7 +11471,7 @@ export async function pushFileToDevice(
               error: safeError(error),
             });
           });
-      }, 1_000);
+      }, 2_000);
       mediaIndexTimer.unref?.();
     }
     return devicePath;

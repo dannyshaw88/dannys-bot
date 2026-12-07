@@ -20,3 +20,9 @@ Manual media writes to DCIM/Camera and triggers a scan using the canonical `/sto
 **Why:** On Motorola moto e30, Gallery displayed the copied image while `content query` failed and added roughly ten times the normal delay. That query was not reliable evidence of Gallery visibility.
 
 **How to apply:** After manual ADB pushes, keep the single canonical-path scan and avoid MediaStore query loops. Never delete the copied file because a MediaStore query failed.
+
+For Camera Roll visibility diagnostics, one delayed query for the exact generated filename may be logged after the scan. Keep it asynchronous and non-gating; report whether a MediaStore row was found, not that Snapchat displayed the item. Do not retry across providers or delete the file when the row is missing.
+
+**Why:** A successful push, matching byte count, and accepted scan broadcast still do not prove Android indexed the item. A single exact-row result distinguishes indexing from Snapchat-side visibility without reintroducing the slow provider-query loop.
+
+**How to apply:** Use this only on the manual-media diagnostic path, after a short scan settle. Keep the upload response independent of the query result and preserve the copied phone file regardless of query outcome.
