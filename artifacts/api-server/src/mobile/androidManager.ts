@@ -11333,6 +11333,7 @@ export async function pushFileToDevice(
   scan = true,
   cleanupPartialOnFailure = false,
   strictMediaScan = false,
+  onDiagnostic?: (stage: string, details?: Record<string, unknown>) => void,
 ): Promise<string> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
@@ -11348,6 +11349,15 @@ export async function pushFileToDevice(
   // video prefix so media apps classify the staged file consistently.
   const deviceFileName = `${isVideo ? "VID" : "IMG"}_${randomBytes(12).toString("hex")}${safeExt}`;
   const devicePath = `/sdcard/DCIM/Camera/${deviceFileName}`;
+  const report = (stage: string, details: Record<string, unknown> = {}) => {
+    try { onDiagnostic?.(stage, details); } catch { /* diagnostics must not affect transfers */ }
+  };
+  const safeError = (error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.replaceAll(localPath, "<source>");
+  };
+  const safeAdbOutput = (output: string) =>
+    output.trim().replaceAll(localPath, "<source>").slice(0, 500);
   try {
     const fileSize = (await fs.promises.stat(localPath)).size;
     // Videos can take longer than the old fixed 20-second image-transfer
@@ -11356,8 +11366,76 @@ export async function pushFileToDevice(
       10 * 60_000,
       Math.max(20_000, 20_000 + Math.ceil(fileSize / (2 * 1024 * 1024)) * 1000),
     );
-    await runAdbStrict(adb, ["-s", serial, "push", localPath, devicePath], transferTimeoutMs);
-    if (scan) await scanMediaFile(serial, devicePath, strictMediaScan);
+    report("adb-push-started", {
+      serial,
+      fileName,
+      sourceBytes: fileSize,
+      devicePath,
+      timeoutMs: transferTimeoutMs,
+    });
+    const pushStartedAt = Date.now();
+    let pushOutput = "";
+    try {
+      pushOutput = await runAdbStrict(adb, ["-s", serial, "push", localPath, devicePath], transferTimeoutMs);
+      report("adb-push-succeeded", {
+        elapsedMs: Date.now() - pushStartedAt,
+        output: safeAdbOutput(pushOutput) || "(no output)",
+      });
+    } catch (error) {
+      report("adb-push-failed", {
+        elapsedMs: Date.now() - pushStartedAt,
+        error: safeError(error),
+      });
+      throw error;
+    }
+
+    report("device-file-check-started", { devicePath });
+    try {
+      const sizeOutput = await runAdbStrict(
+        adb,
+        ["-s", serial, "shell", "wc", "-c", devicePath],
+        10_000,
+      );
+      const sizeMatch = sizeOutput.trim().match(/^(\d+)(?:\s|$)/);
+      if (sizeMatch) {
+        const deviceBytes = Number(sizeMatch[1]);
+        report(deviceBytes === fileSize ? "device-file-size-matches" : "device-file-size-mismatch", {
+          devicePath,
+          sourceBytes: fileSize,
+          deviceBytes,
+          byteCountMatches: deviceBytes === fileSize,
+        });
+      } else {
+        report("device-file-check-unreadable", {
+          devicePath,
+          output: safeAdbOutput(sizeOutput) || "(no output)",
+        });
+      }
+    } catch (error) {
+      report("device-file-check-failed", {
+        devicePath,
+        error: safeError(error),
+      });
+    }
+
+    if (scan) {
+      report("media-scan-request-started", { devicePath });
+      await scanMediaFile(serial, devicePath, strictMediaScan, (result) => {
+        if (result.ok) {
+          report("media-scan-request-accepted", {
+            devicePath,
+            output: safeAdbOutput(result.output ?? "") || "(no output)",
+          });
+        } else {
+          report("media-scan-request-failed", {
+            devicePath,
+            error: result.error ?? "unknown error",
+          });
+        }
+      });
+    } else {
+      report("media-scan-skipped", { devicePath });
+    }
     return devicePath;
   } catch (error) {
     if (!cleanupPartialOnFailure) throw error;
@@ -11407,6 +11485,7 @@ export async function scanMediaFile(
   serial: string,
   devicePath: string,
   strict = false,
+  onDiagnostic?: (result: { ok: boolean; output?: string; error?: string }) => void,
 ): Promise<void> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
@@ -11421,7 +11500,33 @@ export async function scanMediaFile(
     // best-effort runner silently converts scanner errors/timeouts to empty
     // output; the later exact MediaStore audit remains the authority on
     // whether Android actually indexed the file.
-    await runAdbStrict(adb, args, 15000);
+    try {
+      const output = await runAdbStrict(adb, args, 15000);
+      try { onDiagnostic?.({ ok: true, output }); } catch { /* diagnostics must not affect transfers */ }
+    } catch (error) {
+      try {
+        onDiagnostic?.({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } catch { /* diagnostics must not affect transfers */ }
+      throw error;
+    }
+  } else if (onDiagnostic) {
+    // Preserve best-effort behavior while exposing the scanner's actual result
+    // to the manual-transfer log. This never turns a scan failure into a
+    // transfer failure.
+    try {
+      const output = await runAdbStrict(adb, args, 6000);
+      try { onDiagnostic({ ok: true, output }); } catch { /* diagnostics must not affect transfers */ }
+    } catch (error) {
+      try {
+        onDiagnostic({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } catch { /* diagnostics must not affect transfers */ }
+    }
   } else {
     await runAdb(adb, args, 6000);
   }

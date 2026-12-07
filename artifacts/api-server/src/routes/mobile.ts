@@ -3018,13 +3018,40 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // the mirror, and explicitly deletes the phone copy afterward.
   app.post("/api/mobile/devices/:serial/manual-media/load", async (req: Request, res: Response) => {
     let tempPath: string | null = null;
+    let sourcePath: string | undefined;
+    let serial: string | null = null;
+    let transferId: string | null = null;
+    let lastStage = "request-received";
+    let fileNameForLog = "unknown";
+    const report = (stage: string, details: Record<string, unknown> = {}) => {
+      if (!serial || !transferId) return;
+      lastStage = stage;
+      const event = { transferId, serial, stage, ...details };
+      const line = `[manual-media] ${JSON.stringify(event)}`;
+      pushDebugLogLine(serial, line);
+      sendVideoLog(serial, line);
+      if (
+        /failed|error|unreadable|rejected/i.test(stage) ||
+        details.byteCountMatches === false
+      ) {
+        logger.warn(event, line);
+      } else {
+        logger.info(event, line);
+      }
+    };
     try {
-      const serial = p(req, "serial");
+      serial = p(req, "serial");
+      transferId = `mm-${Date.now().toString(36)}`;
       const body = z.object({
         localPath: z.string().trim().min(1).optional(),
         fileName: z.string().trim().min(1).max(255),
         fileData: z.string().min(1).optional(),
       }).refine(v => !!v.localPath || !!v.fileData, { message: "localPath or fileData is required" }).parse(req.body);
+      fileNameForLog = body.fileName;
+      report("request-received", {
+        fileName: body.fileName,
+        source: body.localPath ? "PC file picker" : "browser upload",
+      });
 
       const ext = path.extname(body.fileName).toLowerCase();
       const allowedExts = new Set([
@@ -3032,11 +3059,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         ".mp4", ".mov", ".m4v", ".3gp", ".3g2", ".webm", ".mkv",
       ]);
       if (!allowedExts.has(ext)) {
+        report("request-rejected", { fileName: body.fileName, reason: "unsupported file extension" });
         res.status(400).json({ ok: false, error: "Choose a supported image or video file." });
         return;
       }
 
-      let sourcePath = body.localPath;
+      sourcePath = body.localPath;
       if (body.fileData) {
         const safeName = body.fileName.replace(/[^a-zA-Z0-9_.-]/g, "_");
         tempPath = path.join(os.tmpdir(), `equinox-manual-media-${Date.now()}-${safeName}`);
@@ -3044,10 +3072,16 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         if (!buffer.length) throw new Error("Selected media data was empty");
         await fsPromises.writeFile(tempPath, buffer);
         sourcePath = tempPath;
+        report("browser-source-saved", { fileName: body.fileName, sourceBytes: buffer.length });
       }
       if (!sourcePath) throw new Error("No media source was provided");
       const stat = await fsPromises.stat(sourcePath);
       if (!stat.isFile()) throw new Error("Selected media path is not a file");
+      report("source-ready", {
+        fileName: body.fileName,
+        sourceBytes: stat.size,
+        source: body.localPath ? "PC file picker" : "browser upload",
+      });
       const maxBytes = body.localPath ? 1024 * 1024 * 1024 : 70 * 1024 * 1024;
       if (stat.size > maxBytes) {
         throw new Error(body.localPath
@@ -3055,11 +3089,35 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           : "Browser uploads are limited to 70 MB; use the Windows app for larger media files");
       }
 
-      const devicePath = await android.pushFileToDevice(serial, sourcePath, body.fileName);
-      logger.info({ serial, fileName: body.fileName, devicePath }, "[manual-media] loaded media onto phone");
+      const transferStartedAt = Date.now();
+      const devicePath = await android.pushFileToDevice(
+        serial,
+        sourcePath,
+        body.fileName,
+        true,
+        false,
+        false,
+        (stage, details = {}) => report(stage, details),
+      );
+      report("request-finished", {
+        fileName: body.fileName,
+        devicePath,
+        adbPush: "succeeded",
+        elapsedMs: Date.now() - transferStartedAt,
+      });
       res.json({ ok: true, fileName: body.fileName, devicePath });
     } catch (e: any) {
-      logger.warn({ err: e }, "[manual-media] load failed");
+      const rawError = e?.message ?? "Could not load media onto phone";
+      const safeError = sourcePath ? String(rawError).replaceAll(sourcePath, "<source>") : String(rawError);
+      if (serial && transferId) {
+        report("request-failed", {
+          fileName: fileNameForLog,
+          failedAt: lastStage,
+          error: safeError,
+        });
+      } else {
+        logger.warn({ err: e }, "[manual-media] load failed");
+      }
       res.status(400).json({ ok: false, error: e?.message ?? "Could not load media onto phone" });
     } finally {
       if (tempPath) await fsPromises.unlink(tempPath).catch(() => {});
