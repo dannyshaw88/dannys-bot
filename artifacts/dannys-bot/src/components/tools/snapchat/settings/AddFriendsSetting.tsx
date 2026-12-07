@@ -1,6 +1,7 @@
 import type { AddFriendsSettings } from "@/pages/snapchatSettings/addFriends";
 import { ActionDelayRange } from "./ActionDelayRange";
 import { ToolSettingFrame } from "./ToolSettingFrame";
+import { Input } from "@/components/ui/input";
 import { useRef, useState } from "react";
 import { FileText, Upload } from "lucide-react";
 
@@ -69,15 +70,15 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
                 data-testid="checkbox-max-follows" />
               Max Follows
             </label>
-            <input type="number" min={0} aria-label="Max Follows minimum" title="Minimum daily follows"
-              className="box-content w-[3ch] h-7 rounded border bg-background px-1 text-center text-xs"
+            <Input type="number" min={0} aria-label="Max Follows minimum" title="Minimum daily follows"
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
               value={value.maxFollowsMin ?? 50}
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMin: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
               data-testid="input-max-follows-min" />
             <span className="text-xs text-muted-foreground">–</span>
-            <input type="number" min={0} aria-label="Max Follows maximum" title="Maximum daily follows"
-              className="box-content w-[3ch] h-7 rounded border bg-background px-1 text-center text-xs"
+            <Input type="number" min={0} aria-label="Max Follows maximum" title="Maximum daily follows"
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
               value={value.maxFollowsMax ?? 100}
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}

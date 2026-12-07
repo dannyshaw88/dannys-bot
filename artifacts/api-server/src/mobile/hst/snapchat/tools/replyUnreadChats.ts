@@ -7,7 +7,10 @@ import {
   containsSnapchatBoundlusLink,
   getSnapchatReplyHistory,
 } from "../../../snapchatReplyHistory";
-import { generateSnapchatLunaReply } from "../../../snapchatLuna";
+import {
+  generateSnapchatLunaReplyDetailed,
+  type SnapchatLunaReplyResult,
+} from "../../../snapchatLuna";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { exitSnapchatConversation, hasNotAddedFriendNotice } from "../navigation/exitConversation";
 import { dismissAdExperiencePrompt, isAdExperiencePrompt } from "../navigation/dismissAdExperiencePrompt";
@@ -44,6 +47,7 @@ import {
   isNewFriendChatStatus,
   nextUnreadChatRowForRun,
   shouldIncludeUnreadStatus,
+  stripNewFriendStatusFromContactLabel,
 } from "./replyUnreadChatSpamRules";
 
 const normalizedText = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
@@ -420,7 +424,15 @@ function unreadChatRows(
           Math.abs(center(node).x - center(statusNode).x) <= 520,
         );
     const nameCandidates = rowNodes
-      .map(node => ({ node, displayName: contactNameFromNode(node) }))
+      .map(node => {
+        const rawName = contactNameFromNode(node);
+        return {
+          node,
+          displayName: rawName && status === "new-friend"
+            ? stripNewFriendStatusFromContactLabel(rawName) || rawName
+            : rawName,
+        };
+      })
       .filter((candidate): candidate is { node: UiNode; displayName: string } => {
         const { node, displayName } = candidate;
         if (!displayName || node === statusNode || unreadChatStatus(displayName)) return false;
@@ -482,6 +494,52 @@ function unreadChatRows(
   }
 
   return [...candidates.values()];
+}
+
+function newFriendStatusScanDiagnostics(nodes: UiNode[]) {
+  const rowMarkers = nodes.filter(node => /ff_item/i.test(shortResourceId(node)));
+  const statusSignals = nodes
+    .filter(node => isNewFriendChatStatus(node.text) || isNewFriendChatStatus(node.desc))
+    .slice(0, 8)
+    .map(statusNode => {
+      const marker = rowMarkers
+        .filter(candidate =>
+          candidate.bounds[0] <= statusNode.bounds[0] &&
+          candidate.bounds[1] <= statusNode.bounds[1] &&
+          candidate.bounds[2] >= statusNode.bounds[2] &&
+          candidate.bounds[3] >= statusNode.bounds[3],
+        )
+        .sort((left, right) =>
+          (left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1]) -
+          (right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1]),
+        )[0];
+      const nearbyNodes = marker
+        ? nodes.filter(node =>
+            node.bounds[0] >= marker.bounds[0] &&
+            node.bounds[1] >= marker.bounds[1] &&
+            node.bounds[2] <= marker.bounds[2] &&
+            node.bounds[3] <= marker.bounds[3],
+          )
+        : nodes.filter(node =>
+            Math.abs(center(node).y - center(statusNode).y) <= 130 &&
+            Math.abs(center(node).x - center(statusNode).x) <= 520,
+          );
+      const nearbyLabels = [...new Set(nearbyNodes
+        .flatMap(node => [node.text, node.desc])
+        .map(label => stripNewFriendStatusFromContactLabel(label))
+        .filter(Boolean))]
+        .slice(0, 8);
+      return {
+        text: statusNode.text.slice(0, 100),
+        desc: statusNode.desc.slice(0, 140),
+        resourceId: statusNode.resourceId.slice(-80),
+        className: statusNode.className.split(".").pop() ?? statusNode.className,
+        bounds: statusNode.bounds,
+        rowBounds: marker?.bounds ?? null,
+        nearbyLabels,
+      };
+    });
+  return { rowMarkerCount: rowMarkers.length, statusSignals };
 }
 
 async function openUnreadChatFromLiveList(
@@ -701,11 +759,11 @@ async function generateContextualReply(
   transcript: string[],
   history: ReturnType<typeof getSnapchatReplyHistory>,
   incomingMessages: string[],
-): Promise<string> {
+): Promise<SnapchatLunaReplyResult> {
   const settings = await storage.getGlobalSettings();
   const apiKey = String((settings as any).openaiApiKey ?? "").trim() || (process.env.OPENAI_API_KEY ?? "").trim();
   if (!apiKey) throw new Error("Add an OpenAI API key in Settings → Security.");
-  return generateSnapchatLunaReply(apiKey, goal, peer, transcript, history, incomingMessages);
+  return generateSnapchatLunaReplyDetailed(apiKey, goal, peer, transcript, history, incomingMessages);
 }
 
 export async function runReplyUnreadChats(context: SnapchatContext): Promise<void> {
@@ -1011,6 +1069,14 @@ async function runReplyUnreadChatsAttempt(
       `Reply to Unread Chats: found ${rows.length} ${newFriendMode ? "new-friend" : "unread"} conversation row(s).`,
     );
     const row = nextUnreadChatRowForRun(rows, visited, blockSpammers, requested - replied);
+    if (newFriendMode && rows.length === 0) {
+      const diagnostics = newFriendStatusScanDiagnostics(list.nodes);
+      context.onLog(
+        `Reply to Unread Chats: [NEW-FRIEND-SCAN] no contact row matched; ` +
+        `${diagnostics.statusSignals.length} accessible status signal(s), ` +
+        `${diagnostics.rowMarkerCount} row marker(s): ${JSON.stringify(diagnostics.statusSignals)}.`,
+      );
+    }
     if (!row) {
       if (replied >= requested) {
         if (blockSpammers) {
@@ -1052,9 +1118,18 @@ async function runReplyUnreadChatsAttempt(
           context.onLog("Reply to Unread Chats stopped: tapping All did not restore the chat list; no new-friend message was sent.");
           break;
         }
+        const newFriendRows = readRows(list.nodes, true);
         context.onLog(
-          `Reply to Unread Chats: All chat list is open; found ${readRows(list.nodes, true).length} new-friend candidate row(s).`,
+          `Reply to Unread Chats: All chat list is open; found ${newFriendRows.length} new-friend candidate row(s).`,
         );
+        if (newFriendRows.length === 0) {
+          const diagnostics = newFriendStatusScanDiagnostics(list.nodes);
+          context.onLog(
+            `Reply to Unread Chats: [NEW-FRIEND-SCAN] All list had no matched contact row; ` +
+            `${diagnostics.statusSignals.length} accessible status signal(s), ` +
+            `${diagnostics.rowMarkerCount} row marker(s): ${JSON.stringify(diagnostics.statusSignals)}.`,
+          );
+        }
         newFriendMode = true;
         visited.clear();
         continue;
@@ -1062,9 +1137,10 @@ async function runReplyUnreadChatsAttempt(
       if (newFriendMode && !context.isAborted()) {
         noMoreEligible = replied < requested;
         if (noMoreEligible) {
-          context.onLog(
-            `Reply to Unread Chats: no additional ${JSON.stringify(["Double tap to Snap", "You are now friends"])} contacts remain in the scrolled list.`,
-          );
+          const diagnostics = newFriendStatusScanDiagnostics(list.nodes);
+          context.onLog(diagnostics.statusSignals.length
+            ? `Reply to Unread Chats stopped: ${diagnostics.statusSignals.length} visible new-friend status signal(s) could not be matched to a safe named contact row; no new-friend message was sent.`
+            : "Reply to Unread Chats stopped: no accessible “Double tap to Snap” or “You are now friends” row was found; no new-friend message was sent.");
         }
         break;
       }
@@ -1325,7 +1401,7 @@ async function runReplyUnreadChatsAttempt(
       recordNotReplied(
         row.displayName,
         "reading-conversation",
-        "no readable conversation text was available to answer.",
+        "Luna skipped because the open conversation had no readable message context.",
         row.preview,
       );
       const exited = await exitSnapchatConversation(context).catch(() => false);
@@ -1352,7 +1428,7 @@ async function runReplyUnreadChatsAttempt(
       recordNotReplied(
         row.displayName,
         "reading-conversation",
-        "no unanswered incoming contact message could be identified since the last confirmed Luna reply.",
+        "Luna skipped because no unanswered incoming message was found in the captured context.",
         transcript,
       );
       await exitSnapchatConversation(context).catch(() => false);
@@ -1389,7 +1465,7 @@ async function runReplyUnreadChatsAttempt(
       recordNotReplied(
         row.displayName,
         "reply-limit",
-        "the five-reply conversation limit was already reached.",
+        `Luna skipped because the five-reply contact limit was reached (${history.previousReplyCount}/5 replies already sent).`,
         transcript,
       );
       await exitSnapchatConversation(context).catch(() => false);
@@ -1402,7 +1478,7 @@ async function runReplyUnreadChatsAttempt(
         recordNotReplied(
           row.displayName,
           "reply-limit",
-          "both post-link supporting replies have already been used.",
+          `Luna skipped because both post-link follow-up replies were already sent (${repliesAfterLink}/2).`,
           transcript,
         );
         await exitSnapchatConversation(context).catch(() => false);
@@ -1415,35 +1491,38 @@ async function runReplyUnreadChatsAttempt(
     }
     if (activeContact) activeContact.stage = "drafting-reply";
     try {
-      reply = newFriendMode
-        ? resolveReplySpinSyntax(newFriendText)
+      const generated: SnapchatLunaReplyResult = newFriendMode
+        ? { kind: "reply", text: resolveReplySpinSyntax(newFriendText) }
         : await generateContextualReply(
-        resolveReplySpinSyntax(replyGoal),
-        contactKey,
-        modelContext.transcript,
-        history,
-        modelContext.unansweredIncomingMessages,
-      );
+            resolveReplySpinSyntax(replyGoal),
+            contactKey,
+            modelContext.transcript,
+            history,
+            modelContext.unansweredIncomingMessages,
+          );
+      if (generated.kind === "skip") {
+        recordNotReplied(
+          row.displayName,
+          "drafting-reply",
+          `Luna skipped because ${generated.reason}.`,
+          transcript,
+        );
+        await exitSnapchatConversation(context).catch(() => false);
+        list = await dump(context.serial);
+        continue;
+      }
+      reply = generated.text;
     } catch (error) {
       recordNotReplied(
         row.displayName,
         "drafting-reply",
-        error instanceof Error ? error.message : "GPT-6 Luna could not draft a reply.",
+        `Luna skipped because reply generation failed: ${
+          error instanceof Error ? error.message : "the model request failed"
+        }.`,
         transcript,
       );
       await exitSnapchatConversation(context).catch(() => false);
       break;
-    }
-    if (!reply) {
-      recordNotReplied(
-        row.displayName,
-        "drafting-reply",
-        "GPT-6 Luna returned SKIP or an empty reply.",
-        transcript,
-      );
-      await exitSnapchatConversation(context).catch(() => false);
-      list = await dump(context.serial);
-      continue;
     }
     context.onLog(
       `[Reply attempt=${attemptId}] Luna draft (not sent yet): ${reply.replace(/[\r\n]+/g, " ")}`,

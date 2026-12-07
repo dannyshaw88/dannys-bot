@@ -7,7 +7,26 @@ export function isSixPlusNewSnapsLabel(value: string): boolean {
 }
 
 export function isNewFriendChatStatus(value: string): boolean {
-  return /^(?:double tap to snap|you are now friends\b)/i.test(value.trim());
+  // Snapchat sometimes combines this visible status with other accessibility
+  // text, so normalize spacing and match the status within the full label.
+  const normalized = value
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return normalized
+    .split(/[|,:;·•–—-]+/)
+    .map(part => part.trim().replace(/[.!?]+$/, ""))
+    .some(part => /^(?:double\s+tap\s+to\s+snap|you\s+are\s+now\s+friends)$/i.test(part));
+}
+
+export function stripNewFriendStatusFromContactLabel(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\s,;:|·•–—-]*(?:\bdouble\s+tap\s+to\s+snap\b|\byou\s+are\s+now\s+friends\b)[\s,;:|·•–—-]*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function shouldIncludeUnreadStatus(
