@@ -5756,6 +5756,13 @@ export type VerifiedWakeResult = {
   powerFallbackUsed: boolean;
 };
 
+export type VerifiedWakeOptions = {
+  /** A fresh display-state read the caller already performed. */
+  screenOnBefore?: boolean | null;
+  /** Verify the display while the UiAutomator2 wake request is still completing. */
+  verifyWhileWakeRequestRuns?: boolean;
+};
+
 async function waitForScreenOn(serial: string, timeoutMs: number): Promise<boolean | null> {
   const deadline = Date.now() + timeoutMs;
   let last: boolean | null = null;
@@ -5780,12 +5787,47 @@ async function waitForScreenOn(serial: string, timeoutMs: number): Promise<boole
  * OFF immediately before it and the wake left it off again, so a live screen
  * can never be toggled dark by this fallback.
  */
-export async function wakeScreenVerified(serial: string): Promise<VerifiedWakeResult> {
-  const alreadyOn = await isScreenOn(serial);
+export async function wakeScreenVerified(
+  serial: string,
+  options: VerifiedWakeOptions = {},
+): Promise<VerifiedWakeResult> {
+  const alreadyOn = options.screenOnBefore === true
+    ? true
+    : options.screenOnBefore === false
+      ? false
+      : await isScreenOn(serial);
   if (alreadyOn === true) return { screenOn: true, powerFallbackUsed: false };
 
-  await wakeScreen(serial);
-  let screenOn = await waitForScreenOn(serial, 2500);
+  let wakeRequestError: unknown;
+  let screenOn: boolean | null;
+  if (options.verifyWhileWakeRequestRuns) {
+    const wakeRequest = wakeScreen(serial).then(
+      () => ({ ok: true as const }),
+      error => {
+        wakeRequestError = error;
+        return { ok: false as const };
+      },
+    );
+    screenOn = await waitForScreenOn(serial, 2500);
+    if (screenOn === true) {
+      // The screen is already verified on. Don't hold mirror startup on a
+      // UiAutomator2 response that may arrive after the panel has lit.
+      void wakeRequest.then(result => {
+        if (!result.ok) {
+          logger.warn(
+            { serial, error: wakeRequestError instanceof Error ? wakeRequestError.message : String(wakeRequestError) },
+            "[mobile-screen-state] screen_on request failed after the display was confirmed on",
+          );
+        }
+      });
+      return { screenOn, powerFallbackUsed: false };
+    }
+    await wakeRequest;
+    if (wakeRequestError) throw wakeRequestError;
+  } else {
+    await wakeScreen(serial);
+    screenOn = await waitForScreenOn(serial, 2500);
+  }
   if (screenOn !== false) return { screenOn, powerFallbackUsed: false };
 
   const stillOff = await isScreenOn(serial);

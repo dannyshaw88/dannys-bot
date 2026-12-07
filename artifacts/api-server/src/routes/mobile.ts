@@ -2121,6 +2121,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let screenTimeoutLease: android.ScreenTimeoutLease | null = null;
       let displayReadinessComplete = false;
       let displayScreenOn: boolean | null = null;
+      let displayReadinessRecoveryStarted = false;
       let wakePowerFallbackUsed = false;
       let wakeScreenError: string | null = null;
       let rearmCurrentInitialStall: (() => void) | null = null;
@@ -2169,11 +2170,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       ws.once("close", releaseScreenTimeoutLease);
       ws.once("error", releaseScreenTimeoutLease);
 
-      // Protect the display first, then complete its single wake check while
-      // stale-process cleanup runs. Start screenrecord only after that check
-      // finishes, so the panel/compositor can settle before capture begins.
-      // If the wake remains unverified, keep the existing stream recovery path
-      // and report the screen state instead of aborting the mirror.
+      // Protect the display first, then run its single wake check while stale
+      // process cleanup runs. The initial H.264 stream starts without waiting
+      // for this promise; if it exits before the panel is confirmed on, the
+      // close handler waits for readiness and retries H.264 once before PNG.
+      // This avoids opening the slower screenshot path while wake is in flight.
       const displayReadinessPromise = (async () => {
         const readinessStartedAt = Date.now();
         const screenProbeStartedAt = Date.now();
@@ -2184,7 +2185,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         if (screenOnBefore !== true) {
           const wakeStartedAt = Date.now();
           try {
-            const wakeResult = await android.wakeScreenVerified(serial);
+            const wakeResult = await android.wakeScreenVerified(serial, {
+              screenOnBefore,
+              verifyWhileWakeRequestRuns: true,
+            });
             displayScreenOn = wakeResult.screenOn;
             wakePowerFallbackUsed = wakeResult.powerFallbackUsed;
           } catch (error: any) {
@@ -2683,7 +2687,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           }
           cleanup("screenrecord spawn error");
         });
-        child.on("close", (code, signal) => {
+        child.on("close", async (code, signal) => {
           if (stallTimer) clearTimeout(stallTimer);
           if (rearmCurrentInitialStall === rearmInitialStallForDisplayReady) {
             rearmCurrentInitialStall = null;
@@ -2704,6 +2708,36 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           const restartReason = requestedChildRestartReason;
           requestedChildRestartReason = null;
           if (!sessionProducedRealFrame) {
+            if (!displayReadinessComplete) {
+              mirrorDiagnostic(serial, "screenrecord exited before display readiness; waiting for wake before fallback", {
+                exitCode: code,
+                signal,
+                restartReason,
+                processAgeMs: Date.now() - childStartedAt,
+                processBytes: bytesTotal,
+                sessionSourceBytes: sourceBytesTotal,
+                restartCount,
+                displayReadinessComplete,
+                displayScreenOn,
+              });
+              await displayReadinessPromise;
+              if (!running || ws.readyState !== 1) return;
+              if (
+                displayScreenOn === true &&
+                !displayReadinessRecoveryStarted &&
+                !sessionProducedRealFrame
+              ) {
+                displayReadinessRecoveryStarted = true;
+                restartCount++;
+                mirrorDiagnostic(serial, "restarting screenrecord once after the display is confirmed on", {
+                  restartCount,
+                  displayScreenOn,
+                  automationActive: automationCycleInProgress.has(serial),
+                });
+                spawnStream();
+                return;
+              }
+            }
             const firstFrameDeadlineMs =
               displayReadinessComplete && displayScreenOn === true ? 2_500 : 10_000;
             const reason = restartReason === "stall"
