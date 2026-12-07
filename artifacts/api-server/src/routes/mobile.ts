@@ -1791,15 +1791,17 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         releaseScreenTimeoutLease();
       });
 
-      // On a new manual Power On, the client intentionally waits for this
-      // protected startup path instead of sending WAKEUP concurrently with
-      // stream setup. The H.264 endpoint follows the same lease-then-wake order.
-      try {
-        await android.ensureScreenOn(serial);
-        logger.info({ serial }, "[mobile-ws] display ready after timeout protection");
-      } catch (error: any) {
-        logger.warn({ serial, error: error?.message ?? String(error) }, "[mobile-ws] display readiness failed");
-      }
+      // Begin the protected wake, but do not make the first screenshot wait
+      // behind it. On an already-awake phone, screencap can paint immediately;
+      // when the panel is asleep, the loop keeps sampling until the verified
+      // wake finishes and a visible frame arrives.
+      void android.ensureScreenOn(serial).then(
+        () => logger.info({ serial }, "[mobile-ws] display ready after timeout protection"),
+        (error: any) => logger.warn(
+          { serial, error: error?.message ?? String(error) },
+          "[mobile-ws] display readiness failed",
+        ),
+      );
 
       logger.info({ serial, adbPath }, "[mobile-ws] starting screencap loop");
       (async () => {

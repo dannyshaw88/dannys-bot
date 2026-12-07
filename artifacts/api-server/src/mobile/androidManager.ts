@@ -11494,51 +11494,78 @@ export async function pushFileToDevice(
         }, delayMs);
         timer.unref?.();
       };
-      report("media-index-query-scheduled", {
-        devicePath,
-        delayMs: 2_000,
-        note: "read-only MediaStore lookup plus delayed follow-up checks; transfer does not wait for results",
-      });
-      const mediaIndexTimer = setTimeout(() => {
-        report("media-index-query-started", { devicePath });
-        void queryMediaStoreFileOnce(serial, devicePath)
-          .then(result => {
-            const stage = result.found
-              ? "media-index-row-found"
-              : result.output.trim()
-                ? "media-index-row-not-found"
-                : "media-index-query-empty-output";
-            report(stage, {
-              devicePath,
-              uri: result.uri,
-              output: safeAdbOutput(result.output) || "(no output)",
-            });
-            if (!result.found) scheduleMediaIndexRecheck(1, 8_000);
-          })
-          .catch(error => {
-            report("media-index-query-failed", {
-              devicePath,
-              error: safeError(error),
-            });
-            scheduleMediaIndexRecheck(1, 8_000);
+      report("media-index-query-started", { devicePath, phase: "before-repair" });
+      let mediaStoreRowFound = false;
+      try {
+        const result = await queryMediaStoreFileOnce(serial, devicePath);
+        mediaStoreRowFound = result.found;
+        report(result.found
+          ? "media-index-row-found"
+          : result.output.trim()
+            ? "media-index-row-not-found"
+            : "media-index-query-empty-output", {
+          devicePath,
+          uri: result.uri,
+          output: safeAdbOutput(result.output) || "(no output)",
+          queryDurationMs: Date.now() - mediaIndexDiagnosticStartedAt,
+        });
+      } catch (error) {
+        report("media-index-query-failed", {
+          devicePath,
+          phase: "before-repair",
+          queryDurationMs: Date.now() - mediaIndexDiagnosticStartedAt,
+          error: safeError(error),
+        });
+      }
+
+      // Some Android builds acknowledge MEDIA_SCANNER_SCAN_FILE but never
+      // create a MediaStore row. Try registering the existing file through
+      // MediaProvider when the first lookup confirms the scanner left it out.
+      // Provider permission/schema differences are logged, not treated as a
+      // failed byte transfer.
+      if (!mediaStoreRowFound) {
+        report("media-index-repair-started", { devicePath, method: "content-provider-insert" });
+        try {
+          const insertOutput = await insertExistingFileIntoMediaStore(serial, devicePath);
+          report("media-index-repair-insert-completed", {
+            devicePath,
+            output: safeAdbOutput(insertOutput) || "(no output)",
+            durationMs: Date.now() - mediaIndexDiagnosticStartedAt,
           });
-        void queryNoMediaMarkersOnce(serial)
-          .then(result => {
-            report("media-scan-exclusion-check-complete", {
-              devicePath,
-              presentPaths: result.presentPaths,
-              absentPaths: result.absentPaths,
-              output: safeAdbOutput(result.output) || "(no output)",
-            });
-          })
-          .catch(error => {
-            report("media-scan-exclusion-check-failed", {
-              devicePath,
-              error: safeError(error),
-            });
+          const verified = await queryMediaStoreFileOnce(serial, devicePath);
+          mediaStoreRowFound = verified.found;
+          report(verified.found ? "media-index-repair-verified" : "media-index-repair-row-not-found", {
+            devicePath,
+            uri: verified.uri,
+            output: safeAdbOutput(verified.output) || "(no output)",
+            durationMs: Date.now() - mediaIndexDiagnosticStartedAt,
           });
-      }, 2_000);
-      mediaIndexTimer.unref?.();
+        } catch (error) {
+          report("media-index-repair-failed", {
+            devicePath,
+            durationMs: Date.now() - mediaIndexDiagnosticStartedAt,
+            error: safeError(error),
+          });
+        }
+      }
+
+      if (!mediaStoreRowFound) scheduleMediaIndexRecheck(1, 8_000);
+      const markerCheck = queryNoMediaMarkersOnce(serial)
+        .then(result => {
+          report("media-scan-exclusion-check-complete", {
+            devicePath,
+            presentPaths: result.presentPaths,
+            absentPaths: result.absentPaths,
+            output: safeAdbOutput(result.output) || "(no output)",
+          });
+        })
+        .catch(error => {
+          report("media-scan-exclusion-check-failed", {
+            devicePath,
+            error: safeError(error),
+          });
+        });
+      void markerCheck;
     }
     return devicePath;
   } catch (error) {
@@ -11636,10 +11663,57 @@ export async function scanMediaFile(
   }
 }
 
+/** Best-effort MediaStore registration for a file already copied to shared storage. */
+async function insertExistingFileIntoMediaStore(serial: string, devicePath: string): Promise<string> {
+  const tools = detectToolset();
+  const adb = requireTool(tools.adb, "adb");
+  const extension = path.extname(devicePath).toLowerCase();
+  const mimeTypes: Record<string, string> = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".m4v": "video/mp4",
+    ".3gp": "video/3gpp",
+    ".3g2": "video/3gpp2",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+  };
+  const mimeType = mimeTypes[extension];
+  if (!mimeType) throw new Error(`Unsupported MediaStore MIME type for ${extension || "unknown extension"}`);
+
+  const uri = mimeType.startsWith("video/")
+    ? "content://media/external/video/media"
+    : "content://media/external/images/media";
+  const canonicalPath = devicePath.replace(/^\/sdcard(?=\/)/, "/storage/emulated/0");
+  const baseName = path.basename(devicePath);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const bindings = [
+    `_data:s:${canonicalPath}`,
+    `_display_name:s:${baseName}`,
+    `title:s:${path.parse(baseName).name}`,
+    `mime_type:s:${mimeType}`,
+    `date_added:i:${nowSeconds}`,
+    `date_modified:i:${nowSeconds}`,
+  ];
+  const quoteShellArg = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+  const remoteCommand = [
+    "content", "insert", "--uri", uri,
+    ...bindings.flatMap(binding => ["--bind", binding]),
+  ].map(quoteShellArg).join(" ");
+  return runAdbStrict(adb, ["-s", serial, "shell", remoteCommand], 5_000);
+}
+
 /**
- * Performs one non-blocking diagnostic lookup for a manually transferred file.
- * This is not used to gate or alter transfers; it only distinguishes a file
- * that exists on disk from one indexed by Android's MediaStore.
+ * Checks whether a manually transferred file reached MediaStore. When it did
+ * not, the caller can attempt a best-effort provider insert before returning.
  */
 async function queryMediaStoreFileOnce(
   serial: string,
@@ -11647,7 +11721,11 @@ async function queryMediaStoreFileOnce(
 ): Promise<{ found: boolean; uri: string; output: string }> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
-  const uri = "content://media/external/file";
+  const extension = path.extname(devicePath).toLowerCase();
+  const videoExtensions = new Set([".mp4", ".mov", ".m4v", ".3gp", ".3g2", ".webm", ".mkv"]);
+  const uri = videoExtensions.has(extension)
+    ? "content://media/external/video/media"
+    : "content://media/external/images/media";
   const displayName = path.basename(devicePath);
   const projection = "_id:_display_name:_data:mime_type:size";
   const where = `_display_name='${displayName.replace(/'/g, "''")}'`;
