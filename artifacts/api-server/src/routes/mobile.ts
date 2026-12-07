@@ -2557,6 +2557,22 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               restartCount,
               stderrTail: stderrOut.slice(-1200),
             });
+            void android.isScreenOn(serial).then(
+              screenOn => mirrorDiagnostic(serial, "display state sampled at screenrecord stall", {
+                screenOn,
+                screenrecordPid: child.pid ?? null,
+                processAgeMs: Date.now() - childStartedAt,
+                processBytes: bytesTotal,
+                lastSourceByteAgeMs: lastSourceByteAt ? Date.now() - lastSourceByteAt : null,
+                restartCount,
+              }),
+              error => mirrorDiagnostic(serial, "display-state sample failed at screenrecord stall", {
+                error: error?.message ?? String(error),
+                screenrecordPid: child.pid ?? null,
+                processAgeMs: Date.now() - childStartedAt,
+                restartCount,
+              }),
+            );
             if (automationCycleInProgress.has(serial)) {
               logger.warn({ serial, bytesTotal, sawRealFrame }, `[mobile-video] stream stalled — no data for ${ms / 1000}s, forcing restart`);
             }
