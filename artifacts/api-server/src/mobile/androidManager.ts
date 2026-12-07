@@ -11358,6 +11358,43 @@ export async function pushFileToDevice(
   };
   const safeAdbOutput = (output: string) =>
     output.trim().replaceAll(localPath, "<source>").slice(0, 500);
+  const checkDeviceFile = async (afterScan: boolean, expectedBytes: number) => {
+    const eventPrefix = afterScan ? "post-scan-device-file" : "device-file";
+    report(`${eventPrefix}-check-started`, { devicePath, sourceBytes: expectedBytes });
+    try {
+      const sizeOutput = await runAdbStrict(
+        adb,
+        ["-s", serial, "shell", "wc", "-c", devicePath],
+        3_000,
+      );
+      const sizeMatch = sizeOutput.trim().match(/^(\d+)(?:\s|$)/);
+      if (sizeMatch) {
+        const deviceBytes = Number(sizeMatch[1]);
+        const byteCountMatches = deviceBytes === expectedBytes;
+        report(
+          byteCountMatches
+            ? `${eventPrefix}-size-matches`
+            : `${eventPrefix}-size-mismatch`,
+          {
+            devicePath,
+            sourceBytes: expectedBytes,
+            deviceBytes,
+            byteCountMatches,
+          },
+        );
+      } else {
+        report(`${eventPrefix}-check-unreadable`, {
+          devicePath,
+          output: safeAdbOutput(sizeOutput) || "(no output)",
+        });
+      }
+    } catch (error) {
+      report(`${eventPrefix}-check-failed`, {
+        devicePath,
+        error: safeError(error),
+      });
+    }
+  };
   try {
     const fileSize = (await fs.promises.stat(localPath)).size;
     // Videos can take longer than the old fixed 20-second image-transfer
@@ -11389,33 +11426,8 @@ export async function pushFileToDevice(
       throw error;
     }
 
-    report("device-file-check-started", { devicePath });
-    try {
-      const sizeOutput = await runAdbStrict(
-        adb,
-        ["-s", serial, "shell", "wc", "-c", devicePath],
-        10_000,
-      );
-      const sizeMatch = sizeOutput.trim().match(/^(\d+)(?:\s|$)/);
-      if (sizeMatch) {
-        const deviceBytes = Number(sizeMatch[1]);
-        report(deviceBytes === fileSize ? "device-file-size-matches" : "device-file-size-mismatch", {
-          devicePath,
-          sourceBytes: fileSize,
-          deviceBytes,
-          byteCountMatches: deviceBytes === fileSize,
-        });
-      } else {
-        report("device-file-check-unreadable", {
-          devicePath,
-          output: safeAdbOutput(sizeOutput) || "(no output)",
-        });
-      }
-    } catch (error) {
-      report("device-file-check-failed", {
-        devicePath,
-        error: safeError(error),
-      });
+    if (onDiagnostic) {
+      await checkDeviceFile(false, fileSize);
     }
 
     if (scan) {
@@ -11435,6 +11447,9 @@ export async function pushFileToDevice(
       });
     } else {
       report("media-scan-skipped", { devicePath });
+    }
+    if (onDiagnostic && scan) {
+      await checkDeviceFile(true, fileSize);
     }
     return devicePath;
   } catch (error) {
