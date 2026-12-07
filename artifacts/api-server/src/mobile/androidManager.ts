@@ -11333,7 +11333,6 @@ export async function pushFileToDevice(
   scan = true,
   cleanupPartialOnFailure = false,
   strictMediaScan = false,
-  expectedDeviceBytes?: number,
 ): Promise<string> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
@@ -11358,26 +11357,6 @@ export async function pushFileToDevice(
       Math.max(20_000, 20_000 + Math.ceil(fileSize / (2 * 1024 * 1024)) * 1000),
     );
     await runAdbStrict(adb, ["-s", serial, "push", localPath, devicePath], transferTimeoutMs);
-    if (expectedDeviceBytes !== undefined) {
-      const remoteCommand = `wc -c < '${devicePath.replace(/'/g, "'\\''")}'`;
-      const sizeOutput = await runAdbStrict(
-        adb,
-        ["-s", serial, "shell", remoteCommand],
-        10_000,
-      );
-      const parsedSize = sizeOutput.trim().match(/^\d+$/);
-      if (!parsedSize) {
-        throw new Error(
-          `Phone copy verification returned an unreadable byte count for ${devicePath}: ${sizeOutput.trim() || "no output"}`,
-        );
-      }
-      const actualDeviceBytes = Number(parsedSize[0]);
-      if (actualDeviceBytes !== expectedDeviceBytes) {
-        throw new Error(
-          `Phone copy verification failed for ${devicePath}: PC file has ${expectedDeviceBytes} bytes, phone copy has ${actualDeviceBytes} bytes.`,
-        );
-      }
-    }
     if (scan) await scanMediaFile(serial, devicePath, strictMediaScan);
     return devicePath;
   } catch (error) {

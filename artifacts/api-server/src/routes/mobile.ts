@@ -3048,7 +3048,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       if (!sourcePath) throw new Error("No media source was provided");
       const stat = await fsPromises.stat(sourcePath);
       if (!stat.isFile()) throw new Error("Selected media path is not a file");
-      if (stat.size <= 0) throw new Error("Selected media file is empty");
       const maxBytes = body.localPath ? 1024 * 1024 * 1024 : 70 * 1024 * 1024;
       if (stat.size > maxBytes) {
         throw new Error(body.localPath
@@ -3056,29 +3055,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           : "Browser uploads are limited to 70 MB; use the Windows app for larger media files");
       }
 
-      const devicePath = await android.pushFileToDevice(
-        serial,
-        sourcePath,
-        body.fileName,
-        true,
-        true,
-        false,
-        stat.size,
-      );
-      logger.info({
-        serial,
-        fileName: body.fileName,
-        devicePath,
-        verifiedBytes: stat.size,
-        mediaScanRequested: true,
-      }, "[manual-media] phone copy verified");
-      res.json({
-        ok: true,
-        fileName: body.fileName,
-        devicePath,
-        verifiedBytes: stat.size,
-        mediaScanRequested: true,
-      });
+      const devicePath = await android.pushFileToDevice(serial, sourcePath, body.fileName);
+      logger.info({ serial, fileName: body.fileName, devicePath }, "[manual-media] loaded media onto phone");
+      res.json({ ok: true, fileName: body.fileName, devicePath });
     } catch (e: any) {
       logger.warn({ err: e }, "[manual-media] load failed");
       res.status(400).json({ ok: false, error: e?.message ?? "Could not load media onto phone" });

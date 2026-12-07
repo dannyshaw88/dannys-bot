@@ -3566,11 +3566,11 @@ function ManualPhoneMediaPanel({ serial, onLog, open, onClose }: { serial: strin
         if (!r.ok || !result?.ok) throw new Error(result?.error ?? `Load failed (${r.status})`);
         const fileName = result.fileName ?? selected.name;
         rememberLoaded(result.devicePath, fileName);
-        onLog?.(`Manual media: phone copy verified — ${result.verifiedBytes} bytes at ${result.devicePath}; media scan requested`);
+        onLog?.(`Manual media: loaded ${fileName} → ${result.devicePath}`);
       }
       setSelectedFiles([]);
       if (browserFileRef.current) browserFileRef.current.value = "";
-      setMessage(`Copied and size-verified ${selectedFiles.length} media file${selectedFiles.length === 1 ? "" : "s"} on phone.`);
+      setMessage(`Loaded ${selectedFiles.length} media file${selectedFiles.length === 1 ? "" : "s"} onto phone.`);
     } catch (e: any) {
       setMessage(e?.message ?? "Could not load media onto phone");
       onLog?.(`Manual media: load failed — ${e?.message ?? "unknown error"}`);
@@ -3658,13 +3658,13 @@ function ManualPhoneMediaPanel({ serial, onLog, open, onClose }: { serial: strin
         )}
       </div>
         <p className="mt-1 text-[9px] text-white/35">
-           New copies are size-verified in phone storage. This saved transfer list may be stale after a phone reset.
+           Select and load images or videos. They remain in the phone gallery until you delete them individually.
       </p>
       {loadedMedia.length > 0 && (
         <div className="mt-1.5 space-y-1 border-t border-white/10 pt-1.5">
           {loadedMedia.map(media => (
             <div key={media.devicePath} className="flex items-center gap-2 text-[9px] text-emerald-300/80">
-              <span className="min-w-0 flex-1 truncate" title={media.devicePath}>Transfer record: {media.fileName}</span>
+              <span className="min-w-0 flex-1 truncate" title={media.devicePath}>On phone: {media.fileName}</span>
               <button type="button" onClick={() => deleteFromPhone(media)} disabled={busy}
                 className="inline-flex shrink-0 items-center gap-1 rounded border border-red-400/30 bg-red-400/10 px-1.5 py-0.5 text-red-200 hover:bg-red-400/20 disabled:opacity-40">
                 <Trash2 className="w-3 h-3" /> Delete
