@@ -78,6 +78,7 @@ try {
     moveSectionHeadings: input.moveSectionHeadings === true,
     retainDismissedTitle: input.retainDismissedTitle === true,
     retainDismissedAddRow: input.retainDismissedAddRow === true,
+    changeFindFriendsHeadingIdAfterAdd: input.changeFindFriendsHeadingIdAfterAdd === true,
   });
   model.setDevice(device);
   let completedStep = null;

@@ -147,6 +147,18 @@ try {
     "Yes 119",
   ]);
   console.log("PASS: consecutive Add actions advance to the measured next contact.");
+  const changedHeadingResource = await execute(contacts, "Entourage Mike Hunt", "add", {
+    requestedCount: 2,
+    stopAfterSteps: 2,
+    changeFindFriendsHeadingIdAfterAdd: true,
+  });
+  assert.deepEqual(
+    changedHeadingResource.done.actions.map(action => action.name),
+    ["Entourage Mike Hunt", "Yes 119"],
+    `A live Find Friends heading whose resource ID changes after Add must not stop the next verified contact.\n${changedHeadingResource.done.logs.join("\n")}`,
+  );
+  console.log("PASS: normal Add flow continues when the live Find Friends heading resource ID changes.");
+
   const incomingSectionAdds = await execute(addedMeWithSuggestions, "Entourage Mike Hunt", "add", {
     requestedCount: 2, stopAfterSteps: 2, moveSectionHeadings: true,
   });

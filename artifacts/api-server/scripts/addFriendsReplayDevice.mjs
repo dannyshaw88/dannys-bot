@@ -2,7 +2,7 @@ import sharp from "sharp";
 
 /** Only emulates Android/Snapchat responses. Tool decisions live in runAddFriends. */
 export class AddFriendsReplayDevice {
-  constructor({ model, nodes, width, height, emit, movementScale = 1, omitDismissFor, moveSectionHeadings = false, retainDismissedTitle = false, retainDismissedAddRow = false }) {
+  constructor({ model, nodes, width, height, emit, movementScale = 1, omitDismissFor, moveSectionHeadings = false, retainDismissedTitle = false, retainDismissedAddRow = false, changeFindFriendsHeadingIdAfterAdd = false }) {
     this.model = model;
     this.nodes = nodes;
     this.width = width;
@@ -15,6 +15,7 @@ export class AddFriendsReplayDevice {
     this.moveSectionHeadings = moveSectionHeadings;
     this.retainDismissedTitle = retainDismissedTitle;
     this.retainDismissedAddRow = retainDismissedAddRow;
+    this.changeFindFriendsHeadingIdAfterAdd = changeFindFriendsHeadingIdAfterAdd;
     this.operations = 0;
   }
   scene() { return { nodes: this.nodes, width: this.width, height: this.height }; }
@@ -39,7 +40,7 @@ export class AddFriendsReplayDevice {
         }
       }
     }
-    return this.model.serializeNodes(this.nodes.filter((node, index) => {
+    let snapshotNodes = this.nodes.filter((node, index) => {
       const sectionContextNode = this.moveSectionHeadings && (
         this.model.shortId(node) === "section-description" ||
         (this.model.shortId(node) === "section-title" &&
@@ -49,7 +50,16 @@ export class AddFriendsReplayDevice {
       return !hidden.has(index) && (
         sectionContextNode || (node.bounds[1] >= 0 && node.bounds[3] <= this.height)
       );
-    }));
+    });
+    if (this.changeFindFriendsHeadingIdAfterAdd && this.actions.some(action => action.action === "add")) {
+      snapshotNodes = snapshotNodes.map(node =>
+        this.model.shortId(node) === "section-title" &&
+        [node.text, node.desc].some(value => /^find friends$/i.test(value.trim()))
+          ? { ...node, resourceId: "com.snapchat.android:id/suggestions-heading" }
+          : node,
+      );
+    }
+    return this.model.serializeNodes(snapshotNodes);
   }
   async getScreenSizeAsync() { return { w: this.width, h: this.height }; }
   loadNavigationCalibrationMap() {

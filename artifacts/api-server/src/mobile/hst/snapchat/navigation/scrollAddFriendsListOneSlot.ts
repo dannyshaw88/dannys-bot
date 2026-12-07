@@ -88,6 +88,10 @@ export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
     [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
   ) ?? nodes.find(node =>
     !node.clickable &&
+    /(?:^|\.)TextView$/i.test(node.className) &&
+    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
+  ) ?? nodes.find(node =>
+    !node.clickable &&
     [node.text, node.desc].some(value => /^all contacts$/i.test(value.trim())),
   );
 }
@@ -672,9 +676,17 @@ export async function scrollAddFriendsListOneSlot(
     )
     : undefined;
   if (!expectedNextName || !expectedNextRow) {
-    context.onLog(
-      `Add Friends: could not verify the next contact after ${friendName} ${actionLabel}; ` +
-      `refusing to guess from the row container height.`,
+    const visibleContactNames = initialRows
+      .map(row => contactNameInRow(activeNodes, row))
+      .filter(Boolean)
+      .slice(0, 8);
+    const visibleRowsSummary = `${initialRows.length} live Find Friends row(s)` +
+      (visibleContactNames.length ? `: ${visibleContactNames.join(", ")}` : " with no readable names");
+    context.onLog(!expectedNextName
+      ? `Add Friends: no next contact name was captured before ${actionLabel} ${friendName}; ` +
+        `${visibleRowsSummary}; refusing to guess from the row container height.`
+      : `Add Friends: expected next contact “${expectedNextName}” was absent from the fresh list after ` +
+        `${actionLabel} ${friendName}; ${visibleRowsSummary}; refusing to guess from the row container height.`,
     );
     return false;
   }
