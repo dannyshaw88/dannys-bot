@@ -29,6 +29,7 @@
 - [Mobile tab explicit power-on](mobile-tab-explicit-power-on.md) — phone mirror stream must only start on Power button press or automation toggle, never on tab mount alone
 - [Automation-cycle real-phone lifecycle](automation-cycle-lifecycle.md) — cycle power, Instagram, tools, close, and lock; do not toggle airplane mode during HST closing
 - [GitHub Actions Windows installer duplication](github-actions-windows-installer-duplication.md) — build-windows-installer.yml is canonical; keep deprecated stubs inert
+- [Windows build version label](windows-build-version-label.md) — the user installs each fix without bumping v1.2.690; never infer stale code from that label
 - [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — preserve remote history and runtime-state safety; the user handles every GitHub push
 - [Instagram Stories safety pointers](instagram-stories-safety.md) — consult the detailed notes for viewer timing/exits, action identity, dialog handling, tray markers, and composers
 - [Snapchat account banner wait](snapchat-account-banner-wait.md) — wait indefinitely through recurring Camera banners; tap the profile avatar once they clear
