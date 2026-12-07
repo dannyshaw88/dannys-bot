@@ -1991,9 +1991,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   };
 
   // Mirror diagnostics go to both the per-device Debugging Log and the
-  // Windows Electron aura-farming-debug.log. Suppress routine startup chatter
-  // while idle, but preserve stalls and process exits: those contain the
-  // reason a real-device mirror is restarting or falling behind.
+  // Windows Electron aura-farming-debug.log. Keep the first startup milestones
+  // visible even when idle; suppress periodic health and repeated restart
+  // chatter so a normal manual mirror startup remains readable.
   const idleMirrorNoiseEvents = new Set([
     "client health",
   ]);
@@ -2336,6 +2336,15 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               from: typeof msg.from === "string" ? msg.from : "unknown",
               to: typeof msg.to === "string" ? msg.to : "unknown",
               reason: typeof msg.reason === "string" ? msg.reason : "unspecified",
+              clientElapsedMs: finiteNumber(msg.elapsedMs),
+              selectionElapsedMs: finiteNumber(msg.selectionElapsedMs),
+              canvasMountElapsedMs: finiteNumber(msg.canvasMountElapsedMs),
+              selectionToPaintMs: finiteNumber(msg.selectionToPaintMs),
+              canvasMountToPaintMs: finiteNumber(msg.canvasMountToPaintMs),
+              socketOpenToPaintMs: finiteNumber(msg.socketOpenToPaintMs),
+              firstBinaryToPaintMs: finiteNumber(msg.firstBinaryToPaintMs),
+              videoSize: typeof msg.videoSize === "string" ? msg.videoSize : null,
+              canvasSize: typeof msg.canvasSize === "string" ? msg.canvasSize : null,
               inboundBytes: finiteNumber(msg.inboundBytes),
               binaryMessages: finiteNumber(msg.binaryMessages),
               lastInboundAgeMs: finiteNumber(msg.lastInboundAgeMs),
@@ -2475,6 +2484,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           return false;
         };
         mirrorDiagnostic(serial, "screenrecord process starting", {
+          elapsedMs: elapsed(),
           restartCount,
           automationActive: automationCycleInProgress.has(serial),
           bitRate: 4_000_000,
@@ -2597,6 +2607,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             sawRealFrame = true;
             mirrorDiagnostic(serial, "screenrecord emitted first large video chunk", {
               chunkBytes: chunk.length,
+              restartCount,
               elapsedMs: elapsed(),
               processBytes: bytesTotal,
               sessionSourceBytes: sourceBytesTotal,
@@ -2775,6 +2786,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // second connection to the same device can never kill a sibling
       // session's own live screenrecord out from under it.
       if (!videoSessionActive.has(serial)) {
+        const staleCleanupStartedAt = Date.now();
         mirrorDiagnostic(serial, "checking for stale screenrecord process", { elapsedMs: elapsed() });
         try {
           const staleCleanup = await execFileP(adbPath, ["-s", serial, "shell", "pkill", "-f", "screenrecord"], {
@@ -2783,6 +2795,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           } as any);
           mirrorDiagnostic(serial, "stale screenrecord cleanup command completed", {
             elapsedMs: elapsed(),
+            durationMs: Date.now() - staleCleanupStartedAt,
             stdout: String(staleCleanup.stdout ?? "").trim().slice(0, 300),
             stderr: String(staleCleanup.stderr ?? "").trim().slice(0, 300),
           });
@@ -2790,6 +2803,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           // pkill's non-zero exit is expected when no stale screenrecord exists.
           mirrorDiagnostic(serial, "stale screenrecord cleanup command returned an error", {
             elapsedMs: elapsed(),
+            durationMs: Date.now() - staleCleanupStartedAt,
             error: error?.message ?? String(error),
             stderr: String(error?.stderr ?? "").trim().slice(0, 300),
           });

@@ -647,6 +647,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         from: statusRef.current,
         to: statusRef.current,
         reason: `first ${mode} frame painted`,
+        elapsedMs: Date.now() - sessionStartedAt,
         ...details,
       });
     };
@@ -673,6 +674,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         to: next,
         reason,
         elapsedMs: Date.now() - sessionStartedAt,
+        selectionElapsedMs: elapsedSinceSelectionMs(),
+        canvasMountElapsedMs: Math.round(performance.now() - canvasEffectStartedAtPerf),
       });
     };
 
@@ -992,6 +995,11 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
 
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
+      setTimeout(() => {
+        if (active && ws.readyState === WebSocket.CONNECTING) {
+          addLog(`[mirror] WebSocket handshake still pending after 2s; mode=${useVideoRef.current ? "h264" : "png"}, attempt=${attemptCount}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
+        }
+      }, 2_000);
 
       ws.onopen = () => {
         if (!active) { ws.close(); return; }
@@ -1012,7 +1020,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         }, 30_000);
         noFrameTimer = setTimeout(() => {
           if (!frameSeenRef.current && active) {
-            addLog(`[mirror] WebSocket stayed open for 10s without any binary video bytes; mode=${useVideoRef.current ? "h264" : "png"}, wsState=${ws.readyState}, sessionAgeMs=${Date.now() - socketOpenedAt}`);
+            addLog(`[mirror] WebSocket stayed open for 10s without any binary video bytes; mode=${useVideoRef.current ? "h264" : "png"}, wsState=${ws.readyState}, selectionToTimeoutMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, sessionAgeMs=${Date.now() - socketOpenedAt}`);
             setMirrorStatus("error", "no binary video bytes arrived within 10 seconds");
             // Force a fresh connection — the WS is live but sending nothing
             // (phone screen off, scrcpy not ready, etc.).  Close it so the
@@ -1029,7 +1037,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       };
 
       ws.onclose = (ev) => {
-        addLog(`[mirror] WebSocket closed; code=${ev.code}, reason="${ev.reason || "none"}", clean=${ev.wasClean}, mode=${useVideoRef.current ? "h264" : "png"}, openForMs=${socketOpenedAt ? Date.now() - socketOpenedAt : "not-opened"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}`);
+        addLog(`[mirror] WebSocket closed; code=${ev.code}, reason="${ev.reason || "none"}", clean=${ev.wasClean}, mode=${useVideoRef.current ? "h264" : "png"}, selectionToCloseMs=${elapsedSinceSelectionMs() ?? "unavailable"}, openForMs=${socketOpenedAt ? Date.now() - socketOpenedAt : "not-opened"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}`);
         if (noFrameTimer) { clearTimeout(noFrameTimer); noFrameTimer = null; }
         if (noDecodedFrameTimer) { clearTimeout(noDecodedFrameTimer); noDecodedFrameTimer = null; }
         if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
@@ -1044,7 +1052,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           try {
             const j = JSON.parse(ev.data as string);
             if (j.error) {
-              addLog(`[mirror] server error: ${j.error}; fatal=${!!j.fatal}, elapsedMs=${Date.now() - sessionStartedAt}`);
+              addLog(`[mirror] server error: ${j.error}; fatal=${!!j.fatal}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, elapsedMs=${Date.now() - sessionStartedAt}`);
               if (j.fatal && useVideoRef.current) {
                 // Video path unsupported on this device — drop to screenshot mode.
                 addLog("[mirror] server marked H.264 unavailable; switching to PNG screenshot mirroring");
