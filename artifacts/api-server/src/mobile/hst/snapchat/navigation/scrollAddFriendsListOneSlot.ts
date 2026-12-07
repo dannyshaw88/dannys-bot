@@ -160,9 +160,15 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
 }
 
 export function findFriendsRows(nodes: UiNode[]): UiNode[] {
+  const isFindFriendsLabel = (node: UiNode) =>
+    [node.text, node.desc].some(value => value.trim().toLocaleLowerCase() === "find friends");
   const heading = nodes.find(node =>
     shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => value.trim().toLocaleLowerCase() === "find friends"),
+    isFindFriendsLabel(node),
+  ) ?? nodes.find(node =>
+    !node.clickable &&
+    /(?:^|\.)TextView$/i.test(node.className) &&
+    isFindFriendsLabel(node),
   );
   const titleIndex = heading ? nodes.indexOf(heading) : -1;
   if (!heading || titleIndex < 0) return [];
