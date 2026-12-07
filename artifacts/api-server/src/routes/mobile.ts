@@ -2798,6 +2798,36 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               automationActive: automationCycleInProgress.has(serial),
               stderrTail: stderrOut.slice(-1200),
             });
+            // ADB's screenrecord can emit only its codec headers and then
+            // exit or stall without stderr. Capture Android's recent codec
+            // warnings at the failure point so OEM encoder/surface errors are
+            // visible in the device log. This is fire-and-forget and never
+            // delays the PNG fallback.
+            void execFileP(adbPath, [
+              "-s", serial, "shell", "logcat", "-d", "-t", "300", "-s",
+              "CCodec:W", "ACodec:W", "MediaCodec:W", "Codec2Client:W",
+              "OMXNodeInstance:W", "ScreenRecord:W",
+            ], {
+              encoding: "utf8",
+              timeout: 3000,
+            } as any).then((result: any) => {
+              const warningLines = String(result.stdout ?? "")
+                .split(/\r?\n/)
+                .map(line => line.trim())
+                .filter(line => line && /(error|fail|denied|unsupported|timeout|surface|codec)/i.test(line))
+                .slice(-8)
+                .map(line => line.slice(0, 360));
+              mirrorDiagnostic(serial, "Android codec warnings sampled after H.264 first-frame failure", {
+                restartCount,
+                warningCount: warningLines.length,
+                warningLines,
+              });
+            }).catch((error: any) => {
+              mirrorDiagnostic(serial, "Android codec warning sample failed", {
+                restartCount,
+                error: String(error?.message ?? error).slice(0, 500),
+              });
+            });
             if (ws.readyState === 1) {
               ws.send(JSON.stringify({ error: reason, fatal: true }));
               ws.close();
