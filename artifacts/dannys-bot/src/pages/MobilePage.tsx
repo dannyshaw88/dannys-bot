@@ -568,6 +568,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let clientHealthTimer: ReturnType<typeof setInterval> | null = null;
     let attemptCount = 0;
     let lastVideoResyncAt = 0;
+    let reconnectToPngImmediately = false;
     let waitingForKeyFrame = true;
     let decodeQueueHighSince = 0;
     const sessionStartedAt = Date.now();
@@ -1043,6 +1044,13 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
         closeDecoder();
         if (!active) return;
+        if (reconnectToPngImmediately && !useVideoRef.current) {
+          reconnectToPngImmediately = false;
+          addLog("[mirror] opening PNG fallback immediately after H.264 produced no first frame");
+          setMirrorStatus("connecting", "switching directly to PNG screenshot mirroring");
+          reconnectTimer = setTimeout(connect, 0);
+          return;
+        }
         setMirrorStatus("connecting", `WebSocket closed (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}); reconnecting`);
         reconnectTimer = setTimeout(connect, 2_000);
       };
@@ -1054,9 +1062,11 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             if (j.error) {
               addLog(`[mirror] server error: ${j.error}; fatal=${!!j.fatal}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, elapsedMs=${Date.now() - sessionStartedAt}`);
               if (j.fatal && useVideoRef.current) {
-                // Video path unsupported on this device — drop to screenshot mode.
+                // Video path failed before producing the first usable frame —
+                // drop to screenshot mode without the normal reconnect pause.
                 addLog("[mirror] server marked H.264 unavailable; switching to PNG screenshot mirroring");
                 useVideoRef.current = false;
+                reconnectToPngImmediately = true;
               }
               setMirrorStatus(
                 /screen is off|locked/i.test(j.error) ? "asleep" : "error",
