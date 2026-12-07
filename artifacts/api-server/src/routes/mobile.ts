@@ -2514,10 +2514,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // Stall threshold — three tiers:
         //
         //  1. No real frame yet: allow up to 10 s while display readiness is
-        //     unresolved, then give an awake panel 2.5 s to produce a frame.
-        //     A sleeping panel must not cause repeated restarts before wake
-        //     completes; once awake, switch to PNG rather than looping H.264
-        //     restarts that have only emitted codec headers.
+        //     unresolved. After wake, give the initial capture 2.5 s and its
+        //     one permitted retry 750 ms to produce a frame. A sleeping panel
+        //     must not cause repeated restarts before wake completes; once the
+        //     retry stalls, switch to PNG rather than looping H.264 restarts
+        //     that have only emitted codec headers.
         //
         //  2. Real frames were flowing + automation cycle is active:
         //     Wait 30 s.  UIAutomator accessibility dumps take 1–2 s each and
@@ -2531,10 +2532,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // remains as a fallback for non-IDR frame streams and transport chunks.
         const stallThresholdMs = () => {
           // Give the panel time to wake before restarting a capture that
-          // started concurrently. Once readiness completes, use a short,
-          // bounded first-frame deadline instead of another encoder restart.
+          // started concurrently. The first capture gets a short deadline;
+          // the one post-wake retry gets a shorter deadline because a stalled
+          // second encoder adds delay without helping a device that cannot
+          // produce its first frame from screenrecord.
           if (!sawRealFrame) {
-            return displayReadinessComplete && displayScreenOn === true ? 2_500 : 10_000;
+            if (!displayReadinessComplete || displayScreenOn !== true) return 10_000;
+            return displayReadinessRecoveryStarted ? 750 : 2_500;
           }
           // Real frames were flowing + automation active — UIAutomator dumps
           // can cause legitimate 3–5 s gaps between frames.  Wait patiently.
@@ -2754,8 +2758,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 return;
               }
             }
-            const firstFrameDeadlineMs =
-              displayReadinessComplete && displayScreenOn === true ? 2_500 : 10_000;
+            const firstFrameDeadlineMs = !displayReadinessComplete || displayScreenOn !== true
+              ? 10_000
+              : displayReadinessRecoveryStarted
+                ? 750
+                : 2_500;
             const reason = restartReason === "stall"
               ? `screenrecord produced no usable H.264 frame within ${firstFrameDeadlineMs}ms; switching to PNG`
               : `screenrecord exited before producing a usable H.264 frame; switching to PNG`;
