@@ -384,7 +384,7 @@ type PendingPin = {
   parentNode: InspectNode | null;
 };
 
-const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: string; live: boolean; automationActive?: boolean; phoneDims?: { w: number; h: number } | null; onLog?: (msg: string) => void; onDimensions?: (w: number, h: number) => void; inspectMode?: boolean; inspectNodes?: InspectNode[] | null; onInspectResult?: (r: InspectResult) => void; onHoverNode?: (n: InspectNode | null) => void; clickTestMode?: boolean; logRecMode?: boolean; logMarkers?: LogMarker[]; calibrationPosition?: CalibrationPosition; onExpectedTap?: (x: number, y: number, kind?: "expected" | "vicinity") => void; onStatusChange?: (status: MirrorStatus) => void }>(function LiveCanvas({ serial, live, automationActive = false, phoneDims, onLog, onDimensions, inspectMode, inspectNodes, onInspectResult, onHoverNode, clickTestMode, logRecMode, logMarkers, calibrationPosition, onExpectedTap, onStatusChange }, ref) {
+const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: string; live: boolean; selectionStartedAtPerf?: number | null; automationActive?: boolean; phoneDims?: { w: number; h: number } | null; onLog?: (msg: string) => void; onDimensions?: (w: number, h: number) => void; inspectMode?: boolean; inspectNodes?: InspectNode[] | null; onInspectResult?: (r: InspectResult) => void; onHoverNode?: (n: InspectNode | null) => void; clickTestMode?: boolean; logRecMode?: boolean; logMarkers?: LogMarker[]; calibrationPosition?: CalibrationPosition; onExpectedTap?: (x: number, y: number, kind?: "expected" | "vicinity") => void; onStatusChange?: (status: MirrorStatus) => void }>(function LiveCanvas({ serial, live, selectionStartedAtPerf = null, automationActive = false, phoneDims, onLog, onDimensions, inspectMode, inspectNodes, onInspectResult, onHoverNode, clickTestMode, logRecMode, logMarkers, calibrationPosition, onExpectedTap, onStatusChange }, ref) {
   const appCloseGestureRecorder = useAppCloseGestureRecorder();
   const appCloseGestureRecorderRef = useRef(appCloseGestureRecorder);
   appCloseGestureRecorderRef.current = appCloseGestureRecorder;
@@ -571,7 +571,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let waitingForKeyFrame = true;
     let decodeQueueHighSince = 0;
     const sessionStartedAt = Date.now();
+    const canvasEffectStartedAtPerf = performance.now();
     let socketOpenedAt = 0;
+    let firstBinaryAt = 0;
     let inboundBytes = 0;
     let binaryMessages = 0;
     let lastInboundAt = 0;
@@ -583,6 +585,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let lastMirrorEvidencePostAt = 0;
     let firstDataLogged = false;
     let firstDecodedFrameLogged = false;
+    let firstCanvasPaintLogged = false;
     let canvasUnavailableLogged = false;
 
     const diagnosticSnapshot = () => ({
@@ -614,6 +617,38 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           ...details,
         }));
       } catch { /* the socket close path records transport failures */ }
+    };
+
+    const elapsedSinceSelectionMs = () => {
+      const now = performance.now();
+      if (
+        selectionStartedAtPerf === null ||
+        !Number.isFinite(selectionStartedAtPerf) ||
+        selectionStartedAtPerf > now ||
+        now - selectionStartedAtPerf > 120_000
+      ) return null;
+      return Math.round(now - selectionStartedAtPerf);
+    };
+    const logFirstCanvasPaint = (mode: "h264" | "png", videoW: number, videoH: number) => {
+      if (firstCanvasPaintLogged) return;
+      firstCanvasPaintLogged = true;
+      const details = {
+        mode,
+        selectionToPaintMs: elapsedSinceSelectionMs(),
+        canvasMountToPaintMs: Math.round(performance.now() - canvasEffectStartedAtPerf),
+        socketOpenToPaintMs: socketOpenedAt ? Date.now() - socketOpenedAt : null,
+        firstBinaryToPaintMs: firstBinaryAt ? Date.now() - firstBinaryAt : null,
+        videoSize: `${videoW}x${videoH}`,
+        canvasSize: `${canvasRef.current?.width ?? 0}x${canvasRef.current?.height ?? 0}`,
+      };
+      addLog(`[mirror] first frame painted — ${JSON.stringify(details)}`);
+      sendClientReport("client-status", {
+        event: "first-frame-painted",
+        from: statusRef.current,
+        to: statusRef.current,
+        reason: `first ${mode} frame painted`,
+        ...details,
+      });
     };
 
     const setMirrorStatus = (next: MirrorStatus, reason: string) => {
@@ -655,6 +690,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       setMirrorStatus("waiting", "mirror was not requested (live=false)");
       return () => { active = false; };
     }
+    addLog(`[mirror] stream startup began — selectionToCanvasMs=${elapsedSinceSelectionMs() ?? "unavailable"} canvas=${canvasRef.current?.width ?? 0}x${canvasRef.current?.height ?? 0} webCodecs=${WEBCODECS_SUPPORTED} visibility=${document.visibilityState}`);
     if (/^adb-[\w.-]+\.?_adb-tls-connect\._tcp$/i.test(serial)) {
       const reason = "This slot uses a temporary Wi-Fi discovery name. Pair the phone to its original Phone Farm slot instead of mirroring this extra slot.";
       addLog(`[mirror] refusing unstable ADB mDNS slot serial=${serial}; ${reason}`);
@@ -865,6 +901,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           try {
             ctx.drawImage(frame, dx, dy, dw, dh);
             canvasDrawnFrames++;
+            logFirstCanvasPaint("h264", frame.displayWidth, frame.displayHeight);
           } catch (error: any) {
             decodeErrors++;
             addLog(`[mirror] decoded frame could not be painted to canvas: ${error?.message ?? String(error)}`);
@@ -933,6 +970,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       firstDecodedFrameLogged = false;
       canvasUnavailableLogged = false;
       socketOpenedAt = 0;
+      firstBinaryAt = 0;
       if (noFrameTimer) { clearTimeout(noFrameTimer); noFrameTimer = null; }
       if (noDecodedFrameTimer) { clearTimeout(noDecodedFrameTimer); noDecodedFrameTimer = null; }
       if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
@@ -940,6 +978,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       attemptCount++;
       const url = useVideoRef.current ? makeVideoWsUrl(serial) : makeWsUrl(serial);
       setMirrorStatus("connecting", `opening ${useVideoRef.current ? "H.264" : "PNG"} WebSocket attempt ${attemptCount}`);
+      addLog(`[mirror] opening ${useVideoRef.current ? "H.264" : "PNG"} WebSocket attempt ${attemptCount}; selectionToConnectMs=${elapsedSinceSelectionMs() ?? "unavailable"}; canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
 
       let ws: WebSocket;
       try {
@@ -957,7 +996,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       ws.onopen = () => {
         if (!active) { ws.close(); return; }
         socketOpenedAt = Date.now();
-        addLog(`[mirror] WebSocket open; mode=${useVideoRef.current ? "h264" : "png"}, attempt=${attemptCount}, waiting for first binary data`);
+        addLog(`[mirror] WebSocket open; mode=${useVideoRef.current ? "h264" : "png"}, attempt=${attemptCount}, selectionToOpenMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountToOpenMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, waiting for first binary data`);
         setMirrorStatus("waiting", `WebSocket open; waiting for first ${useVideoRef.current ? "H.264" : "PNG"} bytes`);
         sendClientReport("client-health", {
           reportReason: "socket-open",
@@ -1038,7 +1077,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         lastInboundAt = Date.now();
         if (!firstDataLogged) {
           firstDataLogged = true;
+          firstBinaryAt = Date.now();
           addLog(`[mirror] first binary data arrived ${socketOpenedAt ? Date.now() - socketOpenedAt : "unknown"}ms after WebSocket open; bytes=${messageBytes}, mode=${useVideoRef.current ? "h264" : "png"}`);
+          addLog(`[mirror] first binary timing; selectionToBinaryMs=${elapsedSinceSelectionMs() ?? "unavailable"}; canvasMountToBinaryMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
           noDecodedFrameTimer = setTimeout(() => {
             if (!active || decodedFrames > 0) return;
             const reason = `binary data arrived (${inboundBytes} bytes, ${binaryMessages} messages) but no ${useVideoRef.current ? "H.264 frame" : "PNG image"} decoded within 10 seconds`;
@@ -1109,6 +1150,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
                 try {
                   ctx.drawImage(img, dx, dy, dw, dh);
                   canvasDrawnFrames++;
+                  logFirstCanvasPaint("png", img.naturalWidth, img.naturalHeight);
                   screenVisible = reportMirrorFrameEvidence(canvas, img.naturalWidth, img.naturalHeight);
                 } catch (error: any) {
                   decodeErrors++;
@@ -1131,7 +1173,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             lastDecodedAtRef.current = Date.now();
             if (!firstDecodedFrameLogged) {
               firstDecodedFrameLogged = true;
-              addLog(`[mirror] first PNG image decoded and painted ${socketOpenedAt ? Date.now() - socketOpenedAt : "unknown"}ms after WebSocket open; ${img.naturalWidth}x${img.naturalHeight}`);
               if (noDecodedFrameTimer) {
                 clearTimeout(noDecodedFrameTimer);
                 noDecodedFrameTimer = null;
@@ -3619,7 +3660,7 @@ function ManualPhoneMediaPanel({ serial, onLog, open, onClose }: { serial: strin
   );
 }
 
-const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; idx: number; onLog?: (msg: string) => void; onDimensions?: (w: number, h: number) => void; live: boolean; manualLive: boolean; automationActive?: boolean; onPower: () => void; phoneDims: { w: number; h: number } | null; paneSize: { w: number; h: number } | null; inspectMode?: boolean; logRecMode?: boolean; logMarkers?: LogMarker[]; onExpectedTap?: (x: number, y: number, kind?: "expected" | "vicinity") => void; custom: SlotCustomization; onCustomChange: (c: SlotCustomization) => void }>(function PhoneSlot({ phone, idx, onLog, onDimensions, live, manualLive, automationActive = false, onPower, phoneDims, paneSize, inspectMode = false, logRecMode, logMarkers, onExpectedTap, custom, onCustomChange }, ref) {
+const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; idx: number; selectionStartedAtPerf: number | null; onLog?: (msg: string) => void; onDimensions?: (w: number, h: number) => void; live: boolean; manualLive: boolean; automationActive?: boolean; onPower: () => void; phoneDims: { w: number; h: number } | null; paneSize: { w: number; h: number } | null; inspectMode?: boolean; logRecMode?: boolean; logMarkers?: LogMarker[]; onExpectedTap?: (x: number, y: number, kind?: "expected" | "vicinity") => void; custom: SlotCustomization; onCustomChange: (c: SlotCustomization) => void }>(function PhoneSlot({ phone, idx, selectionStartedAtPerf, onLog, onDimensions, live, manualLive, automationActive = false, onPower, phoneDims, paneSize, inspectMode = false, logRecMode, logMarkers, onExpectedTap, custom, onCustomChange }, ref) {
   const liveCanvasRef = useRef<LiveCanvasHandle>(null);
   // Re-exposes LiveCanvas's own handle so the page-level Log tab (rendered
   // as a sibling, not a child, of this slot) can read the mirror's live
@@ -4054,6 +4095,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
             ref={liveCanvasRef}
             serial={phone.serial}
             live={live}
+            selectionStartedAtPerf={selectionStartedAtPerf}
             automationActive={automationActive}
             phoneDims={phoneDims}
             onLog={onLog}
@@ -14006,6 +14048,13 @@ export function MobilePage() {
   const targetSerial = params.serial ? decodeURIComponent(params.serial) : null;
   const devicePageStartedAtRef = useRef(performance.now());
   const previousTargetSerialRef = useRef<string | null>(targetSerial);
+  const farmDeviceSelectionStartedAtPerfRef = useRef<number | null>(null);
+  if (targetSerial && farmDeviceSelectionStartedAtPerfRef.current === null) {
+    const startedAt = Number(sessionStorage.getItem("mobile_device_nav_started_at"));
+    if (Number.isFinite(startedAt) && startedAt > 0 && startedAt <= performance.now()) {
+      farmDeviceSelectionStartedAtPerfRef.current = startedAt;
+    }
+  }
   useEffect(() => {
     const started = Number(sessionStorage.getItem("mobile_device_nav_started_at"));
     const navigationMs = Number.isFinite(started) && started > 0
@@ -14359,7 +14408,9 @@ export function MobilePage() {
   const navigateFarmDevice = (direction: -1 | 1) => {
     const serial = adjacentFarmDevice(farmNavigationDevices, targetSerial, direction);
     if (!serial) return;
-    sessionStorage.setItem("mobile_device_nav_started_at", String(performance.now()));
+    const selectionStartedAt = performance.now();
+    farmDeviceSelectionStartedAtPerfRef.current = selectionStartedAt;
+    sessionStorage.setItem("mobile_device_nav_started_at", String(selectionStartedAt));
     sessionStorage.setItem("mobile_autopower_serial", serial);
     setOpenAccountSlot(null);
     setLocation(`/mobile/farm/${encodeURIComponent(serial)}?autopower=1`);
@@ -14488,6 +14539,9 @@ export function MobilePage() {
                   key={i}
                   phone={phone}
                   idx={i}
+                  selectionStartedAtPerf={targetSerial && targetSerial === phone?.serial
+                    ? farmDeviceSelectionStartedAtPerfRef.current
+                    : null}
                   onLog={addLog}
                   onDimensions={handlePhoneDimensions}
                   phoneDims={phoneDims}

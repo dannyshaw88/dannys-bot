@@ -1996,6 +1996,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   // reason a real-device mirror is restarting or falling behind.
   const idleMirrorNoiseEvents = new Set([
     "client health",
+  ]);
+  const repeatableMirrorStartupEvents = new Set([
     "screenrecord process starting",
     "screenrecord emitted first stdout bytes",
     "screenrecord emitted first large video chunk",
@@ -2006,6 +2008,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     details: Record<string, unknown> = {},
   ): void => {
     if (!automationCycleInProgress.has(serial) && idleMirrorNoiseEvents.has(event)) return;
+    if (
+      !automationCycleInProgress.has(serial) &&
+      repeatableMirrorStartupEvents.has(event) &&
+      Number(details.restartCount ?? 0) > 0
+    ) return;
     const summary = Object.entries(details)
       .map(([key, value]) => `${key}=${JSON.stringify(value) ?? String(value)}`)
       .join(" ");
@@ -2043,8 +2050,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         typeof value === "number" && Number.isFinite(value) ? value : null;
       mirrorDiagnostic(serial, "video WebSocket accepted", { wsReadyState: ws.readyState });
 
+      const toolsetStartedAt = Date.now();
       const tools = await android.detectToolsetAsync();
       const adbPath = tools.adb.path;
+      mirrorDiagnostic(serial, "ADB toolset detection completed", {
+        elapsedMs: elapsed(),
+        durationMs: Date.now() - toolsetStartedAt,
+        adbFound: !!adbPath,
+      });
       if (!adbPath) {
         mirrorDiagnostic(serial, "ADB unavailable; video session cannot start");
         ws.send(JSON.stringify({ error: "ADB not found on this machine" }));
@@ -2117,9 +2130,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // report noisy asleep/error states in the middle of otherwise healthy
       // automation.
       let initialWakeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+      const screenTimeoutLeaseStartedAt = Date.now();
       try {
         screenTimeoutLease = await android.beginScreenTimeoutLease(serial);
         mirrorDiagnostic(serial, "screen timeout lease acquired", {
+          elapsedMs: elapsed(),
+          durationMs: Date.now() - screenTimeoutLeaseStartedAt,
           timeoutChanged: screenTimeoutLease.changed,
           previousTimeoutMs: screenTimeoutLease.previousTimeoutMs,
           effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
@@ -2134,6 +2150,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       } catch (error) {
         logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout");
         mirrorDiagnostic(serial, "could not extend screen timeout", {
+          elapsedMs: elapsed(),
+          durationMs: Date.now() - screenTimeoutLeaseStartedAt,
           error: error instanceof Error ? error.message : String(error),
         });
       }
@@ -2156,9 +2174,14 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // If the wake remains unverified, keep the existing stream recovery path
       // and report the screen state instead of aborting the mirror.
       const displayReadinessPromise = (async () => {
+        const readinessStartedAt = Date.now();
+        const screenProbeStartedAt = Date.now();
         const screenOnBefore = await android.isScreenOn(serial).catch(() => null);
+        const screenProbeDurationMs = Date.now() - screenProbeStartedAt;
         displayScreenOn = screenOnBefore;
+        let wakeDurationMs = 0;
         if (screenOnBefore !== true) {
+          const wakeStartedAt = Date.now();
           try {
             const wakeResult = await android.wakeScreenVerified(serial);
             displayScreenOn = wakeResult.screenOn;
@@ -2166,12 +2189,17 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           } catch (error: any) {
             wakeScreenError = error?.message ?? String(error);
             displayScreenOn = await android.isScreenOn(serial).catch(() => null);
+          } finally {
+            wakeDurationMs = Date.now() - wakeStartedAt;
           }
         }
         displayReadinessComplete = true;
         rearmCurrentInitialStall?.();
         mirrorDiagnostic(serial, "display readiness check completed before stream start", {
           elapsedMs: elapsed(),
+          durationMs: Date.now() - readinessStartedAt,
+          screenProbeDurationMs,
+          wakeDurationMs,
           screenOnBefore,
           screenOnAfterWake: displayScreenOn,
           wakePowerFallbackUsed,
