@@ -7,24 +7,32 @@ export function isSixPlusNewSnapsLabel(value: string): boolean {
 }
 
 export function isNewFriendChatStatus(value: string): boolean {
-  // Snapchat sometimes combines this visible status with other accessibility
-  // text, so normalize spacing and match the status within the full label.
+  // Snapchat exposes decorative symbols around these labels on some builds,
+  // and "Double-tap" is hyphenated. Keep the hyphen inside the status phrase
+  // instead of treating it as a boundary between unrelated labels.
   const normalized = value
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   return normalized
-    .split(/[|,:;·•–—-]+/)
-    .map(part => part.trim().replace(/[.!?]+$/, ""))
-    .some(part => /^(?:double\s+tap\s+to\s+snap|you\s+are\s+now\s+friends)$/i.test(part));
+    .split(/[|,:;·•–—]+/)
+    .map(part => part
+      .trim()
+      .replace(/^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu, "")
+      .replace(/\s+/g, " "))
+    .some(part => /^(?:double[\s-]+tap\s+to\s+snap|you\s+are\s+now\s+friends)$/i.test(part));
 }
 
 export function stripNewFriendStatusFromContactLabel(value: string): string {
+  const statusPattern = new RegExp(
+    String.raw`[\s,;:|·•–—\p{P}\p{S}]*\b(?:double[\s-]+tap\s+to\s+snap|you\s+are\s+now\s+friends)\b[\s,;:|·•–—\p{P}\p{S}]*`,
+    "giu",
+  );
   return value
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .replace(/[\s,;:|·•–—-]*(?:\bdouble\s+tap\s+to\s+snap\b|\byou\s+are\s+now\s+friends\b)[\s,;:|·•–—-]*/gi, " ")
+    .replace(statusPattern, " ")
     .replace(/\s+/g, " ")
     .trim();
 }

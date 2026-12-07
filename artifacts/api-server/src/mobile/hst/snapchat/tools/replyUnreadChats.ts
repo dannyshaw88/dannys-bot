@@ -498,6 +498,25 @@ function unreadChatRows(
 
 function newFriendStatusScanDiagnostics(nodes: UiNode[]) {
   const rowMarkers = nodes.filter(node => /ff_item/i.test(shortResourceId(node)));
+  const rowSamples = rowMarkers.slice(0, 8).map(marker => {
+    const rowNodes = nodes.filter(node =>
+      node.bounds[0] >= marker.bounds[0] &&
+      node.bounds[1] >= marker.bounds[1] &&
+      node.bounds[2] <= marker.bounds[2] &&
+      node.bounds[3] <= marker.bounds[3],
+    );
+    const labels = [...new Set(rowNodes
+      .flatMap(node => [node.text, node.desc])
+      .map(label => label.trim())
+      .filter(Boolean))]
+      .slice(0, 8);
+    return {
+      resourceId: shortResourceId(marker),
+      className: marker.className.split(".").pop() ?? marker.className,
+      bounds: marker.bounds,
+      labels,
+    };
+  });
   const statusSignals = nodes
     .filter(node => isNewFriendChatStatus(node.text) || isNewFriendChatStatus(node.desc))
     .slice(0, 8)
@@ -539,7 +558,7 @@ function newFriendStatusScanDiagnostics(nodes: UiNode[]) {
         nearbyLabels,
       };
     });
-  return { rowMarkerCount: rowMarkers.length, statusSignals };
+  return { rowMarkerCount: rowMarkers.length, rowSamples, statusSignals };
 }
 
 async function openUnreadChatFromLiveList(
@@ -1074,7 +1093,8 @@ async function runReplyUnreadChatsAttempt(
       context.onLog(
         `Reply to Unread Chats: [NEW-FRIEND-SCAN] no contact row matched; ` +
         `${diagnostics.statusSignals.length} accessible status signal(s), ` +
-        `${diagnostics.rowMarkerCount} row marker(s): ${JSON.stringify(diagnostics.statusSignals)}.`,
+        `${diagnostics.rowMarkerCount} row marker(s); statusSignals=${JSON.stringify(diagnostics.statusSignals)} ` +
+        `rowSamples=${JSON.stringify(diagnostics.rowSamples)}.`,
       );
     }
     if (!row) {
@@ -1127,7 +1147,8 @@ async function runReplyUnreadChatsAttempt(
           context.onLog(
             `Reply to Unread Chats: [NEW-FRIEND-SCAN] All list had no matched contact row; ` +
             `${diagnostics.statusSignals.length} accessible status signal(s), ` +
-            `${diagnostics.rowMarkerCount} row marker(s): ${JSON.stringify(diagnostics.statusSignals)}.`,
+            `${diagnostics.rowMarkerCount} row marker(s); statusSignals=${JSON.stringify(diagnostics.statusSignals)} ` +
+            `rowSamples=${JSON.stringify(diagnostics.rowSamples)}.`,
           );
         }
         newFriendMode = true;
