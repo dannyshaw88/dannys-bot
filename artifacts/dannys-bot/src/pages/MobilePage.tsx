@@ -3708,63 +3708,11 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
   const scanImgRef  = useRef<HTMLImageElement>(null);
   const pinInputRef = useRef<HTMLInputElement>(null);
 
-  const allContactsInspectSummary = useMemo(() => {
-    if (!inspectNodes?.some(node => /^all\s+contacts$/i.test(node.text.trim()))) return null;
-    const friendHeading = inspectNodes.find(node =>
-      /^already on snapchat$/i.test(node.text.trim() || node.contentDesc.trim()),
-    );
-    const inviteHeading = inspectNodes.find(node =>
-      /^invite to snapchat$/i.test(node.text.trim() || node.contentDesc.trim()),
-    );
-    const friendStartY = friendHeading?.boundsRaw[3] ?? null;
-    const inviteStartY = inviteHeading?.boundsRaw[1] ?? Number.POSITIVE_INFINITY;
-    const isFriendSectionNode = (node: InspectNode) =>
-      friendStartY !== null &&
-      node.boundsRaw[3] > friendStartY &&
-      node.boundsRaw[1] < inviteStartY;
-    const isAddLabel = (node: InspectNode) =>
-      /^add$/i.test(node.text.trim()) || /^add$/i.test(node.contentDesc.trim());
-    const isAddPlaceholder = (node: InspectNode) =>
-      /^(?:add_button|add button)$/i.test(node.text.trim() || node.contentDesc.trim());
-    const rowCount = (nodes: InspectNode[]) => new Set(
-      nodes.map(node => node.parentIndex ?? node.index ?? `node-${node.boundsRaw.join(",")}`),
-    ).size;
-    const friendNodes = inspectNodes.filter(isFriendSectionNode);
-    const inviteNodes = inviteHeading
-      ? inspectNodes.filter(node => node.boundsRaw[1] >= inviteHeading.boundsRaw[3])
-      : [];
-    const friendAddLabels = friendNodes.filter(isAddLabel);
-    const friendPlaceholders = friendNodes.filter(isAddPlaceholder);
-    const invitePlaceholders = inviteNodes.filter(isAddPlaceholder);
-    const friendClickableNodeCount = friendNodes.filter(node => node.clickable).length;
-    const clickablePlaceholderCount = friendPlaceholders.filter(node => node.clickable).length;
-    return {
-      friendStartY,
-      inviteStartY,
-      hasFriendHeading: !!friendHeading,
-      hasInviteHeading: !!inviteHeading,
-      friendRowCount: rowCount([...friendAddLabels, ...friendPlaceholders]),
-      actionLabelCount: rowCount(friendAddLabels),
-      placeholderCount: rowCount(friendPlaceholders),
-      invitePlaceholderCount: rowCount(invitePlaceholders),
-      friendClickableNodeCount,
-      clickablePlaceholderCount,
-    };
-  }, [inspectNodes]);
-
   const visibleInspectNodes = useMemo(() => {
     if (!inspectNodes) return [];
     const query = inspectFilter.trim().toLocaleLowerCase();
     if (!query) return inspectNodes;
-    const addSearchOnAllContacts = !!allContactsInspectSummary && query.includes("add");
-    const inFriendAddSection = (node: InspectNode) =>
-      allContactsInspectSummary?.hasFriendHeading === true &&
-      allContactsInspectSummary.friendStartY !== null &&
-      node.boundsRaw[3] > allContactsInspectSummary.friendStartY &&
-      node.boundsRaw[1] < allContactsInspectSummary.inviteStartY;
-    const searchNodes = addSearchOnAllContacts
-      ? inspectNodes.filter(inFriendAddSection)
-      : inspectNodes;
+    const searchNodes = inspectNodes;
     const byIndex = new Map(inspectNodes.map(node => [node.index, node]));
     const included = new Set<number>();
     const includeAncestors = (node: InspectNode) => {
@@ -3794,7 +3742,7 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
       }
     }
     return inspectNodes.filter(node => node.index !== undefined && included.has(node.index));
-  }, [inspectNodes, inspectFilter, allContactsInspectSummary]);
+  }, [inspectNodes, inspectFilter]);
 
   // Auto-fetch the full accessibility tree whenever inspect mode is entered.
   useEffect(() => {
@@ -4220,37 +4168,6 @@ const PhoneSlot = React.forwardRef<PhoneSlotHandle, { phone: UsbPhone | null; id
             )}
             {!inspectLoading && inspectNodes && inspectNodes.length > 0 && (
               <div ref={treeRef} className="flex-1 min-h-0 overflow-y-auto">
-                {allContactsInspectSummary && (
-                  <div className="sticky top-0 z-10 px-2 py-1 border-b border-amber-400/20 bg-amber-950/90 text-[7px] text-amber-100/80">
-                    <div className="font-bold text-amber-200">All Contacts hierarchy inspection</div>
-                    <div>
-                      Captured “Already on Snapchat” rows: {allContactsInspectSummary.friendRowCount}
-                      {" · "}
-                      actual Add-label rows: {allContactsInspectSummary.actionLabelCount}
-                      {" · "}
-                      add_button placeholder rows: {allContactsInspectSummary.placeholderCount}
-                      {" · "}
-                      clickable nodes in section: {allContactsInspectSummary.friendClickableNodeCount}
-                      {" · "}
-                      clickable placeholders: {allContactsInspectSummary.clickablePlaceholderCount}
-                      {" · "}
-                      {allContactsInspectSummary.hasInviteHeading
-                        ? `Invite-only placeholders excluded: ${allContactsInspectSummary.invitePlaceholderCount}`
-                        : "Invite section not present in this captured tree"}
-                    </div>
-                    {allContactsInspectSummary.friendClickableNodeCount === 0 && (
-                      <div>This capture has no clickable accessibility nodes in the “Already on Snapchat” rows. The visible Add controls are not exposed as tappable nodes in this tree.</div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setInspectFilter("add")}
-                      disabled={!allContactsInspectSummary.hasFriendHeading}
-                      className="mt-0.5 rounded border border-amber-300/20 px-1.5 py-0.5 text-[7px] text-amber-200 hover:bg-amber-400/10"
-                    >
-                      Find Add nodes in Already on Snapchat
-                    </button>
-                  </div>
-                )}
                 {inspectFilter.trim() && (
                     <div className="px-2 py-0.5 bg-blue-950/90 text-[7px] text-blue-200/70">
                     Showing {visibleInspectNodes.length} of {inspectNodes.length} nodes with matching parents and siblings
@@ -6736,7 +6653,6 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "delay", label: "Delay between actions (s)", fields: ["delayMinSeconds", "delayMaxSeconds"] },
     { key: "maxFollows", label: "Max Follows", fields: ["maxFollowsEnabled", "maxFollowsMin", "maxFollowsMax"] },
     { key: "skipAdded", label: "Skip Added", fields: ["skipAdded"] },
-    { key: "fromAllContacts", label: "From All Contacts", fields: ["fromAllContacts"] },
     { key: "dismissNonEnglish", label: "Dismiss Non-English", fields: ["dismissNonEnglish"] },
     {
       key: "avoidUsersContaining",

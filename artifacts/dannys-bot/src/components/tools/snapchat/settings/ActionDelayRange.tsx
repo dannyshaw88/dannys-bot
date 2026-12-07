@@ -24,7 +24,7 @@ export function ActionDelayRange({
         type="number"
         min={1}
         aria-label="Minimum seconds between actions"
-        className="box-content w-[6ch] h-7 px-1 text-center text-xs"
+        className="box-content w-[3ch] h-7 px-1 text-center text-xs"
         value={clampSeconds(minSeconds)}
         onChange={event => onChange({ delayMinSeconds: clampSeconds(Number(event.target.value)) })}
         disabled={disabled}
@@ -34,7 +34,7 @@ export function ActionDelayRange({
         type="number"
         min={1}
         aria-label="Maximum seconds between actions"
-        className="box-content w-[6ch] h-7 px-1 text-center text-xs"
+        className="box-content w-[3ch] h-7 px-1 text-center text-xs"
         value={clampSeconds(maxSeconds)}
         onChange={event => onChange({ delayMaxSeconds: clampSeconds(Number(event.target.value)) })}
         disabled={disabled}

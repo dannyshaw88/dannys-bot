@@ -130,3 +130,11 @@ In the From All Contacts route, Skip Added and Avoid Users Containing are skip d
 **Why:** The user explicitly clarified on 2026-12-06 that All Contacts must move down by swiping past each processed/skipped user, with no dismissal action.
 
 **How to apply:** Detect the live All Contacts page and its `scrollable=true` RecyclerView. Place the upward gesture in a live, unobstructed horizontal strip above all contact rows, using fresh bounds and the measured next-row delta; never swipe down a contact row or fall back to a row-side gutter. Re-read the exact next row after the swipe and stop if the target cannot be verified. All Contacts may expose an `add_button` node whose bounds are on the avatar/name side; never use that node's X or Y as the tap point. Measure the Add button width and right inset inside a live Find Friends row, apply those measurements to the current All Contacts row's right edge and vertical center, then scale that point from the live UI-tree root bounds into the device's reported screen dimensions before dispatching input. If the coordinate spaces cannot be matched, refuse the tap. If a row is not identified in one snapshot, do not label it removed. Count a single dispatched Add even when its row remains unchanged. Preserve the normal Find Friends route when All Contacts is not selected.
+
+### All Contacts route retired
+
+Add Friends now uses only the normal Find Friends suggestions route. Do not restore a From All Contacts toggle, navigation branch, row parser, tap fallback, or Copy Settings option.
+
+**Why:** The user explicitly retired this option after repeated unsuccessful attempts and judged it unusable.
+
+**How to apply:** Keep the All Contacts-specific guidance above as historical context only; it no longer authorizes behavior. Preserve the normal Find Friends Add, Skip, Dismiss, and scroll handling.

@@ -134,7 +134,7 @@
 - [Idle phone-mirror log volume](idle-phone-mirror-log-volume.md) — suppress routine mirror heartbeats and restart chatter while automation is idle; preserve active-cycle diagnostics and real errors
 - [Uncapped quantity maxima](uncapped-quantity-maxima.md) — count/amount maxima stay uncapped while numeric settings fields remain fixed at 3 characters wide
 - [Snapchat tool notes](additional-memory-pointers.md) — history identity, Luna typing, upload/view-snaps taps, recovery ordering, permission and call prompts grouped there
-- [Snapchat Add Friends scrolling](snapchat-add-friends-confirmation.md) — in All Contacts, swipe through a live clear header lane above rows, never over a contact
+- [Snapchat Add Friends scrolling](snapchat-add-friends-confirmation.md) — keep Add Friends on Find Friends; the All Contacts option and route are retired
 - [Snapchat sign-up test input](snapchat-signup-no-adb.md) — distinguish accessibility actions from UiAutomator2 taps; bundle the runner for Windows and keep the test one-shot
 - [Snapchat reply identity gate](snapchat-reply-identity-gate.md) — identity is the profile @username; never let MIUI's full-screen system window define the header band
 - [Snapchat markerless profile check](snapchat-tool-isolation.md) — after a live avatar tap, an exact visible slot handle may confirm an older profile tree; mismatches never authorize logout

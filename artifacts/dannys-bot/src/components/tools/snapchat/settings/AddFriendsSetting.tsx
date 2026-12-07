@@ -61,19 +61,8 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
             disabled={loading || !value.enabled}
             onChange={onUpdate}
           />
-        </>
-      }
-      childrenBelow={
-        <div className="ml-[163px] min-w-0">
-          <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
-            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
-              <input type="checkbox" checked={value.fromAllContacts === true}
-                onChange={event => onUpdate({ fromAllContacts: event.target.checked })}
-                disabled={loading || !value.enabled} className="h-3 w-3 accent-primary"
-                data-testid="checkbox-from-all-contacts" />
-              From All Contacts
-            </label>
-            <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
+          <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+            <label className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground cursor-pointer select-none">
               <input type="checkbox" checked={value.maxFollowsEnabled ?? false}
                 onChange={event => onUpdate({ maxFollowsEnabled: event.target.checked })}
                 disabled={loading || !value.enabled} className="h-3 w-3 accent-primary"
@@ -86,13 +75,19 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMin: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
               data-testid="input-max-follows-min" />
-            <span className="text-[10px] text-muted-foreground">–</span>
+            <span className="text-xs text-muted-foreground">–</span>
             <input type="number" min={0} aria-label="Max Follows maximum" title="Maximum daily follows"
               className="box-content w-[3ch] h-7 rounded border bg-background px-1 text-center text-xs"
               value={value.maxFollowsMax ?? 100}
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
               data-testid="input-max-follows-max" />
+          </div>
+        </>
+      }
+      childrenBelow={
+        <div className="ml-[163px] min-w-0">
+          <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
             <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input
                 type="checkbox"
