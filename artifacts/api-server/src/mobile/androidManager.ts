@@ -11450,10 +11450,54 @@ export async function pushFileToDevice(
     }
     if (onDiagnostic && scan) {
       await checkDeviceFile(true, fileSize);
+      const mediaIndexDiagnosticStartedAt = Date.now();
+      const scheduleMediaIndexRecheck = (checkNumber: number, delayMs: number) => {
+        const timer = setTimeout(() => {
+          const checkStartedAt = Date.now();
+          report("media-index-recheck-started", {
+            devicePath,
+            checkNumber,
+            checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
+          });
+          void queryMediaStoreFileOnce(serial, devicePath)
+            .then(result => {
+              if (result.found) {
+                report("media-index-row-found", {
+                  devicePath,
+                  uri: result.uri,
+                  checkNumber,
+                  checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
+                  output: safeAdbOutput(result.output) || "(no output)",
+                });
+                return;
+              }
+              report("media-index-still-empty", {
+                devicePath,
+                uri: result.uri,
+                checkNumber,
+                checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
+                queryDurationMs: Date.now() - checkStartedAt,
+                output: safeAdbOutput(result.output) || "(no output)",
+              });
+              if (checkNumber === 1) scheduleMediaIndexRecheck(2, 20_000);
+            })
+            .catch(error => {
+              report("media-index-recheck-failed", {
+                devicePath,
+                checkNumber,
+                checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
+                queryDurationMs: Date.now() - checkStartedAt,
+                error: safeError(error),
+              });
+              if (checkNumber === 1) scheduleMediaIndexRecheck(2, 20_000);
+            });
+        }, delayMs);
+        timer.unref?.();
+      };
       report("media-index-query-scheduled", {
         devicePath,
         delayMs: 2_000,
-        note: "single read-only MediaStore lookup; transfer does not wait for the result",
+        note: "read-only MediaStore lookup plus delayed follow-up checks; transfer does not wait for results",
       });
       const mediaIndexTimer = setTimeout(() => {
         report("media-index-query-started", { devicePath });
@@ -11469,12 +11513,14 @@ export async function pushFileToDevice(
               uri: result.uri,
               output: safeAdbOutput(result.output) || "(no output)",
             });
+            if (!result.found) scheduleMediaIndexRecheck(1, 8_000);
           })
           .catch(error => {
             report("media-index-query-failed", {
               devicePath,
               error: safeError(error),
             });
+            scheduleMediaIndexRecheck(1, 8_000);
           });
         void queryNoMediaMarkersOnce(serial)
           .then(result => {
