@@ -11459,7 +11459,12 @@ export async function pushFileToDevice(
         report("media-index-query-started", { devicePath });
         void queryMediaStoreFileOnce(serial, devicePath)
           .then(result => {
-            report(result.found ? "media-index-row-found" : "media-index-row-not-found", {
+            const stage = result.found
+              ? "media-index-row-found"
+              : result.output.trim()
+                ? "media-index-row-not-found"
+                : "media-index-query-empty-output";
+            report(stage, {
               devicePath,
               uri: result.uri,
               output: safeAdbOutput(result.output) || "(no output)",
@@ -11467,6 +11472,21 @@ export async function pushFileToDevice(
           })
           .catch(error => {
             report("media-index-query-failed", {
+              devicePath,
+              error: safeError(error),
+            });
+          });
+        void queryNoMediaMarkersOnce(serial)
+          .then(result => {
+            report("media-scan-exclusion-check-complete", {
+              devicePath,
+              presentPaths: result.presentPaths,
+              absentPaths: result.absentPaths,
+              output: safeAdbOutput(result.output) || "(no output)",
+            });
+          })
+          .catch(error => {
+            report("media-scan-exclusion-check-failed", {
               devicePath,
               error: safeError(error),
             });
@@ -11605,6 +11625,35 @@ async function queryMediaStoreFileOnce(
     line.trim().startsWith("Row:") && line.includes(`_display_name=${displayName}`),
   );
   return { found, uri, output: output.trim() };
+}
+
+/** Checks read-only whether Android's scanner is excluded from the photo path. */
+async function queryNoMediaMarkersOnce(
+  serial: string,
+): Promise<{ presentPaths: string[]; absentPaths: string[]; output: string }> {
+  const tools = detectToolset();
+  const adb = requireTool(tools.adb, "adb");
+  const paths = [
+    "/sdcard/.nomedia",
+    "/sdcard/DCIM/.nomedia",
+    "/sdcard/DCIM/Camera/.nomedia",
+  ];
+  const remoteCommand =
+    'for path in /sdcard/.nomedia /sdcard/DCIM/.nomedia /sdcard/DCIM/Camera/.nomedia; do ' +
+    'if [ -f "$path" ]; then echo "present:$path"; else echo "absent:$path"; fi; done';
+  const output = await runAdbStrict(adb, ["-s", serial, "shell", remoteCommand], 3_000);
+  const presentPaths: string[] = [];
+  const absentPaths: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("present:")) presentPaths.push(trimmed.slice("present:".length));
+    if (trimmed.startsWith("absent:")) absentPaths.push(trimmed.slice("absent:".length));
+  }
+  return {
+    presentPaths: presentPaths.filter(value => paths.includes(value)),
+    absentPaths: absentPaths.filter(value => paths.includes(value)),
+    output: output.trim(),
+  };
 }
 
 /** Reads the MediaStore row created by the media scanner for a device file. */
