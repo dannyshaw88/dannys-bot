@@ -206,6 +206,9 @@ try {
   assert(onlyMatchingWord.done.logs.some(line =>
     line.includes("Only Users Containing is active with 1 word(s)."),
   ));
+  assert(onlyMatchingWord.done.logs.some(line =>
+    line.includes('Only Users Containing matched “es 11” in “Yes 119” for Yes 119.'),
+  ), "An accepted contact must log the exact configured substring and the identity text it matched.");
   console.log("PASS: Only Users Containing uses case-insensitive substring matching.");
 
   const unrelatedUsername = {

@@ -361,10 +361,18 @@ async function runAddFriendsFromList(
     );
     return match?.label;
   };
-  const matchesOnlyUsersContaining = (selectedFriend: { identityText: string[] }): boolean =>
-    !onlyUsersContainingEnabled || onlyUsersContainingTerms.some(term =>
-      selectedFriend.identityText.some(value => normalizeFriendDisplayName(value).includes(term)),
-    );
+  const getOnlyUsersContainingMatch = (
+    selectedFriend: { identityText: string[] },
+  ): { term: string; identity: string } | undefined => {
+    if (!onlyUsersContainingEnabled) return undefined;
+    for (const term of onlyUsersContainingTerms) {
+      const identity = selectedFriend.identityText.find(value =>
+        normalizeFriendDisplayName(value).includes(term),
+      );
+      if (identity) return { term, identity };
+    }
+    return undefined;
+  };
   const getNonEnglishLetter = (selectedFriend: { identityText: string[] }): string | undefined =>
     selectedFriend.identityText
       .flatMap(value => [...value.normalize("NFKC")])
@@ -558,7 +566,7 @@ async function runAddFriendsFromList(
       )) break;
       continue;
     }
-    if (!matchesOnlyUsersContaining(selected)) {
+    if (onlyUsersContainingEnabled && !getOnlyUsersContainingMatch(selected)) {
       if (!await dismissSuggestion(
         state,
         selected,
@@ -596,6 +604,15 @@ async function runAddFriendsFromList(
     }
     state = positioned.state;
     selected = positioned.selected;
+    const onlyUsersContainingMatch = getOnlyUsersContainingMatch(selected);
+    if (onlyUsersContainingEnabled && !onlyUsersContainingMatch) {
+      if (!await dismissSuggestion(
+        state,
+        selected,
+        "does not contain any configured Only Users Containing word in the fresh contact row",
+      )) break;
+      continue;
+    }
     const currentCandidate = selected.candidate;
     const expectedNextName = nextContactNameAfter(state.nodes, selected.friendName);
     const expectedTargetTop = selected.row.bounds[1];
@@ -618,6 +635,15 @@ async function runAddFriendsFromList(
         )) break;
         continue;
       }
+    }
+    if (onlyUsersContainingMatch) {
+      const identity = onlyUsersContainingMatch.identity
+        .replace(/[\r\n\t]+/g, " ")
+        .slice(0, 120);
+      context.onLog(
+        `Add Friends: Only Users Containing matched “${onlyUsersContainingMatch.term}” ` +
+        `in “${identity}” for ${friendName}.`,
+      );
     }
     context.onLog(`Add Friends: action for ${friendName} is Add.`);
     if (!await tapNode(context, currentCandidate, `tap Add for ${friendName} under Find Friends`, 0, true)) {

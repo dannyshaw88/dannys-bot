@@ -160,4 +160,5 @@
 - [Redmi 4 Snapchat account check](redmi4-snapchat-account-gate.md) — the phone reads Snapchat fine; only the profile page is blank, so the check falls back to a per-slot saved picture (no OCR, no paid API)
 - [Snapchat unread row tap target](snapchat-unread-row-targeting.md) — Snapchat reports the name box from the row's left edge; shift it past the avatar or the tap opens the profile, not the chat
 - [Snapchat chat sender attribution](snapchat-chat-sender-attribution.md) — obfuscated builds expose no sender; right-aligned bubbles are the account's own and must never be sent to Luna as incoming
+- [Snapchat substring allowlist diagnostics](snapchat-substring-allowlist-diagnostics.md) — log the exact configured substring and live name/username that qualified an Add Friends contact
 - [Mirror first-frame timing](mirror-first-frame-timing.md) — spawn screenrecord before awaiting the display-readiness probe or a sleeping panel delays the first decoded frame by seconds
