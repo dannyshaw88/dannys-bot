@@ -166,6 +166,9 @@ try {
   const profileMenu = state([
     node("Manage Friendship", "manage_friendship", [100, 500, 600, 580], true, "android.widget.TextView"),
   ]);
+  const reportOrManageMenu = state([
+    node("Report or manage friendship", "report_or_manage_friendship", [100, 500, 600, 580], true, "android.widget.TextView"),
+  ]);
   const manageMenu = state([
     node("Block", "manage_friendship_block", [100, 600, 600, 680], true, "android.widget.TextView"),
   ]);
@@ -227,6 +230,31 @@ try {
     !globalThis.phoneTest.taps.some(tap => tap.resourceId === "profile_unrelated_more_options"),
     "the exact Snapchat profile menu resource must win over unrelated generic More options controls",
   );
+
+  globalThis.phoneTest = {
+    states: [chat, profile, reportOrManageMenu, manageMenu, confirmation, unreadList],
+    stateIndex: 0,
+    taps: [],
+    transactions: 0,
+  };
+  const alternateFriendshipLabelBlock = await blocker.blockUnreadSpammerFromOpenChat(
+    context,
+    "Mezza 1...",
+    1600,
+  );
+  assert.equal(alternateFriendshipLabelBlock.ok, true, JSON.stringify(alternateFriendshipLabelBlock));
+  assert.deepEqual(
+    globalThis.phoneTest.taps.map(tap => tap.resourceId),
+    [
+      "chat_header_container",
+      "com.snapchat.android:id/unified_profile_icon_button_action_menu",
+      "report_or_manage_friendship",
+      "manage_friendship_block",
+      "block_dialog_confirm",
+    ],
+    "Snapchat's combined Report or manage friendship label must open the same verified block flow",
+  );
+  assert(logs.some(message => message.includes('via "Report or manage friendship"')));
 
   const emojiChat = state([
     node("😎", "com.snapchat.android:id/0_resource_name_obfuscated", [100, 40, 260, 90]),
@@ -295,7 +323,7 @@ try {
   assert(replySource.includes("refusing to tap the row centre"));
   assert(replySource.includes("row.isSpammer,"));
   console.log("PASS: 6+ new Snaps eligibility and unique row-contained chat icon detection.");
-  console.log("PASS: header → options → Manage Friendship → Block → named confirmation → Unread list.");
+  console.log("PASS: header → options → either friendship label → Block → named confirmation → Unread list.");
   console.log("PASS: ambiguous menu controls and mismatched confirmation stop before an unsafe tap.");
 } finally {
   delete globalThis.phoneTest;

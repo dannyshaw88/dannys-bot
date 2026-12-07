@@ -15,6 +15,13 @@ type BlockResult =
   | { ok: false; state: UiState; reason: string };
 
 const normalized = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+const FRIENDSHIP_MENU_LABELS = ["Manage Friendship", "Report or manage friendship"];
+
+function friendshipMenuLabel(node: UiNode): string {
+  const label = [node.text, node.desc]
+    .find(value => FRIENDSHIP_MENU_LABELS.some(expected => normalized(value) === normalized(expected)));
+  return label ?? "friendship menu";
+}
 
 function containsPoint(node: UiNode, x: number, y: number): boolean {
   return x >= node.bounds[0] && x <= node.bounds[2] && y >= node.bounds[1] && y <= node.bounds[3];
@@ -284,13 +291,20 @@ export async function blockUnreadSpammerFromOpenChat(
     state = await waitFor(
       context,
       state,
-      current => Boolean(uniqueExactAction(current.nodes, ["Manage Friendship"])),
-      "the Manage Friendship action",
+      current => Boolean(uniqueExactAction(current.nodes, FRIENDSHIP_MENU_LABELS)),
+      "the Manage Friendship or Report or manage friendship action",
     );
-    const manageFriendship = uniqueExactAction(state.nodes, ["Manage Friendship"]);
-    if (!manageFriendship) return failure(state, "Manage Friendship was absent or ambiguous.");
-    if (!await tapNode(context, manageFriendship, `open ${displayName}'s Manage Friendship menu`, 350, true)) {
-      return failure(state, "the Manage Friendship tap was aborted.");
+    const manageFriendship = uniqueExactAction(state.nodes, FRIENDSHIP_MENU_LABELS);
+    if (!manageFriendship) {
+      return failure(state, "both supported friendship menu labels were absent or ambiguous.");
+    }
+    const friendshipLabel = friendshipMenuLabel(manageFriendship);
+    context.onLog(
+      `Reply to Unread Chats: opening ${displayName}'s friendship options via ` +
+      `${JSON.stringify(friendshipLabel)}.`,
+    );
+    if (!await tapNode(context, manageFriendship, `open ${displayName}'s ${friendshipLabel} menu`, 350, true)) {
+      return failure(state, `the ${friendshipLabel} tap was aborted.`);
     }
 
     state = await dump(context.serial);
