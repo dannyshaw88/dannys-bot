@@ -15,14 +15,14 @@ The delete endpoint must accept known-safe paths from older app versions as well
 
 **How to apply:** When generated phone filenames or supported formats change, preserve exact safe legacy patterns in the delete validator and test old/new names plus arbitrary paths and traversal rejection.
 
-Manual media writes to DCIM/Camera and triggers a scan using the canonical `/storage/emulated/0/DCIM/Camera/` path. Report that the file was copied; do not claim Gallery indexing was verified.
+Manual media writes to DCIM/Camera and triggers a scan using the canonical `/storage/emulated/0/DCIM/Camera/` path. A successful push and scan alone do not guarantee Camera Roll indexing.
 
 **Why:** On Motorola moto e30, Gallery displayed the copied image while `content query` failed and added roughly ten times the normal delay. That query was not reliable evidence of Gallery visibility.
 
-**How to apply:** After manual ADB pushes, keep the single canonical-path scan and avoid MediaStore query loops. Never delete the copied file because a MediaStore query failed.
+**How to apply:** Keep the single canonical-path scan. Never delete the copied file because a MediaStore query failed.
 
-For Camera Roll visibility diagnostics, one delayed query for the exact generated filename may be logged after the scan. Keep it asynchronous and non-gating; report whether a MediaStore row was found, not that Snapchat displayed the item. Do not retry across providers or delete the file when the row is missing.
+For the affected device's missing Camera Roll item, the user confirmed that querying the exact image/video collection, inserting the already-copied DCIM file into MediaStore when the row is absent, and verifying the row made the image appear in the gallery.
 
-**Why:** A successful push, matching byte count, and accepted scan broadcast still do not prove Android indexed the item. A single exact-row result distinguishes indexing from Snapchat-side visibility without reintroducing the slow provider-query loop.
+**Why:** The scanner broadcast succeeded but did not make the image visible on this device; direct MediaStore registration resolved the reported issue.
 
-**How to apply:** Use this only on the manual-media diagnostic path, after a short scan settle. Keep the upload response independent of the query result and preserve the copied phone file regardless of query outcome.
+**How to apply:** Keep this repair scoped to manual transfers, use the media-type-specific collection, and verify the row after insertion. A verified row is not universal proof that every third-party gallery or picker displays the item.

@@ -2563,16 +2563,21 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               restartCount,
               stderrTail: stderrOut.slice(-1200),
             });
-            void android.isScreenOn(serial).then(
-              screenOn => mirrorDiagnostic(serial, "display state sampled at screenrecord stall", {
+            void Promise.all([
+              android.isScreenOn(serial).catch(() => null),
+              android.getKeyguardState(serial).catch(() => ({ showing: null, signals: [] as string[] })),
+            ]).then(
+              ([screenOn, keyguard]) => mirrorDiagnostic(serial, "display and keyguard state sampled at screenrecord stall", {
                 screenOn,
+                keyguardShowing: keyguard.showing,
+                keyguardSignals: keyguard.signals,
                 screenrecordPid: child.pid ?? null,
                 processAgeMs: Date.now() - childStartedAt,
                 processBytes: bytesTotal,
                 lastSourceByteAgeMs: lastSourceByteAt ? Date.now() - lastSourceByteAt : null,
                 restartCount,
               }),
-              error => mirrorDiagnostic(serial, "display-state sample failed at screenrecord stall", {
+              error => mirrorDiagnostic(serial, "display/keyguard sample failed at screenrecord stall", {
                 error: error?.message ?? String(error),
                 screenrecordPid: child.pid ?? null,
                 processAgeMs: Date.now() - childStartedAt,
@@ -2800,32 +2805,34 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               automationActive: automationCycleInProgress.has(serial),
               stderrTail: stderrOut.slice(-1200),
             });
-            // ADB's screenrecord can emit only its codec headers and then
-            // exit or stall without stderr. Capture Android's recent codec
-            // warnings at the failure point so OEM encoder/surface errors are
-            // visible in the device log. This is fire-and-forget and never
-            // delays the PNG fallback.
+            // ADB's screenrecord can emit only codec headers or no stdout and
+            // then stall without stderr. Sample informational as well as
+            // warning/error messages from the encoder, display and surface
+            // components so the next failure can be tied to a device-side
+            // cause. This is fire-and-forget and never delays PNG fallback.
             void execFileP(adbPath, [
-              "-s", serial, "shell", "logcat", "-d", "-t", "300", "-s",
-              "CCodec:W", "ACodec:W", "MediaCodec:W", "Codec2Client:W",
-              "OMXNodeInstance:W", "ScreenRecord:W",
+              "-s", serial, "shell", "logcat", "-d", "-t", "500", "-v", "time", "-s",
+              "ScreenRecord:I", "screenrecord:I", "MediaCodec:I", "CCodec:I",
+              "CCodecConfig:I", "ACodec:I", "Codec2Client:I", "Codec2Buffer:I",
+              "OMXNodeInstance:I", "BufferQueueProducer:W", "SurfaceFlinger:W",
+              "DisplayManagerService:I", "PowerManagerService:I",
             ], {
               encoding: "utf8",
-              timeout: 3000,
+              timeout: 5000,
             } as any).then((result: any) => {
-              const warningLines = String(result.stdout ?? "")
+              const diagnosticLines = String(result.stdout ?? "")
                 .split(/\r?\n/)
                 .map(line => line.trim())
-                .filter(line => line && /(error|fail|denied|unsupported|timeout|surface|codec)/i.test(line))
-                .slice(-8)
-                .map(line => line.slice(0, 360));
-              mirrorDiagnostic(serial, "Android codec warnings sampled after H.264 first-frame failure", {
+                .filter(line => line && /(error|fail|denied|unsupported|timeout|surface|codec|encoder|buffer|frame|screenrecord|display|keyguard|config|size|format)/i.test(line))
+                .slice(-24)
+                .map(line => line.slice(0, 480));
+              mirrorDiagnostic(serial, "Android screenrecord, codec, and display logs sampled after H.264 first-frame failure", {
                 restartCount,
-                warningCount: warningLines.length,
-                warningLines,
+                lineCount: diagnosticLines.length,
+                diagnosticLines,
               });
             }).catch((error: any) => {
-              mirrorDiagnostic(serial, "Android codec warning sample failed", {
+              mirrorDiagnostic(serial, "Android screenrecord diagnostic log sample failed", {
                 restartCount,
                 error: String(error?.message ?? error).slice(0, 500),
               });
