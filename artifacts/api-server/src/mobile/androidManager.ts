@@ -11450,6 +11450,29 @@ export async function pushFileToDevice(
     }
     if (onDiagnostic && scan) {
       await checkDeviceFile(true, fileSize);
+      report("media-index-query-scheduled", {
+        devicePath,
+        delayMs: 1_000,
+        note: "single read-only MediaStore lookup; transfer does not wait for the result",
+      });
+      const mediaIndexTimer = setTimeout(() => {
+        report("media-index-query-started", { devicePath });
+        void queryMediaStoreFileOnce(serial, devicePath)
+          .then(result => {
+            report(result.found ? "media-index-row-found" : "media-index-row-not-found", {
+              devicePath,
+              uri: result.uri,
+              output: safeAdbOutput(result.output) || "(no output)",
+            });
+          })
+          .catch(error => {
+            report("media-index-query-failed", {
+              devicePath,
+              error: safeError(error),
+            });
+          });
+      }, 1_000);
+      mediaIndexTimer.unref?.();
     }
     return devicePath;
   } catch (error) {
@@ -11545,6 +11568,43 @@ export async function scanMediaFile(
   } else {
     await runAdb(adb, args, 6000);
   }
+}
+
+/**
+ * Performs one non-blocking diagnostic lookup for a manually transferred file.
+ * This is not used to gate or alter transfers; it only distinguishes a file
+ * that exists on disk from one indexed by Android's MediaStore.
+ */
+async function queryMediaStoreFileOnce(
+  serial: string,
+  devicePath: string,
+): Promise<{ found: boolean; uri: string; output: string }> {
+  const tools = detectToolset();
+  const adb = requireTool(tools.adb, "adb");
+  const uri = "content://media/external/file";
+  const displayName = path.basename(devicePath);
+  const projection = "_id:_display_name:_data:mime_type:size";
+  const where = `_display_name='${displayName.replace(/'/g, "''")}'`;
+  const quoteShellArg = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+  const remoteCommand = [
+    "content",
+    "query",
+    "--uri",
+    uri,
+    "--projection",
+    projection,
+    "--where",
+    where,
+  ].map(quoteShellArg).join(" ");
+  const output = await runAdbStrict(
+    adb,
+    ["-s", serial, "shell", remoteCommand],
+    3_000,
+  );
+  const found = output.split(/\r?\n/).some(line =>
+    line.trim().startsWith("Row:") && line.includes(`_display_name=${displayName}`),
+  );
+  return { found, uri, output: output.trim() };
 }
 
 /** Reads the MediaStore row created by the media scanner for a device file. */
