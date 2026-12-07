@@ -2113,6 +2113,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let currentChild: ReturnType<typeof spawn> | null = null;
       let requestedChildRestartReason: "stall" | "client-resync" | null = null;
       let noDataRestartCount = 0;
+      let sessionProducedRealFrame = false;
 
       // Keep the screen awake for the duration of the mirror session — same
       // trick as the PNG endpoint, but doubly important here: if the display
@@ -2508,9 +2509,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // again, so the client still gets a single fresh notice per episode.
         // Stall threshold — three tiers:
         //
-        //  1. No real frame yet: allow up to 10 s while the display is waking,
-        //     then use a 4 s recovery window. A sleeping panel must not cause
-        //     repeated restarts before wake completes.
+        //  1. No real frame yet: allow up to 10 s while display readiness is
+        //     unresolved, then give an awake panel 2.5 s to produce a frame.
+        //     A sleeping panel must not cause repeated restarts before wake
+        //     completes; once awake, switch to PNG rather than looping H.264
+        //     restarts that have only emitted codec headers.
         //
         //  2. Real frames were flowing + automation cycle is active:
         //     Wait 30 s.  UIAutomator accessibility dumps take 1–2 s each and
@@ -2524,10 +2527,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // remains as a fallback for non-IDR frame streams and transport chunks.
         const stallThresholdMs = () => {
           // Give the panel time to wake before restarting a capture that
-          // started concurrently. Once readiness completes, return to the
-          // shorter no-frame recovery window.
+          // started concurrently. Once readiness completes, use a short,
+          // bounded first-frame deadline instead of another encoder restart.
           if (!sawRealFrame) {
-            return displayReadinessComplete && displayScreenOn === true ? 4_000 : 10_000;
+            return displayReadinessComplete && displayScreenOn === true ? 2_500 : 10_000;
           }
           // Real frames were flowing + automation active — UIAutomator dumps
           // can cause legitimate 3–5 s gaps between frames.  Wait patiently.
@@ -2594,6 +2597,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           if (!firstIdrSeen && chunkContainsIdr(chunk)) {
             firstIdrSeen = true;
             sawRealFrame = true;
+            sessionProducedRealFrame = true;
             mirrorDiagnostic(serial, "screenrecord emitted first H.264 IDR frame", {
               elapsedMs: elapsed(),
               processAgeMs: Date.now() - childStartedAt,
@@ -2605,6 +2609,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           }
           if (!sawRealFrame && chunk.length > 512) {
             sawRealFrame = true;
+            sessionProducedRealFrame = true;
             mirrorDiagnostic(serial, "screenrecord emitted first large video chunk", {
               chunkBytes: chunk.length,
               restartCount,
@@ -2698,6 +2703,51 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           if (!running) return;
           const restartReason = requestedChildRestartReason;
           requestedChildRestartReason = null;
+          if (!sessionProducedRealFrame) {
+            const firstFrameDeadlineMs =
+              displayReadinessComplete && displayScreenOn === true ? 2_500 : 10_000;
+            const reason = restartReason === "stall"
+              ? `screenrecord produced no usable H.264 frame within ${firstFrameDeadlineMs}ms; switching to PNG`
+              : `screenrecord exited before producing a usable H.264 frame; switching to PNG`;
+            logger.warn(
+              {
+                serial,
+                code,
+                signal,
+                restartReason,
+                processAgeMs: Date.now() - childStartedAt,
+                processBytes: bytesTotal,
+                sessionSourceBytes: sourceBytesTotal,
+                sessionSourceChunks: sourceChunksTotal,
+                restartCount,
+                displayReadinessComplete,
+                displayScreenOn,
+                stderr: stderrOut.trim(),
+              },
+              "[mobile-video] screenrecord ended before the first frame; switching to screenshot fallback",
+            );
+            mirrorDiagnostic(serial, "screenrecord exited before first usable frame; switching to PNG", {
+              exitCode: code,
+              signal,
+              restartReason,
+              firstFrameDeadlineMs,
+              processAgeMs: Date.now() - childStartedAt,
+              processBytes: bytesTotal,
+              sessionSourceBytes: sourceBytesTotal,
+              sessionSourceChunks: sourceChunksTotal,
+              restartCount,
+              displayReadinessComplete,
+              displayScreenOn,
+              automationActive: automationCycleInProgress.has(serial),
+              stderrTail: stderrOut.slice(-1200),
+            });
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ error: reason, fatal: true }));
+              ws.close();
+            }
+            running = false;
+            return;
+          }
           if (!sawAnyData) {
             if (restartReason && noDataRestartCount < 1) {
               noDataRestartCount++;
