@@ -7,9 +7,8 @@ export function isSixPlusNewSnapsLabel(value: string): boolean {
 }
 
 export function isNewFriendChatStatus(value: string): boolean {
-  // Snapchat exposes decorative symbols around these labels on some builds,
-  // and "Double-tap" is hyphenated. Keep the hyphen inside the status phrase
-  // instead of treating it as a boundary between unrelated labels.
+  // Snapchat can append decorative status symbols. Strip only edge symbols,
+  // and keep punctuation inside the status phrase intact.
   const normalized = value
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
