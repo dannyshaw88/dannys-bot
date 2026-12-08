@@ -17,6 +17,12 @@ After selecting a Camera Roll image, expand the editor's More tools, identify th
 
 For Add Friends and Accept Friends, do not gate the operation on exact Add Friends page/resource markers. Use live friend-row action controls directly; preserve row-to-button targeting so unrelated controls are never tapped.
 
+Farm-wide Skip Added blocks a display name for two days. Keep the text file as history; older records remain visible but must not block after that window.
+
+**Why:** The user confirmed the two-day rule after noticing the implementation used five days.
+
+**How to apply:** Apply the two-day age check when Add Friends consults the shared history; do not delete older history records without the user's approval.
+
 On the Add Friends page, dismiss the optional “Enable Friend Suggestions” prompt before either Add Friends or Accept Friends proceeds. Tap its live clickable parent, then tap Okay on the “Think Carefully Before Adding and Accepting Friends” confirmation when it appears; stop the friend tool safely if that confirmation cannot be cleared.
 
 **Why:** Snapchat can place the suggestions upsell over the friend list, and accepting it opens a separate warning dialog that blocks both tools.

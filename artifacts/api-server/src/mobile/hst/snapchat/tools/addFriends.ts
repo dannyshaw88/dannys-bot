@@ -16,7 +16,7 @@ import { sqlite } from "../../../../storage";
 import { dailyAddFriendsState } from "./addFriendsDailyLimit";
 import { center, dump, logAction, randomCount, shortResourceId, tapNode, waitBetweenActions } from "../runtime";
 
-const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 const STALE_RESERVATION_MS = 30 * 60 * 1000;
 // Packaged Electron sets EQUINOX_DATA_DIR to app.getPath("userData"), under %APPDATA%\Aura Farming.
 const ADDED_FRIENDS_FILE = path.join(
@@ -150,7 +150,7 @@ function wasRecentlyAddedToFarm(displayName: string): boolean {
   migrateLegacyDatabaseHistory();
   return readAddedFriendsFile().some(record =>
     normalizeFriendDisplayName(record.displayName) === normalizedName &&
-    now - Date.parse(record.addedAt) <= FIVE_DAYS_MS,
+    now - Date.parse(record.addedAt) <= TWO_DAYS_MS,
   );
 }
 
