@@ -43,6 +43,7 @@ import {
   inspectGoogleChromeDmGroupMembersPage,
   scrollGoogleChromeDmGroupMembersPage,
 } from "./googleChromeDmGroupMembers";
+import { inspectGoogleChromeDmSearchPage } from "./googleChromeDmSearch";
 import {
   inspectGoogleChromePageStructure,
 } from "./googleChromePageInspector";
@@ -5154,7 +5155,7 @@ async function browserApiThrottle(profileId: number): Promise<void> {
 
 type GoogleChromeDmOptions = {
   url: string;
-  sourceType?: "followers" | "likes" | "groupMembers";
+  sourceType?: "followers" | "likes" | "groupMembers" | "search";
   messages?: string[];
   /** Legacy clients may still send one message string. */
   message?: string;
@@ -5260,7 +5261,7 @@ export async function runGoogleChromeDm(
 
   const session = sessions.get(profileId);
   if (!session) throw new Error("Open the Google Chrome browser before starting Send DMs");
-  const sourceType = options.sourceType === "groupMembers" || options.sourceType === "likes"
+  const sourceType = options.sourceType === "groupMembers" || options.sourceType === "likes" || options.sourceType === "search"
     ? options.sourceType
     : "followers";
   let groupSectionLocated = sourceType !== "groupMembers" ||
@@ -5692,6 +5693,8 @@ export async function runGoogleChromeDm(
     emit("Run started.");
     if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
+    } else if (sourceType === "search") {
+      emit("Search source selected; only named post authors with verified Facebook profile links will be scanned.");
     }
     emit("Kept Facebook automation pages active while Chrome is minimized; paused browser screenshots.");
     if ((options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0) {
@@ -5814,13 +5817,16 @@ export async function runGoogleChromeDm(
     });
     const collectGroupMembers = async () =>
       (await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage)).members;
+    const collectSearchProfiles = async () => session.page.evaluate(inspectGoogleChromeDmSearchPage);
     const collectSourceProfiles = sourceType === "groupMembers"
       ? collectGroupMembers
-      : collectEligibleProfiles;
+      : sourceType === "search"
+        ? collectSearchProfiles
+        : collectEligibleProfiles;
     const scrollSourceList = async () => sourceType === "groupMembers"
       ? session.page.evaluate(scrollGoogleChromeDmGroupMembersPage)
       : session.page.evaluate(scrollGoogleChromeDmFollowers);
-    const sourceListLabel = sourceType === "groupMembers" ? "Group Members" : "Followers";
+    const sourceListLabel = sourceType === "groupMembers" ? "Group Members" : sourceType === "search" ? "Search" : "Followers";
     const diagnoseFollowersPage = async () => session.page.evaluate(() => {
       const doc = (globalThis as any).document;
       const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;

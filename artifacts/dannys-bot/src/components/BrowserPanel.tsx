@@ -12,6 +12,7 @@ import {
 import { useBrowserWindows } from "@/contexts/BrowserWindowsContext";
 import { recordLoginEvent } from "@/lib/ipLoginTracker";
 import { BrowserAddressHistory, useBrowserAddressHistory } from "@/components/BrowserAddressHistory";
+import { DEFAULT_GOOGLE_CHROME_SEARCH_URL } from "@/components/googleChromeSourceDefaults";
 
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
@@ -180,6 +181,8 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [sendDmLikesUrl, setSendDmLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [sendDmGroupMembersUrlEnabled, setSendDmGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
   const [sendDmGroupMembersUrl, setSendDmGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
+  const [sendDmSearchUrlEnabled, setSendDmSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
+  const [sendDmSearchUrl, setSendDmSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
   const [sendDmMessageEnabled, setSendDmMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [sendDmMessage, setSendDmMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -886,7 +889,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       return;
     }
     const enabledSources: Array<{
-      type: "followers" | "likes" | "groupMembers";
+      type: "followers" | "likes" | "groupMembers" | "search";
       name: string;
       value: string;
     }> = [
@@ -894,6 +897,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       ...(sendDmLikesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: sendDmLikesUrl }] : []),
       ...(sendDmGroupMembersUrlEnabled
         ? [{ type: "groupMembers" as const, name: "Group Members", value: sendDmGroupMembersUrl }]
+        : []),
+      ...(sendDmSearchUrlEnabled
+        ? [{ type: "search" as const, name: "Search", value: sendDmSearchUrl }]
         : []),
     ];
     if (!enabledSources.length) {
@@ -961,7 +967,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     }
     const sameTarget = savedProgress.url === parsedUrl.href &&
       (savedProgress.sourceType === selectedSource.type ||
-        (savedProgress.sourceType === undefined && selectedSource.type !== "groupMembers"));
+        (savedProgress.sourceType === undefined && selectedSource.type === "followers"));
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter(value => typeof value === "string").slice(-5000)
       : [];
@@ -1702,6 +1708,28 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <div className="flex items-center gap-3">
+                                <Checkbox
+                                  id="browser-dm-search-url-enabled"
+                                  checked={sendDmSearchUrlEnabled}
+                                  onCheckedChange={(checked) => setSendDmSearchUrlEnabled(checked === true)}
+                                />
+                                <label htmlFor="browser-dm-search-url-enabled" className="text-sm whitespace-nowrap">
+                                  Search
+                                </label>
+                                <Input
+                                  type="url"
+                                  value={sendDmSearchUrl}
+                                  onChange={(event) => setSendDmSearchUrl(event.target.value)}
+                                  placeholder="https://www.facebook.com/search/top?…"
+                                  disabled={!sendDmSearchUrlEnabled}
+                                  aria-label="Search URL"
+                                  className="min-w-0 flex-1"
+                                />
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Uses the post author’s name, whether it appears below a group name or as the post heading.
+                              </p>
                               <p className="text-xs text-muted-foreground">
                                 Group Members scans only users under the “New to the group” heading.
                               </p>

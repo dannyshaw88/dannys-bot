@@ -89,7 +89,7 @@ export function captureGoogleChromeDmFollowersScroll(): {
     ? (Array.from(contentRoot.querySelectorAll("a[href]")) as any[]).filter(anchor => {
       const href = String(anchor.href || anchor.getAttribute?.("href") || "");
       const rect = anchor.getBoundingClientRect?.();
-      return /facebook\.com\/(?:profile\.php\?id=\d+|people\/[^/]+\/\d+)/i.test(href) && rect && rect.top >= -4;
+      return /facebook\.com\/(?:profile\.php\?id=\d+|people\/[^/]+\/\d+|groups\/\d+\/user\/\d+)/i.test(href) && rect && rect.top >= -4;
     })
     : [];
   const anchorElement = anchors
@@ -172,7 +172,10 @@ export function restoreGoogleChromeDmFollowersScroll(position: {
   };
   const savedAnchor = position.anchor ?? null;
   const savedId = savedAnchor
-    ? /[?&]id=(\d+)/.exec(savedAnchor)?.[1] ?? /\/people\/[^/]+\/(\d+)/.exec(savedAnchor)?.[1] ?? null
+    ? /[?&]id=(\d+)/.exec(savedAnchor)?.[1] ??
+      /\/people\/[^/]+\/(\d+)/.exec(savedAnchor)?.[1] ??
+      /\/groups\/\d+\/user\/(\d+)/.exec(savedAnchor)?.[1] ??
+      null
     : null;
   const anchorElement = savedAnchor && typeof contentRoot?.querySelectorAll === "function"
     ? (Array.from(contentRoot.querySelectorAll("a[href]")) as any[]).find(anchor => {

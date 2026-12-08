@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { DEFAULT_GOOGLE_CHROME_SEARCH_URL } from "@/components/googleChromeSourceDefaults";
 
 const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
@@ -64,6 +65,8 @@ export function GoogleChromeController() {
   const [likesUrl, setLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [groupMembersUrlEnabled, setGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
   const [groupMembersUrl, setGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
+  const [searchUrlEnabled, setSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
+  const [searchUrl, setSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
   const [message, setMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
@@ -229,7 +232,7 @@ export function GoogleChromeController() {
       return;
     }
     const enabledSources: Array<{
-      type: "followers" | "likes" | "groupMembers";
+      type: "followers" | "likes" | "groupMembers" | "search";
       name: string;
       value: string;
     }> = [
@@ -238,6 +241,7 @@ export function GoogleChromeController() {
       ...(groupMembersUrlEnabled
         ? [{ type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl }]
         : []),
+      ...(searchUrlEnabled ? [{ type: "search" as const, name: "Search", value: searchUrl }] : []),
     ];
     if (!enabledSources.length) {
       await writeDebugLog("Run blocked: no source is enabled.", "fail");
@@ -313,7 +317,7 @@ export function GoogleChromeController() {
     try { savedProgress = JSON.parse(progress || "{}"); } catch {}
     const sameTarget = savedProgress.url === target.href &&
       (savedProgress.sourceType === selectedSource.type ||
-        (savedProgress.sourceType === undefined && selectedSource.type !== "groupMembers"));
+        (savedProgress.sourceType === undefined && selectedSource.type === "followers"));
     const alreadyMessagedUrls = Array.isArray(savedProgress.messagedUrls)
       ? savedProgress.messagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
       : [];
@@ -402,6 +406,7 @@ export function GoogleChromeController() {
     }
   }, [
     amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
+    searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
@@ -596,6 +601,22 @@ export function GoogleChromeController() {
                 />
                 <p className="text-xs text-muted-foreground">
                   Scans only users under the “New to the group” heading.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
+                  Search
+                </CheckRow>
+                <Input
+                  type="url"
+                  value={searchUrl}
+                  onChange={event => setSearchUrl(event.target.value)}
+                  placeholder="https://www.facebook.com/search/top?…"
+                  disabled={!searchUrlEnabled}
+                  aria-label="Search URL"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Uses the post author’s name, whether it appears below a group name or as the post heading.
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>

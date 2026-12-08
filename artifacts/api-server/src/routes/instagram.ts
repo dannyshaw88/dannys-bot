@@ -388,7 +388,7 @@ async function executeGoogleChromeDmRequest(
     ? body.messages.filter((value): value is string => typeof value === "string").slice(0, 200)
     : undefined;
   const url = typeof body.url === "string" ? body.url : "";
-  const allowedSourceTypes = new Set(["followers", "likes", "groupMembers"]);
+  const allowedSourceTypes = new Set(["followers", "likes", "groupMembers", "search"]);
   const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
   if (typeof sourceType !== "string" || !allowedSourceTypes.has(sourceType)) {
     throw new Error("Choose a valid Google Chrome source type");
@@ -461,7 +461,7 @@ async function executeGoogleChromeDmRequest(
     const result = await runGoogleChromeDm(profileId, {
       url: parsedUrl.href,
       diagnosticRunId: runId,
-      sourceType: sourceType as "followers" | "likes" | "groupMembers",
+      sourceType: sourceType as "followers" | "likes" | "groupMembers" | "search",
       message,
       messages,
       amount: numberOrUndefined(body.amount),
