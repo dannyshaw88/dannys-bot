@@ -186,7 +186,30 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
   let devicePath = "";
   try {
     context.onLog(`Upload a Video: staging "${fileName}" in the phone gallery.`);
-    devicePath = await android.pushFileToDevice(context.serial, localFilePath, fileName, true, true);
+    // Supplying diagnostics also enables pushFileToDevice's best-effort
+    // MediaStore verification/repair when Android accepts the scan broadcast
+    // but does not index the video. This is not a gate: Snapchat's live
+    // Camera Roll remains the final check, and failure still stops safely.
+    devicePath = await android.pushFileToDevice(
+      context.serial,
+      localFilePath,
+      fileName,
+      true,
+      true,
+      false,
+      (stage, details = {}) => {
+        const summary = Object.entries(details)
+          .filter(([key]) => key !== "serial")
+          .map(([key, value]) => {
+            const text = typeof value === "string"
+              ? value.replace(/\s+/g, " ").slice(0, 240)
+              : JSON.stringify(value);
+            return `${key}=${text}`;
+          })
+          .join(" ");
+        context.onLog(`Upload a Video media staging: ${stage}${summary ? ` ${summary}` : ""}`);
+      },
+    );
     context.onLog(`Upload a Video: phone gallery copy staged; media scan requested (${devicePath}).`);
     await context.sleep(1000, "exact");
 
