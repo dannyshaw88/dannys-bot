@@ -291,7 +291,30 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
   let snapSent = false;
   try {
     context.onLog(`Upload a Snap: pushing "${fileName}" to the phone gallery before opening Snapchat Memories.`);
-    devicePath = await android.pushFileToDevice(context.serial, localFilePath, fileName, true, true);
+    // Supplying diagnostics also enables pushFileToDevice's best-effort
+    // MediaStore verification/repair when Android accepts the scan broadcast
+    // but does not index the image. This is not a gate: Snapchat's live
+    // Camera Roll remains the final check, and failure still stops safely.
+    devicePath = await android.pushFileToDevice(
+      context.serial,
+      localFilePath,
+      fileName,
+      true,
+      true,
+      false,
+      (stage, details = {}) => {
+        const summary = Object.entries(details)
+          .filter(([key]) => key !== "serial")
+          .map(([key, value]) => {
+            const text = typeof value === "string"
+              ? value.replace(/\s+/g, " ").slice(0, 240)
+              : JSON.stringify(value);
+            return `${key}=${text}`;
+          })
+          .join(" ");
+        context.onLog(`Upload a Snap media staging: ${stage}${summary ? ` ${summary}` : ""}`);
+      },
+    );
     context.onLog(`Upload a Snap: phone gallery copy staged; media scan requested (${devicePath}).`);
     await context.sleep(1000, "exact");
 
