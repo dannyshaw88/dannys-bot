@@ -43,8 +43,20 @@ async function restoreCameraBeforeNextTool(
     );
     return false;
   }
-  context.onLog(`Snapchat: remaining tools skipped because Camera could not be restored after ${toolName}.`);
+  context.onLog(`Snapchat: Camera could not be restored after ${toolName}.`);
   return false;
+}
+
+async function restoreCameraOrContinue(
+  context: SnapchatContext,
+  toolName: string,
+  hasNextTool: boolean,
+): Promise<void> {
+  if (!hasNextTool) return;
+  if (await restoreCameraBeforeNextTool(context, toolName)) return;
+  context.onLog(
+    `Snapchat: continuing with scheduled tools after ${toolName}; each next tool must confirm its own live controls before acting.`,
+  );
 }
 
 export async function runSnapchatTools(context: SnapchatContext): Promise<void> {
@@ -166,7 +178,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     if (failureReason) {
       context.onLog(`Snapchat: ${tool.name} failed (${failureReason}).`);
       if (context.isAborted()) return;
-      if (index < orderedTools.length - 1 && !await restoreCameraBeforeNextTool(context, tool.name)) return;
+      await restoreCameraOrContinue(context, tool.name, index < orderedTools.length - 1);
       continue;
     }
     if (
@@ -182,7 +194,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       }
       if (!panelClosed) {
         context.onLog(`Snapchat: trying to restore Camera after ${tool.name} finished.`);
-        if (index < orderedTools.length - 1 && !await restoreCameraBeforeNextTool(context, tool.name)) return;
+        await restoreCameraOrContinue(context, tool.name, index < orderedTools.length - 1);
         continue;
       }
     }
@@ -191,14 +203,14 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       index < orderedTools.length - 1 &&
       !context.isAborted()
     ) {
-      if (!await returnToCameraBeforeNextTool(context)) return;
+      await restoreCameraOrContinue(context, tool.name, true);
     }
     if (
       index < orderedTools.length - 1 &&
       (tool.name === "View Spotlights" || tool.name === "View Snaps")
     ) {
       if (context.isAborted()) return;
-      if (!await returnToCameraBeforeNextTool(context)) return;
+      await restoreCameraOrContinue(context, tool.name, true);
     }
   }
 }
