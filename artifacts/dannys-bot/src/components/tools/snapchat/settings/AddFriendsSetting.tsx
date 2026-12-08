@@ -162,7 +162,7 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
                 className="h-3 w-3 accent-primary"
                 data-testid="checkbox-only-users-containing"
               />
-              Only Users Containing
+              Users Containing
             </label>
             <input
               ref={onlyFileInputRef}
@@ -179,7 +179,7 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
               type="button"
               onClick={() => onlyFileInputRef.current?.click()}
               disabled={loading || !value.enabled}
-              aria-label="Upload Only Users Containing words"
+              aria-label="Upload Users Containing words"
               title={onlyFileName || "Upload comma-separated words"}
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="button-upload-only-users-containing"

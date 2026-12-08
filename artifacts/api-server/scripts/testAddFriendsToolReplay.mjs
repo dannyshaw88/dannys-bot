@@ -216,12 +216,12 @@ try {
     [["dismiss", "Entourage Mike Hunt"], ["add", "Yes 119"]],
   );
   assert(onlyMatchingWord.done.logs.some(line =>
-    line.includes("Only Users Containing is active with 1 word(s)."),
+    line.includes("Users Containing is active with 1 word(s)."),
   ));
   assert(onlyMatchingWord.done.logs.some(line =>
-    line.includes('Only Users Containing matched “es 11” in “Yes 119” for Yes 119.'),
+    line.includes('Users Containing matched “es 11” in “Yes 119” for Yes 119.'),
   ), "An accepted contact must log the exact configured substring and the identity text it matched.");
-  console.log("PASS: Only Users Containing uses case-insensitive substring matching.");
+  console.log("PASS: Users Containing uses case-insensitive substring matching.");
 
   const unrelatedUsername = {
     text: "Andrew",
@@ -262,7 +262,7 @@ try {
     { action: "add", friendName: "Yes 119" },
   ]);
   assert(onlyMatchingAfterDismiss.done.logs.some(line =>
-    line.includes("does not contain any configured Only Users Containing word"),
+    line.includes("does not contain any configured Users Containing word"),
   ));
   console.log("PASS: nonmatching suggestions are dismissed; only a matching name is added.");
 

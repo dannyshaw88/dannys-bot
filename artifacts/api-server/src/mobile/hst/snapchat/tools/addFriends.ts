@@ -256,13 +256,13 @@ async function runAddFriendsFromList(
     return false;
   };
   if (onlyUsersContainingEnabled && onlyUsersContainingTerms.length === 0) {
-    context.onLog("Add Friends: Only Users Containing is enabled, but no comma-separated words are loaded; no friend requests will be sent.");
-    logAction(context, "0 friends added; Only Users Containing has no valid words");
+    context.onLog("Add Friends: Users Containing is enabled, but no comma-separated words are loaded; no friend requests will be sent.");
+    logAction(context, "0 friends added; Users Containing has no valid words");
     return false;
   }
   if (dailyLimitReached()) return false;
   if (onlyUsersContainingEnabled) {
-    context.onLog(`Add Friends: Only Users Containing is active with ${onlyUsersContainingTerms.length} word(s).`);
+    context.onLog(`Add Friends: Users Containing is active with ${onlyUsersContainingTerms.length} word(s).`);
   }
   logAction(context, `Add ${requested} friends`);
   if (!await openFriendList()) {
@@ -593,7 +593,7 @@ async function runAddFriendsFromList(
       if (!await dismissSuggestion(
         state,
         selected,
-        "does not contain any configured Only Users Containing word",
+        "does not contain any configured Users Containing word",
       )) break;
       continue;
     }
@@ -632,7 +632,7 @@ async function runAddFriendsFromList(
       if (!await dismissSuggestion(
         state,
         selected,
-        "does not contain any configured Only Users Containing word in the fresh contact row",
+        "does not contain any configured Users Containing word in the fresh contact row",
       )) break;
       continue;
     }
@@ -664,7 +664,7 @@ async function runAddFriendsFromList(
         .replace(/[\r\n\t]+/g, " ")
         .slice(0, 120);
       context.onLog(
-        `Add Friends: Only Users Containing matched “${onlyUsersContainingMatch.term}” ` +
+        `Add Friends: Users Containing matched “${onlyUsersContainingMatch.term}” ` +
         `in “${identity}” for ${friendName}.`,
       );
     }
