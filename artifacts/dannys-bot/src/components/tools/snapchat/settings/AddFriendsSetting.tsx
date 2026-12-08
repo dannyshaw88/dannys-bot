@@ -152,7 +152,7 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
             </label>
             <label
               className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none"
-              title="Passes a suggestion when its name or username contains any comma-separated entry in the uploaded file."
+              title="Passes if the name or username contains any uploaded entry anywhere within it; one matching entry is enough."
             >
               <input
                 type="checkbox"
