@@ -54,6 +54,29 @@ function ensureAddedFriendsFile(): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
+  pruneExpiredAddedFriendHistory();
+}
+
+function pruneExpiredAddedFriendHistory(): void {
+  const cutoff = Date.now() - TWO_DAYS_MS;
+  const lines = fs.readFileSync(ADDED_FRIENDS_FILE, "utf8").split(/\r?\n/);
+  const kept = lines.filter(line => {
+    const timestampSeparator = line.indexOf(" | ");
+    const sourceSeparator = timestampSeparator < 0 ? -1 : line.indexOf(" | ", timestampSeparator + 3);
+    if (timestampSeparator < 0 || sourceSeparator < 0) return true;
+    const addedAt = Date.parse(line.slice(0, timestampSeparator).trim());
+    const source = line.slice(timestampSeparator + 3, sourceSeparator).trim();
+    const displayName = line.slice(sourceSeparator + 3).trim();
+    if (
+      !Number.isFinite(addedAt) ||
+      (source !== "Add Friends" && source !== "Accept Friends") ||
+      !displayName
+    ) return true;
+    return addedAt >= cutoff;
+  });
+  if (kept.length !== lines.length) {
+    fs.writeFileSync(ADDED_FRIENDS_FILE, kept.join("\n"), "utf8");
+  }
 }
 
 function cleanDisplayNameForFile(value: string): string {
