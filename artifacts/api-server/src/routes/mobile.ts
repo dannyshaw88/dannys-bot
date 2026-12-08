@@ -11,7 +11,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 import * as android from "../mobile/androidManager";
 import { getDebugScreenshotFolderName } from "../mobile/debugScreenshotPaths";
-import { getRegisteredAdbTransport, resolveAdbTransportArgs } from "../mobile/adbTransportRegistry";
+import {
+  getRegisteredAdbTransport,
+  resolveAdbTransportArgs,
+  setActiveAdbTransport,
+} from "../mobile/adbTransportRegistry";
 import {
   clearSnapchatReplyHistory,
   exportAllSnapchatReplyHistory,
@@ -448,6 +452,78 @@ const execFileP = (
       resolve({ stdout, stderr });
     });
   });
+
+interface MirrorAdbProbe {
+  route: "USB" | "saved Wi-Fi";
+  transportSerial: string;
+  state: string;
+  stdout: string;
+  stderr: string;
+  error: string | null;
+  elapsedMs: number;
+}
+
+async function checkMirrorAdbRoutes(
+  adbPath: string,
+  farmSerial: string,
+): Promise<{ selected: MirrorAdbProbe | null; usb: MirrorAdbProbe; wifi: MirrorAdbProbe | null }> {
+  const registeredTransport = getRegisteredAdbTransport(farmSerial);
+
+  const probe = async (
+    route: MirrorAdbProbe["route"],
+    transportSerial: string,
+    activeTransport: "usb" | "wifi",
+  ): Promise<MirrorAdbProbe> => {
+    const startedAt = Date.now();
+    setActiveAdbTransport(farmSerial, activeTransport);
+    try {
+      // Use the canonical Farm serial at the call site. The transport resolver
+      // sends it over USB or the saved Wi-Fi transport selected above.
+      const result = await execFileP(adbPath, ["-s", farmSerial, "get-state"], {
+        encoding: "utf8",
+        timeout: 5000,
+      } as any);
+      const stdout = String(result.stdout ?? "").trim();
+      const stderr = String(result.stderr ?? "").trim();
+      return {
+        route,
+        transportSerial,
+        state: stdout || stderr || "empty ADB response",
+        stdout,
+        stderr,
+        error: null,
+        elapsedMs: Date.now() - startedAt,
+      };
+    } catch (error: any) {
+      const stdout = String(error?.stdout ?? "").trim();
+      const stderr = String(error?.stderr ?? "").trim();
+      return {
+        route,
+        transportSerial,
+        state: stdout || stderr || error?.message || "ADB command failed",
+        stdout,
+        stderr,
+        error: error?.message ?? String(error),
+        elapsedMs: Date.now() - startedAt,
+      };
+    }
+  };
+
+  // A connected USB phone must not be blocked by a stale saved Wi-Fi route.
+  const usb = await probe("USB", farmSerial, "usb");
+  if (usb.state === "device") return { selected: usb, usb, wifi: null };
+
+  let wifi: MirrorAdbProbe | null = null;
+  if (registeredTransport) {
+    wifi = await probe("saved Wi-Fi", registeredTransport.transportSerial, "wifi");
+    if (wifi.state === "device") return { selected: wifi, usb, wifi };
+  }
+
+  // Leave the canonical route selected after a failed check so later commands
+  // do not keep being redirected to a known-unavailable Wi-Fi address.
+  setActiveAdbTransport(farmSerial, "usb");
+  return { selected: null, usb, wifi };
+}
 
 // ── Battery charging-control scheduler ────────────────────────────────────
 // Supports two modes depending on what the device allows:
@@ -1705,48 +1781,15 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
 
-      // Check that the device is actually connected before starting the loop
-      let devicesOutput = "";
-      try {
-        const deviceCheck = await execFileP(adbPath, ["devices"], {
-          encoding: "utf8",
-          timeout: 5000,
-        } as any);
-        devicesOutput = String(deviceCheck.stdout ?? "");
-      } catch (error: any) {
-        logger.error({ serial, error }, "[mobile-ws] adb devices check failed");
-        ws.send(JSON.stringify({ error: `Unable to query device state: ${error?.message ?? "adb failed"}` }));
-        ws.close();
-        return;
-      }
-      logger.info({ serial, devicesOutput }, "[mobile-ws] adb devices output at connection time");
-      const adbSerial = getRegisteredAdbTransport(serial)?.transportSerial ?? serial;
-      let deviceLine = devicesOutput.split("\n").find(l => l.startsWith(adbSerial));
-      let deviceState = deviceLine?.split("\t")[1]?.trim() ?? "missing from adb devices";
-      if (deviceState !== "device" && adbSerial !== serial) {
-        try {
-          const directState = await execFileP(adbPath, ["-s", adbSerial, "get-state"], {
-            encoding: "utf8",
-            timeout: 5000,
-          } as any);
-          if (String(directState.stdout ?? "").trim() === "device") {
-            deviceLine = `${adbSerial}\tdevice`;
-            deviceState = "device";
-          }
-        } catch (error: any) {
-          logger.warn({ serial, adbSerial, error }, "[mobile-ws] saved Wi-Fi transport direct readiness check failed");
-        }
-      }
-      if (!deviceLine) {
-        logger.warn({ serial, devicesOutput }, "[mobile-ws] serial not found in adb devices — closing");
-        ws.send(JSON.stringify({ error: `Device ${serial} not found in adb devices list` }));
-        ws.close();
-        return;
-      }
-      logger.info({ serial, deviceState }, "[mobile-ws] device state from adb devices");
-      if (deviceState !== "device") {
-        logger.warn({ serial, deviceState }, "[mobile-ws] device not in ready state");
-        ws.send(JSON.stringify({ error: `Device state is "${deviceState}" — expected "device". Check USB Debugging.` }));
+      const routeCheck = await checkMirrorAdbRoutes(adbPath, serial);
+      logger.info(
+        `[mobile-ws] mirror ADB route check ${JSON.stringify(routeCheck)}`,
+      );
+      if (!routeCheck.selected) {
+        const wifiState = routeCheck.wifi?.state ?? "not configured";
+        const error = `ADB is not ready on USB (${routeCheck.usb.state}) or saved Wi-Fi (${wifiState}).`;
+        logger.warn(`[mobile-ws] mirror ADB routes unavailable ${JSON.stringify({ serial, error, routeCheck })}`);
+        ws.send(JSON.stringify({ error }));
         ws.close();
         return;
       }
@@ -2067,44 +2110,25 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
 
-      const registeredTransport = getRegisteredAdbTransport(serial);
-      let deviceState = "unknown";
-      let readinessStdout = "";
-      let readinessStderr = "";
-      let readinessError: string | null = null;
-      try {
-        // Use the exact canonical serial used by screenrecord and the rest of
-        // the Android manager. execFileP resolves it to the saved Wi-Fi
-        // transport when this slot is paired over Wireless debugging.
-        const directState = await execFileP(adbPath, ["-s", serial, "get-state"], {
-          encoding: "utf8",
-          timeout: 5000,
-        } as any);
-        readinessStdout = String(directState.stdout ?? "").trim();
-        readinessStderr = String(directState.stderr ?? "").trim();
-        deviceState = readinessStdout || "empty ADB response";
-      } catch (error: any) {
-        readinessStdout = String(error?.stdout ?? "").trim();
-        readinessStderr = String(error?.stderr ?? "").trim();
-        readinessError = error?.message ?? String(error);
-        deviceState = readinessStdout || "ADB command failed";
-      }
-      const selectedTransport = registeredTransport?.transportSerial ?? serial;
+      const routeCheck = await checkMirrorAdbRoutes(adbPath, serial);
+      const selectedRoute = routeCheck.selected;
+      const selectedTransport = selectedRoute?.transportSerial ?? serial;
+      const deviceState = selectedRoute?.state
+        ?? `USB: ${routeCheck.usb.state}; saved Wi-Fi: ${routeCheck.wifi?.state ?? "not configured"}`;
       mirrorDiagnostic(serial, "video ADB readiness check", {
-          elapsedMs: elapsed(),
-          selectedTransport,
-          transportType: registeredTransport ? "saved Wi-Fi transport" : "canonical ADB serial",
-          deviceState,
-          stdout: readinessStdout,
-          stderr: readinessStderr,
-          error: readinessError,
-        });
-      if (deviceState !== "device") {
-        logger.warn({ serial, selectedTransport, deviceState, readinessError }, "[mobile-video] ADB transport not ready");
+        elapsedMs: elapsed(),
+        selectedTransport,
+        transportType: selectedRoute?.route ?? "none",
+        deviceState,
+        usbProbe: routeCheck.usb,
+        wifiProbe: routeCheck.wifi,
+      });
+      if (!selectedRoute) {
+        logger.warn(
+          `[mobile-video] ADB routes not ready ${JSON.stringify({ serial, deviceState })}`,
+        );
         ws.send(JSON.stringify({
-          error: readinessError
-            ? `Unable to query the saved ADB transport: ${readinessError}`
-            : `ADB transport state is "${deviceState}" — expected "device"`,
+          error: `ADB is not ready on USB (${routeCheck.usb.state}) or saved Wi-Fi (${routeCheck.wifi?.state ?? "not configured"}).`,
         }));
         ws.close();
         return;
