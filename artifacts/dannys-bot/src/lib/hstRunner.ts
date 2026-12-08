@@ -193,10 +193,9 @@ export function startHstLoop(
 }
 
 /**
- * Stop the automation loop for a given serial+slot.
- * Mirrors MobilePage's explicit-toggle-off path.
+ * Stop the automation loop for a given serial+slot and record why it stopped.
  */
-export function stopHstLoop(serial: string, slotIdx: number): void {
+export function stopHstLoop(serial: string, slotIdx: number, reason = "explicit-toggle-off"): void {
   const key = `${serial}:${slotIdx}`;
   const t = _hstTimers.get(key);
   if (t !== undefined) { clearTimeout(t); _hstTimers.delete(key); }
@@ -205,6 +204,12 @@ export function stopHstLoop(serial: string, slotIdx: number): void {
   _hstNextRunAt.delete(key);
   cancelCollisionSlot(serial, slotIdx);
   const cycleId = _hstActiveCycleIds.get(key);
+  logBackgroundHst("stop", serial, slotIdx, {
+    key,
+    reason,
+    hadTimer: t !== undefined,
+    hadActiveCycle: Boolean(cycleId),
+  });
   if (cycleId) {
     void fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/automation-cycle/abort`, {
       method: "POST",

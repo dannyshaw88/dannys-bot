@@ -3,7 +3,8 @@ import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-q
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { lazy, Suspense, useState, useEffect, Component, type ReactNode, type ErrorInfo } from "react";
-import { startHstLoop, routeHstToggle } from "@/lib/hstRunner";
+import { startHstLoop, stopHstLoop, routeHstToggle } from "@/lib/hstRunner";
+import { writeUiSpeedLog } from "@/lib/uiSpeedLog";
 
 const Dashboard = lazy(() => import("@/pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 const StatsPage = lazy(() => import("@/pages/StatsPage").then((module) => ({ default: module.StatsPage })));
@@ -157,9 +158,9 @@ function BrowserLayer() {
 }
 
 /**
- * Fires once on app mount. Fetches every slot that was enabled when the app
- * last ran and restarts their HST timers — recovering from the "timers are
- * lost on app restart" problem without requiring the user to toggle anything.
+ * Restores enabled slots on app startup and watches for ADB devices that
+ * return after going offline. It stays mounted across routes, so reconnect
+ * recovery does not depend on the Mobile Farm page being open.
  *
  * Slots are staggered 5 s apart while their first run is scheduled inside
  * each slot's configured Run-every interval.  The stagger only prevents
@@ -168,29 +169,207 @@ function BrowserLayer() {
 function HstAutoRestart() {
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    let initialized = false;
+    let startupRecoveryComplete = false;
+    let pollInFlight = false;
+    let lastPollError: string | null = null;
+    let lastEnabledSlotsError: string | null = null;
+    const knownDeviceStates = new Map<string, string>();
+    const pendingTimers = new Set<number>();
+
+    const readEnabledSlots = async (): Promise<{ serial: string; slotIdx: number }[] | null> => {
       try {
-        const r = await fetch("/api/mobile/enabled-hst-slots");
-        if (!r.ok || cancelled) return;
-        const { slots } = await r.json() as { slots: { serial: string; slotIdx: number }[] };
-        if (!Array.isArray(slots)) return;
-        // Never start recovery with an incomplete slot record. A null slot
-        // produces `/slots/null/...`, which the API correctly rejects and can
-        // crash the desktop client during startup recovery.
-        const validSlots = slots.filter(({ serial, slotIdx }) =>
-          typeof serial === "string" &&
-          serial.length > 0 &&
-          Number.isInteger(slotIdx) &&
-          slotIdx >= 0,
-        );
-        validSlots.forEach(({ serial, slotIdx }, i) => {
-          setTimeout(() => {
-            if (!cancelled) startHstLoop(serial, slotIdx, { immediate: false });
-          }, i * 5_000); // 5-second stagger — avoids burst of simultaneous cycles
+        const response = await fetch("/api/mobile/enabled-hst-slots", { cache: "no-store" });
+        if (!response.ok) {
+          const error = `Enabled-slot request returned HTTP ${response.status}`;
+          if (lastEnabledSlotsError !== error) {
+            writeUiSpeedLog("usb-hst-enabled-slots-read-failed", { error });
+          }
+          lastEnabledSlotsError = error;
+          return null;
+        }
+        const body = await response.json() as { slots?: { serial?: unknown; slotIdx?: unknown }[] };
+        if (!Array.isArray(body?.slots)) {
+          const error = "Enabled-slot response did not include a slot list";
+          if (lastEnabledSlotsError !== error) {
+            writeUiSpeedLog("usb-hst-enabled-slots-read-failed", { error });
+          }
+          lastEnabledSlotsError = error;
+          return null;
+        }
+        lastEnabledSlotsError = null;
+        const slots: { serial: string; slotIdx: number }[] = [];
+        for (const slot of body.slots) {
+          if (
+            typeof slot?.serial === "string" &&
+            slot.serial.length > 0 &&
+            typeof slot.slotIdx === "number" &&
+            Number.isInteger(slot.slotIdx) &&
+            slot.slotIdx >= 0
+          ) {
+            slots.push({ serial: slot.serial, slotIdx: slot.slotIdx });
+          }
+        }
+        return slots;
+      } catch (caught) {
+        const error = caught instanceof Error ? caught.message : String(caught);
+        if (lastEnabledSlotsError !== error) {
+          writeUiSpeedLog("usb-hst-enabled-slots-read-failed", { error });
+        }
+        lastEnabledSlotsError = error;
+        return null;
+      }
+    };
+
+    const scheduleRecovery = (
+      slots: { serial: string; slotIdx: number }[],
+      serialFilter?: Set<string>,
+      source = "startup-recovery",
+    ) => {
+      const selected = slots.filter(slot => !serialFilter || serialFilter.has(slot.serial));
+      selected.forEach(({ serial, slotIdx }, index) => {
+        const timer = window.setTimeout(() => {
+          pendingTimers.delete(timer);
+          if (!cancelled) startHstLoop(serial, slotIdx, { immediate: false, source });
+        }, index * 5_000);
+        pendingTimers.add(timer);
+      });
+    };
+
+    const pollDeviceConnections = async () => {
+      if (cancelled || pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const response = await fetch("/api/mobile/usb-phones", { cache: "no-store" });
+        if (!response.ok) {
+          const error = `USB status request returned HTTP ${response.status}`;
+          if (lastPollError !== error) writeUiSpeedLog("usb-hst-recovery-poll-failed", { error });
+          lastPollError = error;
+          return;
+        }
+        const snapshot = await response.json() as {
+          adbFound?: boolean;
+          rawOutput?: string | null;
+          phones?: { serial?: unknown; state?: unknown }[];
+        };
+        if (!Array.isArray(snapshot?.phones)) {
+          const error = "USB status response did not include a phone list";
+          if (lastPollError !== error) writeUiSpeedLog("usb-hst-recovery-poll-failed", { error });
+          lastPollError = error;
+          return;
+        }
+        lastPollError = null;
+
+        const currentStates = new Map<string, string>();
+        for (const phone of snapshot.phones) {
+          if (typeof phone?.serial === "string" && phone.serial.length > 0) {
+            currentStates.set(phone.serial, String(phone.state ?? "unknown"));
+          }
+        }
+        const wasInitialized = initialized;
+        const disconnected = wasInitialized
+          ? [...knownDeviceStates]
+              .filter(([serial, state]) => state === "device" && currentStates.get(serial) !== "device")
+              .map(([serial]) => serial)
+          : [];
+        const reconnected = wasInitialized
+          ? [...currentStates]
+              .filter(([serial, state]) => state === "device" && knownDeviceStates.get(serial) !== "device")
+              .map(([serial]) => serial)
+          : [];
+
+        // Keep the previous state when enabled-slot lookup fails so this poll
+        // retries the same transition instead of silently losing the recovery.
+        let enabledSlots: { serial: string; slotIdx: number }[] | null = null;
+        if (disconnected.length || reconnected.length || !startupRecoveryComplete) {
+          enabledSlots = await readEnabledSlots();
+          if (!enabledSlots) return;
+        }
+
+        const adbDeviceLine = (serial: string) =>
+          snapshot.rawOutput?.split(/\r?\n/).find(line => line.includes(serial))?.trim() ?? null;
+
+        if (!wasInitialized) {
+          initialized = true;
+          for (const [serial, state] of currentStates) knownDeviceStates.set(serial, state);
+        }
+
+        if (enabledSlots && !startupRecoveryComplete) {
+          const readySerials = new Set(
+            [...currentStates].filter(([, state]) => state === "device").map(([serial]) => serial),
+          );
+          const offlineSlots = enabledSlots.filter(slot => !readySerials.has(slot.serial));
+          for (const slot of offlineSlots) {
+            stopHstLoop(slot.serial, slot.slotIdx, "adb-unavailable-at-startup");
+          }
+          for (const serial of new Set(offlineSlots.map(slot => slot.serial))) {
+            writeUiSpeedLog("usb-hst-initial-device-unavailable", {
+              serial,
+              state: currentStates.get(serial) ?? "missing",
+              adbFound: snapshot.adbFound,
+              adbDeviceLine: adbDeviceLine(serial),
+              pausedSlots: offlineSlots.filter(slot => slot.serial === serial).map(slot => slot.slotIdx),
+              decision: "pause-until-adb-device-returns",
+            });
+          }
+          scheduleRecovery(enabledSlots, readySerials);
+          startupRecoveryComplete = true;
+        }
+
+        for (const serial of disconnected) {
+          const slots = (enabledSlots ?? []).filter(slot => slot.serial === serial);
+          for (const slot of slots) stopHstLoop(serial, slot.slotIdx, "adb-device-unavailable");
+          writeUiSpeedLog("usb-hst-device-unavailable", {
+            serial,
+            previousState: knownDeviceStates.get(serial) ?? "unknown",
+            state: currentStates.get(serial) ?? "missing",
+            adbFound: snapshot.adbFound,
+            adbDeviceLine: adbDeviceLine(serial),
+            pausedSlots: slots.map(slot => slot.slotIdx),
+            decision: "pause-until-adb-device-returns",
+          });
+        }
+
+        for (const serial of reconnected) {
+          const slots = (enabledSlots ?? []).filter(slot => slot.serial === serial);
+          writeUiSpeedLog("usb-hst-device-reconnected", {
+            serial,
+            previousState: knownDeviceStates.get(serial) ?? "missing",
+            state: currentStates.get(serial) ?? "device",
+            adbFound: snapshot.adbFound,
+            adbDeviceLine: adbDeviceLine(serial),
+            resumedSlots: slots.map(slot => slot.slotIdx),
+            decision: "schedule-enabled-slots-on-saved-interval",
+          });
+          scheduleRecovery(slots, new Set([serial]), "adb-reconnect");
+        }
+
+        if (wasInitialized) {
+          for (const serial of knownDeviceStates.keys()) {
+            if (!currentStates.has(serial)) knownDeviceStates.set(serial, "missing");
+          }
+          for (const [serial, state] of currentStates) knownDeviceStates.set(serial, state);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (lastPollError === message) return;
+        lastPollError = message;
+        writeUiSpeedLog("usb-hst-recovery-poll-failed", {
+          error: message,
         });
-      } catch { /* non-critical — user can toggle manually if this fails */ }
-    })();
-    return () => { cancelled = true; };
+      } finally {
+        pollInFlight = false;
+      }
+    };
+
+    void pollDeviceConnections();
+    const pollTimer = window.setInterval(() => void pollDeviceConnections(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollTimer);
+      for (const timer of pendingTimers) window.clearTimeout(timer);
+      pendingTimers.clear();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

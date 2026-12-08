@@ -990,18 +990,22 @@ async function runReplyUnreadChatsAttempt(
       .filter(row => includeNewFriends
         ? row.status === "new-friend"
         : row.status !== "new-friend" && (Boolean(replyGoal.trim()) || row.isSpammer));
-  const scrollAllChatsOnce = async (state: UiState): Promise<{ state: UiState; moved: boolean }> => {
-    if (!hasScrollableChatList(state)) return { state, moved: false };
+  const scrollChatListForMoreCandidates = async (
+    state: UiState,
+  ): Promise<{ state: UiState; moved: boolean; reason?: string }> => {
+    if (!hasScrollableChatList(state)) {
+      return { state, moved: false, reason: "no live scrollable chat list was identified" };
+    }
     const listNode = state.nodes
       .filter(node => /RecyclerView/i.test(node.className))
       .sort((left, right) =>
         (right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1]) -
         (left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1]),
       )[0];
-    if (!listNode) return { state, moved: false };
+    if (!listNode) return { state, moved: false, reason: "the chat list had no live RecyclerView bounds" };
     const [left, top, right, bottom] = listNode.bounds;
     const width = right - left;
-    if (width < 80) return { state, moved: false };
+    if (width < 80) return { state, moved: false, reason: "the chat list was too narrow for a safe scroll" };
     const visibleRows = state.nodes
       .filter(node =>
         /ff_item/i.test(shortResourceId(node)) &&
@@ -1009,7 +1013,9 @@ async function runReplyUnreadChatsAttempt(
         node.bounds[3] <= bottom,
       )
       .sort((a, b) => a.bounds[1] - b.bounds[1]);
-    if (visibleRows.length < 2) return { state, moved: false };
+    if (visibleRows.length === 0) {
+      return { state, moved: false, reason: "no visible chat-row markers were available to anchor the scroll" };
+    }
     let safeLane: { left: number; right: number }[] = [{ left: left + 1, right: right - 1 }];
     for (const row of visibleRows) {
       const occupied = state.nodes
@@ -1033,13 +1039,20 @@ async function runReplyUnreadChatsAttempt(
       safeLane = safeLane.flatMap(lane => free
         .map(gap => ({ left: Math.max(lane.left, gap.left), right: Math.min(lane.right, gap.right) }))
         .filter(gap => gap.right - gap.left >= 8));
-      if (!safeLane.length) return { state, moved: false };
+      if (!safeLane.length) {
+        return { state, moved: false, reason: "no clear vertical swipe lane was available across the visible rows" };
+      }
     }
     const lane = safeLane.sort((a, b) => (b.right - b.left) - (a.right - a.left))[0];
     const x = Math.round((lane.left + lane.right) / 2);
-    const startY = Math.round((visibleRows[visibleRows.length - 1].bounds[1] + visibleRows[visibleRows.length - 1].bounds[3]) / 2);
-    const endY = Math.round((visibleRows[0].bounds[1] + visibleRows[0].bounds[3]) / 2);
-    if (startY - endY < 80) return { state, moved: false };
+    const edgeInset = Math.max(12, Math.round((bottom - top) * 0.02));
+    const startY = bottom - edgeInset;
+    const availableTravel = startY - (top + edgeInset);
+    const scrollDistance = Math.min(250, availableTravel);
+    const endY = startY - scrollDistance;
+    if (scrollDistance < 80) {
+      return { state, moved: false, reason: "less than 80 pixels of safe scroll distance remained" };
+    }
     const before = state.nodes
       .filter(node => /ff_item/i.test(shortResourceId(node)))
       .map(node => `${node.desc || node.text}:${node.bounds.join(",")}`)
@@ -1047,19 +1060,24 @@ async function runReplyUnreadChatsAttempt(
       .join("|");
     context.onLog(
       `Reply to Unread Chats: scrolling the current live chat list inside its RecyclerView bounds ` +
-      `(${left},${top})–(${right},${bottom}) using the shared clear lane at x=${x}, from ` +
-      `visible row y=${startY} to y=${endY}.`,
+      `(${left},${top})–(${right},${bottom}) using the shared clear lane at x=${x}, ` +
+      `from y=${startY} to y=${endY} (${scrollDistance}px).`,
     );
+    if (context.isAborted()) return { state, moved: false, reason: "the execution was aborted before scrolling" };
     await android.swipe(context.serial, x, startY, x, endY, 420, false);
     await context.sleep(650, "exact");
-    if (context.isAborted()) return { state: await dump(context.serial), moved: false };
+    if (context.isAborted()) {
+      return { state: await dump(context.serial), moved: false, reason: "the execution was aborted during scrolling" };
+    }
     const afterState = await dump(context.serial);
     const after = afterState.nodes
       .filter(node => /ff_item/i.test(shortResourceId(node)))
       .map(node => `${node.desc || node.text}:${node.bounds.join(",")}`)
       .sort()
       .join("|");
-    return { state: afterState, moved: before !== after };
+    return before !== after
+      ? { state: afterState, moved: true }
+      : { state: afterState, moved: false, reason: "the visible chat rows did not change after the scroll" };
   };
   try {
   while (!context.isAborted()) {
@@ -1105,12 +1123,18 @@ async function runReplyUnreadChatsAttempt(
         break;
       }
       if (!context.isAborted()) {
-        const scroll = await scrollAllChatsOnce(list);
+        const scroll = await scrollChatListForMoreCandidates(list);
         if (scroll.moved) {
           list = scroll.state;
           continue;
         }
         list = scroll.state;
+        if (scroll.reason && !context.isAborted()) {
+          context.onLog(
+            `Reply to Unread Chats: no additional candidate search scroll was made; ${scroll.reason}. ` +
+            `${requested - replied} reply quota slot(s) remain.`,
+          );
+        }
       }
       if (!newFriendMode && messageNewFriends && newFriendText && replied < requested) {
         context.onLog(
