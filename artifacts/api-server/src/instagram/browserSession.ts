@@ -6375,6 +6375,7 @@ export async function runGoogleChromeDm(
     // active again between users, so the list always resumes at the row the run
     // was working from.
     const followersTab = session.page;
+    let stopAfterProfileIdentityMismatch = false;
     const switchActiveTab = async (page: Page) => {
       const selection = await selectGoogleChromeDmTab(page, profileId);
       const index = session.pages.indexOf(page);
@@ -6475,7 +6476,7 @@ export async function runGoogleChromeDm(
     // Profiles whose conversation could not be classified are skipped for the rest of
     // this run (never sent to, never retried in a loop) without ending it.
     const unconfirmedThisRun = new Set<string>();
-    while (!isStopped() && result.sent < targetSends) {
+    while (!isStopped() && result.sent < targetSends && !stopAfterProfileIdentityMismatch) {
       let candidate: {
         url: string; name: string; photoUrl?: string; photoPending?: boolean;
       } | null = null;
@@ -6701,22 +6702,34 @@ export async function runGoogleChromeDm(
         emit("Could not open a dedicated recipient tab; no message was sent, and the Followers tab was left untouched.", "fail");
         continue;
       }
+      const recipientPage = profileTab;
+      const stopForProfileIdentityMismatch = async () => {
+        const recipientProfileKey = profileKey(recipientPage.url());
+        const sessionProfileKey = profileKey(session.page.url());
+        result.failed++;
+        stopAfterProfileIdentityMismatch = true;
+        result.notice =
+          "Send DMs stopped because Facebook opened a different profile from the selected recipient. " +
+          "No further profiles were opened.";
+        log(
+          `[googleChromeDm:${profileId}] profile navigation identity mismatch: ` +
+          `expected=${expectedProfileKey}, recipientTab=${recipientProfileKey || "unrecognized"}, ` +
+          `activeSessionTab=${sessionProfileKey || "unrecognized"}, ` +
+          `recipientTabIndex=${session.pages.indexOf(recipientPage)}, activeTabIndex=${session.activePage}, ` +
+          `openPageCount=${session.pages.length}`,
+          "fail",
+        );
+        logUserOutcome(candidate, "FAILED", result.notice, "fail");
+        emit(result.notice, "fail");
+        await closeDmWorkTab("after a profile identity mismatch");
+      };
       let navigationFailure = "";
       try {
-        await session.page.goto(candidate.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        await recipientPage.goto(candidate.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
       } catch (error: any) {
         navigationFailure = String(error?.message ?? error ?? "navigation failed").slice(0, 160);
-        if (profileKey(session.page.url()) !== expectedProfileKey) {
-          result.failed++;
-          logUserOutcome(
-            candidate,
-            "FAILED",
-            `Profile navigation failed before the selected profile opened: ${navigationFailure}`,
-            "fail",
-          );
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: profile navigation failed after ${Date.now() - navigationStartedAt}ms: ${navigationFailure}`, "browser");
-          emit("Could not open the selected profile; no message was entered.");
-          await closeDmWorkTab("after a failed profile navigation");
+        if (profileKey(recipientPage.url()) !== expectedProfileKey) {
+          await stopForProfileIdentityMismatch();
           continue;
         }
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: navigation timed out after ${Date.now() - navigationStartedAt}ms, but the profile URL is active; waiting for its controls`, "browser");
@@ -6726,21 +6739,18 @@ export async function runGoogleChromeDm(
         logUserOutcome(candidate, "STOPPED", "Stop was pressed while the profile was loading; no message was attempted.", "stop");
         break;
       }
-      if (profileKey(session.page.url()) !== expectedProfileKey) {
-        result.failed++;
-        logUserOutcome(candidate, "FAILED", "The browser opened a different profile URL; no message was entered.", "fail");
-        emit("The opened profile did not match the selected user; no message was entered.");
-        await closeDmWorkTab("after an unexpected profile");
+      if (profileKey(recipientPage.url()) !== expectedProfileKey) {
+        await stopForProfileIdentityMismatch();
         continue;
       }
       // Navigation can leave Chrome's native tab selection on the source tab,
       // even though session.page points at this recipient. Re-activate the
       // recipient after navigation and before any Message/composer interaction.
-      await switchActiveTab(profileTab ?? session.page);
+      await switchActiveTab(recipientPage);
       log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab reselected after profile navigation; source tab stays untouched until send and chat close`, "browser");
 
       const navigationElapsed = Date.now() - navigationStartedAt;
-      const navigationTiming = await session.page.evaluate(() => {
+      const navigationTiming = await recipientPage.evaluate(() => {
         const entry = (globalThis as any).performance?.getEntriesByType?.("navigation")?.[0];
         const elapsed = (value: number) => Number.isFinite(value) && value > 0 ? Math.round(value) : null;
         return {
@@ -6779,7 +6789,7 @@ export async function runGoogleChromeDm(
           result.stopped = true;
           break;
         }
-        if (profileKey(session.page.url()) !== expectedProfileKey) {
+        if (profileKey(recipientPage.url()) !== expectedProfileKey) {
           messageButtonFailure = "The selected profile changed before the Message click.";
           break;
         }
@@ -6788,7 +6798,7 @@ export async function runGoogleChromeDm(
         try {
           const remainingMs = Math.max(1, messageButtonDeadline - Date.now());
           messageButtonAttempts++;
-          buttonHandle = await session.page.waitForFunction(
+          buttonHandle = await recipientPage.waitForFunction(
             findGoogleChromeDmMessageButton,
             { timeout: Math.min(1_000, remainingMs), polling: 100 },
           );
@@ -6851,7 +6861,7 @@ export async function runGoogleChromeDm(
         // messaged by this account. Read that from the live page as well, so a
         // control this pass could not resolve is still a skipped user instead of
         // the end of the whole run.
-        const targetDiagnostics = await session.page.evaluate(diagnoseGoogleChromeDmMessageTarget)
+        const targetDiagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmMessageTarget)
           .catch(() => null);
         if (targetDiagnostics?.signupControlVisible) {
           blueControlWasSignup = true;
@@ -6893,7 +6903,7 @@ export async function runGoogleChromeDm(
           if (isStopped()) break;
           continue;
         }
-        const buttonDiagnostics = await session.page.evaluate((expectedName: string) => {
+        const buttonDiagnostics = await recipientPage.evaluate((expectedName: string) => {
           const doc = (globalThis as any).document;
           const styleOf = (globalThis as any).getComputedStyle as (element: any) => any;
           const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
@@ -6936,7 +6946,7 @@ export async function runGoogleChromeDm(
         result.stopped = true;
         break;
       }
-      const unavailableBeforeComposer = await session.page
+      const unavailableBeforeComposer = await recipientPage
         .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
         .catch(() => false);
       if (unavailableBeforeComposer) {
@@ -6948,14 +6958,14 @@ export async function runGoogleChromeDm(
       const composerWaitStartedAt = Date.now();
       const composerReadyDeadline = composerWaitStartedAt + 30_000;
       try {
-        composerHandle = await session.page.waitForFunction(
+        composerHandle = await recipientPage.waitForFunction(
           findGoogleChromeDmComposer,
           { timeout: Math.max(1, composerReadyDeadline - Date.now()), polling: 200 },
           candidate.name,
         );
       } catch {
         stopChatNetworkTrace?.();
-        const unavailableWithoutComposer = await session.page
+        const unavailableWithoutComposer = await recipientPage
           .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
           .catch(() => false);
         if (unavailableWithoutComposer) {
@@ -6969,7 +6979,7 @@ export async function runGoogleChromeDm(
           `(${Date.now() - messageClickedAt}ms after Message click).`,
           "browser",
         );
-        const diagnostics = await session.page.evaluate(diagnoseGoogleChromeDmComposer, candidate.name)
+        const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmComposer, candidate.name)
           .catch(() => null);
         const detail = diagnostics
           ? ` [composer diagnostics: path=${diagnostics.path || "unknown"}, visibleEditors=${diagnostics.visibleEditors}, supportedEditors=${diagnostics.supportedEditors}, recipientLabelEditors=${diagnostics.recipientLabelEditors}, visibleCloseControls=${diagnostics.visibleCloseControls}, recipientHeaderMatched=${diagnostics.recipientHeaderMatched}]`
@@ -7000,7 +7010,7 @@ export async function runGoogleChromeDm(
       await composerHandle.dispose().catch(() => {});
       const composerRecheckStartedAt = Date.now();
       try {
-        composerHandle = await session.page.waitForFunction(
+        composerHandle = await recipientPage.waitForFunction(
           findGoogleChromeDmComposer,
           {
             timeout: Math.max(1, Math.min(15_000, composerReadyDeadline - Date.now())),
@@ -7062,7 +7072,7 @@ export async function runGoogleChromeDm(
         // opens, and the panel state then has to stay settled. A 3-second window
         // timed out on slower renders, which reported a genuinely empty thread as
         // unknown; give it a real window instead of failing the chat.
-        const historyHandle = await session.page.waitForFunction(
+        const historyHandle = await recipientPage.waitForFunction(
           inspectGoogleChromeDmHistory, { timeout: 15_000, polling: 200 }, composer, candidate.name,
         ).catch(() => null);
         const historyWaitMs = Date.now() - historyStartedAt;
@@ -7157,11 +7167,11 @@ export async function runGoogleChromeDm(
         const messageIndex = Math.floor(Math.random() * messages.length);
         const message = personalizeGoogleChromeDmMessage(messages[messageIndex], candidate.name);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected message option ${messageIndex + 1} of ${messages.length}`, "browser");
-        await switchActiveTab(profileTab ?? session.page);
+        await switchActiveTab(recipientPage);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before composer input`, "browser");
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
         await composer.click();
-        const focusedHandle = await session.page.waitForFunction((element: any) => {
+        const focusedHandle = await recipientPage.waitForFunction((element: any) => {
           const doc = (globalThis as any).document;
           const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
           if (!element?.isConnected || element.disabled || element.readOnly ||
@@ -7195,7 +7205,7 @@ export async function runGoogleChromeDm(
         }
         await composer.type(message, { delay: 0 });
         await captureWorkflowProbe("composer-typed");
-        const typedTextHandle = await session.page.waitForFunction((element: any, expectedText: string) => {
+        const typedTextHandle = await recipientPage.waitForFunction((element: any, expectedText: string) => {
           if (!element?.isConnected) return false;
           const actual = String(element.innerText || element.textContent || element.value || "")
             .replace(/\u200b/g, "").replace(/\r\n/g, "\n").trim();
@@ -7221,7 +7231,7 @@ export async function runGoogleChromeDm(
         }
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
 
-        const sendButtonHandle = await session.page.waitForFunction(
+        const sendButtonHandle = await recipientPage.waitForFunction(
           findGoogleChromeDmControl, { timeout: 5_000, polling: 100 }, composer, "send",
         ).catch(() => null);
         const sendElement = sendButtonHandle?.asElement();
@@ -7243,14 +7253,14 @@ export async function runGoogleChromeDm(
           await sendButtonHandle!.dispose();
           break;
         }
-        const currentCookies = await session.page.cookies("https://www.facebook.com");
+        const currentCookies = await recipientPage.cookies("https://www.facebook.com");
         if (currentCookies.find(cookie => cookie.name === "c_user")?.value !== senderAccount) {
           await sendButtonHandle!.dispose();
           throw new Error("The Facebook account changed during this run; sending was stopped.");
         }
         recordGoogleChromeDmPendingContacts(historyFile, senderAccount, [candidate.url]);
         if (recipientKey) pendingContacts.add(recipientKey);
-        await switchActiveTab(profileTab ?? session.page);
+        await switchActiveTab(recipientPage);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before Send`, "browser");
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: clicking Send in the matching conversation`, "browser");
         sendMayHaveBeenTriggered = true;
@@ -7268,14 +7278,14 @@ export async function runGoogleChromeDm(
         let confirmed = false;
         let sendRetried = false;
         while (!isStopped() && Date.now() < renderDeadline) {
-          confirmed = await session.page.evaluate(inspectGoogleChromeDmSentMessage, message)
+          confirmed = await recipientPage.evaluate(inspectGoogleChromeDmSentMessage, message)
             .then((value: unknown) => value === true)
             .catch(() => false);
           if (confirmed) break;
           const waitedMs = 20_000 - Math.max(0, renderDeadline - Date.now());
           if (!sendRetried && waitedMs >= 6_000) {
             sendRetried = true;
-            const reclicked = await session.page.evaluate(clickGoogleChromeDmSend, message)
+            const reclicked = await recipientPage.evaluate(clickGoogleChromeDmSend, message)
               .then((value: unknown) => value === true)
               .catch(() => false);
             log(
@@ -7334,7 +7344,7 @@ export async function runGoogleChromeDm(
           }
         } else {
           result.failed++;
-          const sendDiagnostics = await session.page.evaluate(diagnoseGoogleChromeDmSendState, message)
+          const sendDiagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmSendState, message)
             .catch(() => null);
           logUserOutcome(
             candidate,

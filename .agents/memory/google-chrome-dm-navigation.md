@@ -64,6 +64,10 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** a scheduled run can replace an already-closed Chrome session while an older WebSocket-detach timer is pending; the stale timer must not close the replacement during startup.
 - **How to apply:** capture the session identity in cleanup timers and condition map deletion on the same identity after awaited shutdown work.
 
+- Preserve Facebook's native `/groups/<groupId>/user/<memberId>/` URL when opening a member found in a group. Do not replace it with `profile.php?id=...`.
+- **Why:** a Windows run navigated rapidly through several group members and the identity gate reported that Facebook opened a different profile; synthesizing the generic profile URL can redirect away from the selected group-member route.
+- **How to apply:** retain the verified group and member IDs from the live link, operate on the dedicated recipient `Page` object rather than a mutable session-page pointer, and stop the run if the opened recipient identity still differs.
+
 - The standalone Google Chrome repeat timer belongs to the API process, not the React renderer; scheduled runs must not restore minimized windows, and the API status endpoint must expose the due time and saved progress.
 - **Why:** moving the timer outside the settings component still failed when Chrome was minimized; renderer timers remained an unnecessary dependency, and foregrounding Chrome is not required for DOM-driven automation.
 - **How to apply:** configure repeat settings through the API, let the API invoke each next run after completion or failure, invalidate the schedule on Stop/disable, and keep saved progress in the server response for UI hydration.

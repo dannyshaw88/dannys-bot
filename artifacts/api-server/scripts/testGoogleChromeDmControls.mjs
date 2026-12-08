@@ -1233,6 +1233,7 @@ latestCandidates = fixtureCandidates;
 // proves the run never re-navigates it (and so never loses its scroll position).
 const followersTabNavigations = [];
 const profileTabNavigations = [];
+const profileNavigationRedirects = new Map();
 // Each tab tracks its own URL, and `location` mirrors whichever tab navigated last
 // so the recipient/verdict helpers see the page the run is actually working on.
 let followersTabLocation = "";
@@ -1367,7 +1368,11 @@ const makeWorkTab = () => {
   workTabClosed = false;
   return {
     ...page,
-    goto: async url => { workTabLocation = url; profileTabNavigations.push(url); return gotoImpl(url); },
+    goto: async url => {
+      profileTabNavigations.push(url);
+      workTabLocation = profileNavigationRedirects.get(url) ?? url;
+      return gotoImpl(workTabLocation);
+    },
     url: () => workTabLocation,
     isClosed: () => workTabClosed,
     close: async () => { workTabClosed = true; },
@@ -1583,6 +1588,31 @@ assert.equal(composerWaitTimeouts[0], 30_000,
   "poll for the recipient composer for at most 30 seconds after the initial pause");
 assert.equal(editor.isConnected, false);
 assert.equal(gaps.length, 0, "no delay before first or after last recipient");
+{
+  const firstUrl = "https://www.facebook.com/profile.php?id=780";
+  const secondUrl = "https://www.facebook.com/profile.php?id=781";
+  fixtureCandidates = [
+    { url: firstUrl, name: "Redirected Recipient" },
+    { url: secondUrl, name: "Next Recipient" },
+  ];
+  profileNavigationRedirects.set(firstUrl, "https://www.facebook.com/profile.php?id=999");
+  profileTabNavigations.length = 0;
+  globalThis.__chromeDmFixture.browserLogs.length = 0;
+  const redirected = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 2,
+  });
+  assert.equal(redirected.sent, 0);
+  assert.equal(redirected.failed, 1);
+  assert.match(redirected.notice, /stopped because Facebook opened a different profile/i);
+  assert.deepEqual(profileTabNavigations, [firstUrl],
+    "stop immediately on the first identity mismatch instead of rapidly opening later recipients");
+  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
+    line.includes("expected=id:780, recipientTab=id:999")),
+  "record the selected and actual recipient identities for the mismatch");
+  profileNavigationRedirects.clear();
+  console.log("PASS: stop after a recipient-tab identity mismatch and do not open more profiles.");
+}
 {
   const configuredUrl = "https://www.facebook.com/profile.php?id=999&sk=followers";
   facebookCookieMissing = true;

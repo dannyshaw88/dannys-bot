@@ -132,7 +132,7 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
   assert.equal(snapshot.members.length, 1, "the scan must not collect users from the Members list above");
   assert.equal(snapshot.matchingMembers, 1, "duplicate profile links count as one unique group member");
   assert.equal(snapshot.members[0].name, "Fixture New Member");
-  assert.equal(snapshot.members[0].url, "https://www.facebook.com/profile.php?id=2000");
+  assert.equal(snapshot.members[0].url, "https://www.facebook.com/groups/123/user/2000/");
   assert.equal(snapshot.members[0].photoUrl, "https://scontent.example/member.jpg");
   assert.equal(snapshot.matchingLinks, 2, "duplicate avatar/name links resolve to one member");
   console.log("PASS: Group Members scanning stays under “New to the group” and deduplicates Facebook rows.");

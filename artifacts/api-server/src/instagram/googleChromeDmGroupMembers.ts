@@ -64,16 +64,24 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
     };
   }
 
-  const groupMemberId = (value: string) => {
+  const groupMemberDetails = (value: string) => {
     try {
       const url = new URL(value, doc.location.href);
       if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return null;
-      const match = url.pathname.match(/^\/groups\/\d+\/user\/(\d+)\/?$/i);
-      return match?.[1] ?? null;
+      const match = url.pathname.match(/^\/groups\/(\d+)\/user\/(\d+)\/?$/i);
+      if (!match) return null;
+      return {
+        memberId: match[2],
+        // Keep Facebook's native group-member route. Rebuilding it as
+        // profile.php?id=... can redirect to a different profile on some
+        // group-member pages, which makes the Send DMs identity check fail.
+        url: `https://www.facebook.com/groups/${match[1]}/user/${match[2]}/`,
+      };
     } catch {
       return null;
     }
   };
+  const groupMemberId = (value: string) => groupMemberDetails(value)?.memberId ?? null;
 
   let section: any = null;
   let memberLinks: any[] = [];
@@ -103,8 +111,9 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
   const byId = new Map<string, GoogleChromeDmGroupMember>();
   const matchingMemberIds = new Set<string>();
   for (const anchor of memberLinks) {
-    const id = groupMemberId(String(anchor.href || anchor.getAttribute("href") || ""));
-    if (!id) continue;
+    const profile = groupMemberDetails(String(anchor.href || anchor.getAttribute("href") || ""));
+    if (!profile) continue;
+    const { memberId: id } = profile;
     matchingMemberIds.add(id);
     const row = anchor.closest("[role='listitem']") ?? anchor.parentElement ?? anchor;
     if (!isVisible(anchor) && !isVisible(row)) continue;
@@ -149,7 +158,7 @@ export function inspectGoogleChromeDmGroupMembersPage(): GoogleChromeDmGroupMemb
     const existing = byId.get(id);
     if (!existing || existing.name.length < name.length || (!existing.photoUrl && photoUrl)) {
       byId.set(id, {
-        url: `https://www.facebook.com/profile.php?id=${encodeURIComponent(id)}`,
+        url: profile.url,
         name,
         ...(photoUrl ? { photoUrl } : {}),
         ...(photoPending ? { photoPending: true } : {}),
