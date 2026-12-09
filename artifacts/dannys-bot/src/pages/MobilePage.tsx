@@ -6028,6 +6028,31 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       // POST carry it so the server can ignore stale aborts from a previous
       // cycle that race with the start of this new one.
       const cycleId = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      let hostIdleSeconds: number | null = null;
+      let idleProbeTimeout: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const readSystemIdleSeconds = (window as any).electronAPI?.getSystemIdleSeconds;
+        if (typeof readSystemIdleSeconds === "function") {
+          const value = await Promise.race([
+            Promise.resolve(readSystemIdleSeconds()).catch(() => null),
+            new Promise<null>(resolve => {
+              idleProbeTimeout = setTimeout(() => resolve(null), 250);
+            }),
+          ]);
+          if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+            hostIdleSeconds = Math.floor(value);
+          }
+        }
+      } catch {
+        // The desktop idle probe is diagnostic only; it must never block an HST cycle.
+      } finally {
+        if (idleProbeTimeout) clearTimeout(idleProbeTimeout);
+      }
+      const hostContext =
+        `idleSeconds=${hostIdleSeconds ?? "unavailable"}, ` +
+        `documentVisibility=${document.visibilityState}, documentFocused=${document.hasFocus()}`;
+      srvLog(`${_dbgTag} — cycle host context (cycleId=${cycleId}, ${hostContext})`);
+      onLog?.(`[HST-DBG] ${_dbgTag} — cycle host context (${hostContext})`);
       const ctrl = new AbortController();
       cycleAbortRef.current = ctrl;
       cycleIdRef.current = cycleId;

@@ -14,6 +14,10 @@ import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
 import { runUiautomator2Input } from "./uiautomator2Input";
 import { countUsefulAccessibilityNodes } from "./accessibilityTreeQuality";
 import {
+  revalidateActiveScreenTimeoutLease,
+  SCREEN_TIMEOUT_LEASE_TARGET_MS,
+} from "./screenTimeoutLeasePolicy";
+import {
   loadWhatsAppSentNumberIndex,
   normalizeWhatsAppPhoneNumber,
   parseAndroidPhonebook,
@@ -5844,6 +5848,8 @@ export type ScreenTimeoutLease = {
   changed: boolean;
   verified: boolean;
   effectiveTimeoutMs: string | null;
+  observedTimeoutMs: string | null;
+  reasserted: boolean;
   leaseId: string;
 };
 
@@ -5895,20 +5901,56 @@ export async function beginScreenTimeoutLease(
     const leaseId = `${serial}:${++nextScreenTimeoutLeaseId}`;
     const active = activeScreenTimeoutLeases.get(serial);
     if (active) {
+      const tools = await detectToolsetAsync();
+      const adb = requireTool(tools.adb, "adb");
+      const refreshed = await revalidateActiveScreenTimeoutLease(
+        SCREEN_TIMEOUT_LEASE_TARGET_MS,
+        async () => {
+          const result = await execFileP(
+            adb,
+            ["-s", serial, "shell", "settings", "get", "system", "screen_off_timeout"],
+            { encoding: "utf8", timeout: 3000 } as any,
+          );
+          const value = String(result.stdout ?? "").trim();
+          return /^\d+$/.test(value) ? value : null;
+        },
+        async timeoutMs => {
+          await execFileP(
+            adb,
+            ["-s", serial, "shell", "settings", "put", "system", "screen_off_timeout", timeoutMs],
+            { encoding: "utf8", timeout: 5000 } as any,
+          );
+        },
+      );
+      active.verified = refreshed.verified;
+      active.effectiveTimeoutMs = refreshed.effectiveTimeoutMs;
       active.leaseIds.add(leaseId);
+      if (refreshed.reasserted) {
+        logger.warn({
+          serial,
+          previousTimeoutMs: active.previousTimeoutMs,
+          observedTimeoutMs: refreshed.observedTimeoutMs,
+          requestedTimeoutMs: SCREEN_TIMEOUT_LEASE_TARGET_MS,
+          effectiveTimeoutMs: refreshed.effectiveTimeoutMs,
+          verified: refreshed.verified,
+          leaseReferences: active.leaseIds.size,
+        }, "[mobile-screen-state] active screen timeout lease drifted; reassertion attempted");
+      }
       return {
         previousTimeoutMs: active.previousTimeoutMs,
         changed: active.changed,
         verified: active.verified,
         effectiveTimeoutMs: active.effectiveTimeoutMs,
+        observedTimeoutMs: refreshed.observedTimeoutMs,
+        reasserted: refreshed.reasserted,
         leaseId,
       };
     }
 
     const tools = await detectToolsetAsync();
     const adb = requireTool(tools.adb, "adb");
-    const requestedTimeoutMs = "2147483647";
-    let observedTimeoutMs = "30000";
+    const requestedTimeoutMs = SCREEN_TIMEOUT_LEASE_TARGET_MS;
+    let observedTimeoutMs: string | null = null;
     try {
       const result = await execFileP(
         adb,
@@ -5924,7 +5966,7 @@ export async function beginScreenTimeoutLease(
     const previousTimeoutMs =
       restoreTimeoutMs && /^\d+$/.test(restoreTimeoutMs)
         ? restoreTimeoutMs
-        : observedTimeoutMs;
+        : observedTimeoutMs ?? "30000";
     const changed = previousTimeoutMs !== requestedTimeoutMs;
     if (observedTimeoutMs !== requestedTimeoutMs) {
       try {
@@ -5983,6 +6025,8 @@ export async function beginScreenTimeoutLease(
       changed,
       verified,
       effectiveTimeoutMs,
+      observedTimeoutMs,
+      reasserted: false,
       leaseId,
     };
   });

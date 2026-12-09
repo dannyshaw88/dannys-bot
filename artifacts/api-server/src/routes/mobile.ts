@@ -8775,8 +8775,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       screenTimeoutLease = await timeStartupPhase(serial, "screen-timeout-lease", () => android.beginScreenTimeoutLease(serial));
       tLog(
         screenTimeoutLease.verified
-          ? `▶ Screen timeout held open for wake/unlock (previously ${screenTimeoutLease.previousTimeoutMs}ms)`
-          : `⚠ Screen timeout hold was not verified (read back ${screenTimeoutLease.effectiveTimeoutMs ?? "unreadable"}ms); continuing with the device's current setting`,
+          ? screenTimeoutLease.reasserted
+            ? `▶ Screen timeout lease refreshed before wake (device reported ${screenTimeoutLease.observedTimeoutMs ?? "unreadable"}ms; now ${screenTimeoutLease.effectiveTimeoutMs}ms)`
+            : `▶ Screen timeout held open for wake/unlock (previously ${screenTimeoutLease.previousTimeoutMs}ms; current ${screenTimeoutLease.observedTimeoutMs ?? "unreadable"}ms)`
+          : `⚠ Screen timeout hold was not verified (observed ${screenTimeoutLease.observedTimeoutMs ?? "unreadable"}ms; read back ${screenTimeoutLease.effectiveTimeoutMs ?? "unreadable"}ms); continuing with the device's current setting`,
       );
       tLog("▶ Waking screen…");
       logger.info({ serial, slotId, slotIdx: incomingSlotIdx, cycleId: incomingCycleId, command: "KEYCODE_WAKEUP(224)" }, "[mobile-screen-state] intentional command");

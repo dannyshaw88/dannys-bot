@@ -945,6 +945,7 @@ function setupSettingsHandlers() {
     writeUiSettings(data);
   });
   ipcMain.handle("settings-get-all", () => readUiSettings());
+  ipcMain.handle("get-system-idle-seconds", () => powerMonitor.getSystemIdleTime());
 }
 
 function setupBackupHandlers() {

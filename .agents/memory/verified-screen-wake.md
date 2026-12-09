@@ -34,6 +34,17 @@ cycle. An independent mirror cleanup can restore the short timeout while the
 cycle is still waiting on Snapchat.
 
 **How to apply:** route every temporary screen-timeout write through the shared,
-reference-counted lease; only the final owner restores the saved setting. Keep
-the timeout read-back and screen-state probe in diagnostics so an OS rejection
-is distinguishable from a lease-owner race.
+reference-counted lease; only the final owner restores the saved setting. When
+acquiring an already-active lease, reread the device setting and reassert the
+target if it drifted. Preserve the original saved value and reference count.
+Log the fresh value so an OS rejection, external change, or lease-owner race is
+distinguishable.
+
+**Why:** a long-lived in-memory lease does not prove Android still has the
+timeout value that was verified when the lease began. On the Redmi 9 cycle
+failure, the existing lease remained active but the phone still went dark; the
+cycle had no fresh timeout read to confirm whether the setting had changed.
+
+**How to apply:** validate `screen_off_timeout` on every HST cycle acquisition,
+not only on the first owner. Repair drift before wake/unlock, then verify the
+read-back without changing the saved baseline that the final owner restores.
