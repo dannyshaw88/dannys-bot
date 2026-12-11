@@ -8,6 +8,7 @@ export {
   getSnapchatReplyHistory,
   isSnapchatDateSeparatorText,
   isSnapchatFriendAddedNoticeText,
+  isSnapchatMutualFriendsNoticeText,
 } from "./snapchatConversationStore";
 export type {
   SnapchatReplyHistoryEntry,

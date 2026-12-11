@@ -29,6 +29,12 @@ Snapchat date-divider labels are interface content, not contact messages. Remove
 
 **How to apply:** Filter exact date-divider patterns at live extraction and again when reading stored history; keep message text and application-generated timestamps intact.
 
+The "You and [name] don't have many mutual friends" modal and its Report or block/OK controls are Snapchat UI, not conversation text. A short non-empty incoming message such as `Cc` remains a real contact message. A model skip is a cycle outcome, not a failed sent reply; log it in the cycle, not as a `FAILED` conversation entry.
+
+**Why:** A visible `Cc` greeting was present while a mutual-friends modal was open, but Luna classified the context as interface-only and the tool saved that skip as a conversation failure.
+
+**How to apply:** Remove the detected modal and its controls before Luna sees the transcript, tell Luna that non-empty pending incoming text is genuine even when brief, and keep model `SKIP` outcomes out of conversation history.
+
 Store one conversation per current account username and contact username. Merge sent replies and genuine failed attempts into that conversation, label each sender, and timestamp every event. Show conversations newest first, with each conversation's messages oldest first; failed sends must say `FAILED` with a reason. Do not store unread-list scans, Spotlight/media-only rows, false Delivered entries, or run-ended noise as conversation records. For incoming messages without Snapchat-provided timestamps, show when the message was observed rather than implying it was sent then. The bundled conversation store is canonical; legacy copies are not active history, and clearing a slot must clear that slot's records from both.
 
 When a chat has multiple incoming messages since its last confirmed Luna reply, identify all of those messages in chronological order and ask Luna to answer them together in one reply. Do not treat the newest message as the only reply target. Use the last sent reply visible in the transcript when possible; otherwise compare against its saved incoming-message snapshot to exclude messages already answered.

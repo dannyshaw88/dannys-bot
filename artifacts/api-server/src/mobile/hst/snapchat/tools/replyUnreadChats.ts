@@ -8,6 +8,7 @@ import {
   getSnapchatReplyHistory,
   isSnapchatDateSeparatorText,
   isSnapchatFriendAddedNoticeText,
+  isSnapchatMutualFriendsNoticeText,
 } from "../../../snapchatReplyHistory";
 import {
   generateSnapchatLunaReplyDetailed,
@@ -147,9 +148,23 @@ function visibleConversation(
 ): string[] {
   const excluded = /^(send|chat|call|video|audio|camera|back|more|typing|delivered|opened|seen|unread|new snap|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|message|me|you|you sent|sent by you)$/i;
   const seen = new Set<string>();
+  const hasMutualFriendsPrompt = nodes.some(node =>
+    isSnapchatMutualFriendsNoticeText(`${node.text} ${node.desc}`),
+  );
   const friendNoticeVisible = nodes.some(node =>
     isSnapchatFriendAddedNoticeText(`${node.text} ${node.desc}`),
   );
+  const isMutualFriendsPromptControl = (node: UiNode) => {
+    if (!hasMutualFriendsPrompt) return false;
+    const labels = [node.text, node.desc].map(label => label.trim()).filter(Boolean);
+    const buttonLike = node.clickable ||
+      /button/i.test(node.className) ||
+      /button|dialog|confirm/i.test(node.resourceId);
+    return labels.some(label =>
+      /^report or block$/i.test(label) ||
+      (buttonLike && /^(?:ok|okay)$/i.test(label)),
+    );
+  };
   const isFriendNoticeAction = (node: UiNode) =>
     friendNoticeVisible &&
     [node.text, node.desc].some(label => /^(?:okay|ok|report or block)$/i.test(label.trim())) &&
@@ -171,6 +186,10 @@ function visibleConversation(
       const labels = [node.text, node.desc].map(label => label.trim()).filter(Boolean);
       return !labels.some(isSnapchatFriendAddedNoticeText) &&
         !isFriendNoticeAction(node) &&
+        !(hasMutualFriendsPrompt && labels.some(label =>
+          isSnapchatMutualFriendsNoticeText(label) || /^do you know them\??$/i.test(label),
+        )) &&
+        !isMutualFriendsPromptControl(node) &&
         node.bounds[1] >= Math.max(220, headerBottom + 12) &&
         node.bounds[1] < composerTop &&
         !/edittext/i.test(node.className) &&
@@ -1706,6 +1725,7 @@ async function runReplyUnreadChatsAttempt(
           "drafting-reply",
           `Luna skipped because ${generated.reason}.`,
           transcript,
+          false,
         );
         await exitSnapchatConversation(context).catch(() => false);
         list = await dump(context.serial);

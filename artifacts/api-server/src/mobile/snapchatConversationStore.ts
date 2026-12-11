@@ -137,6 +137,7 @@ function isOutgoingDeliveredAudit(entry: SnapchatUnansweredAuditEntry): boolean 
 function isConversationFailure(entry: SnapchatUnansweredAuditEntry): boolean {
   return Boolean(entry.contactName?.trim()) &&
     !LEGACY_NON_CONVERSATION_STAGES.has(entry.stage) &&
+    !(entry.stage === "drafting-reply" && /^Luna skipped because model category=/i.test(entry.reason)) &&
     !isOutgoingDeliveredAudit(entry);
 }
 
@@ -148,6 +149,15 @@ export function isSnapchatFriendAddedNoticeText(value: string): boolean {
     .trim();
   return /\byou've added\b.{1,160}\bas a friend\b/i.test(normalized) ||
     /\bif this was by mistake, you can block or report them\b/i.test(normalized);
+}
+
+export function isSnapchatMutualFriendsNoticeText(value: string): boolean {
+  const normalized = decodeContactEntities(value)
+    .normalize("NFKC")
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /\byou and .+?(?:don't|do not) have many mutual friends\b/i.test(normalized);
 }
 
 const SNAPCHAT_MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan\\.?|feb\\.?|mar\\.?|apr\\.?|jun\\.?|jul\\.?|aug\\.?|sep\\.?|sept\\.?|oct\\.?|nov\\.?|dec\\.?)";
@@ -182,9 +192,7 @@ function cleanSnapshot(
   conversation: SnapchatConversation,
 ): SnapshotMessage[] {
   const lines = capturedMessages.map(line => line.trim()).filter(Boolean);
-  const hasSafetyPrompt = lines.some(line =>
-    /^you and .+ don.t have many mutual friends/i.test(line),
-  );
+  const hasSafetyPrompt = lines.some(isSnapchatMutualFriendsNoticeText);
   const hasFriendAddedNotice = lines.some(isSnapchatFriendAddedNoticeText);
   const sentTexts = new Set(
     conversation.messages
@@ -216,8 +224,9 @@ function cleanSnapshot(
       /^draft intended:/i.test(text) ||
       /^don.t miss chats from .+enable notifications!?$/i.test(text) ||
       isSnapchatFriendAddedNoticeText(text) ||
+      isSnapchatMutualFriendsNoticeText(text) ||
       (hasFriendAddedNotice && isFriendNoticeActionLabel(unlabelledText)) ||
-      /^you and .+ don.t have many mutual friends/i.test(text) ||
+      (hasSafetyPrompt && (/^do you know them\??$/i.test(unlabelledText) || isFriendNoticeActionLabel(unlabelledText))) ||
       /^@?.+ has not added you as a friend yet/i.test(text) ||
       /^you are now friends\b/i.test(text) ||
       /^double[\s-]+tap to snap$/i.test(text) ||
@@ -505,6 +514,9 @@ function formatHistoryTimestamp(value: string): string {
 }
 
 function historyMessagesForConversation(conversation: SnapchatConversation): ConversationMessage[] {
+  const isModelSkip = (message: ConversationMessage) =>
+    message.sender === "FAILED" &&
+    /^Luna skipped because model category=/i.test(message.reason ?? "");
   const isNonConversationSkip = (message: ConversationMessage) =>
     message.sender === "FAILED" &&
     /(?:has not added the account|remained in the unread list|did not expose a live chat composer|did not open a conversation|snap viewer opened instead of the chat)/i.test(message.reason ?? "");
@@ -515,14 +527,27 @@ function historyMessagesForConversation(conversation: SnapchatConversation): Con
       )
       .map(message => message.timestamp),
   );
+  const mutualFriendsNoticeTimestamps = new Set(
+    conversation.messages
+      .filter(message =>
+        message.sender === "Contact" && isSnapchatMutualFriendsNoticeText(message.text),
+      )
+      .map(message => message.timestamp),
+  );
   const nonConversationSkipTimestamps = new Set(
     conversation.messages.filter(isNonConversationSkip).map(message => message.timestamp),
   );
   return conversation.messages.filter(message => {
+    if (isModelSkip(message)) return false;
     if (isNonConversationSkip(message)) return false;
     if (nonConversationSkipTimestamps.has(message.timestamp) && message.sender === "Contact") return false;
     if (message.sender !== "Contact") return true;
     if (isSnapchatDateSeparatorText(message.text)) return false;
+    if (isSnapchatMutualFriendsNoticeText(message.text)) return false;
+    if (
+      mutualFriendsNoticeTimestamps.has(message.timestamp) &&
+      (/^do you know them\??$/i.test(message.text) || isFriendNoticeActionLabel(message.text))
+    ) return false;
     if (isSnapchatFriendAddedNoticeText(message.text)) return false;
     return !friendNoticeTimestamps.has(message.timestamp) ||
       !isFriendNoticeActionLabel(message.text);
