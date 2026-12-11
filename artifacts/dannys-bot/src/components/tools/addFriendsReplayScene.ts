@@ -57,18 +57,31 @@ export function parseInspectNodes(source: string): UiNode[] {
 }
 
 export function rowGroups(nodes: UiNode[]) {
-  const heading = nodes.findIndex(node => shortId(node) === "section-title" && /^find friends$/i.test(label(node)));
-  if (heading < 0) return [];
-  const next = nodes.findIndex((node, index) => index > heading && shortId(node) === "section-title");
-  const end = next < 0 ? nodes.length : next;
-  const indices = nodes.flatMap((node, index) =>
-    index > heading && index < end && shortId(node) === "scu_search_friend_cell" ? [index] : []);
-  return indices.map((index, rowNumber) => ({
-    index,
-    end: indices[rowNumber + 1] ?? end,
-    row: nodes[index],
-    children: nodes.slice(index + 1, indices[rowNumber + 1] ?? end),
-  }));
+  const headings = nodes.flatMap((node, index) =>
+    shortId(node) === "section-title" &&
+    /^(?:find friends|friends on snapchat)$/i.test(label(node))
+      ? [{ node, index, friendsOnSnapchat: /^friends on snapchat$/i.test(label(node)) }]
+      : [],
+  );
+  for (const heading of headings) {
+    const next = nodes.findIndex((node, index) =>
+      index > heading.index && shortId(node) === "section-title",
+    );
+    const end = next < 0 ? nodes.length : next;
+    const acceptedIds = heading.friendsOnSnapchat
+      ? new Set(["scu-friend-cell", "scu_search_friend_cell"])
+      : new Set(["scu_search_friend_cell"]);
+    const indices = nodes.flatMap((node, index) =>
+      index > heading.index && index < end && acceptedIds.has(shortId(node)) ? [index] : []);
+    if (indices.length === 0) continue;
+    return indices.map((index, rowNumber) => ({
+      index,
+      end: indices[rowNumber + 1] ?? end,
+      row: nodes[index],
+      children: nodes.slice(index + 1, indices[rowNumber + 1] ?? end),
+    }));
+  }
+  return [];
 }
 
 export function contactsFrom(nodes: UiNode[]): Contact[] {
@@ -90,16 +103,24 @@ export function contactsFrom(nodes: UiNode[]): Contact[] {
 }
 
 export function listTopFor(scene: Scene): number {
-  const heading = scene.nodes.findIndex(node => shortId(node) === "section-title" && /^find friends$/i.test(label(node)));
-  const firstRow = scene.nodes.findIndex((node, index) => index > heading && shortId(node) === "scu_search_friend_cell");
-  const headingBottom = Math.max(...scene.nodes.slice(heading, firstRow).filter(node =>
+  const groups = rowGroups(scene.nodes);
+  const firstGroup = groups[0];
+  if (!firstGroup) return 0;
+  const heading = scene.nodes.reduce((lastIndex, node, index) =>
+    index < firstGroup.index &&
+    shortId(node) === "section-title" &&
+    /^(?:find friends|friends on snapchat)$/i.test(label(node))
+      ? index
+      : lastIndex, -1);
+  const headingBottom = Math.max(...scene.nodes.slice(heading, firstGroup.index).filter(node =>
     ["section-title", "section-description"].includes(shortId(node))).map(node => node.bounds[3]));
   const estimatedTop = headingBottom + Math.round(scene.width * 0.022);
   // Header spacing varies by device. Never let estimated padding exclude a
   // real row already exposed below the header (including a one-pixel overlap).
-  const visibleRowTop = scene.nodes.filter(node =>
-    shortId(node) === "scu_search_friend_cell" && node.bounds[1] >= headingBottom)
-    .reduce((top, node) => Math.min(top, node.bounds[1]), estimatedTop);
+  const visibleRowTop = groups
+    .map(group => group.row)
+    .filter(row => row.bounds[1] >= headingBottom)
+    .reduce((top, row) => Math.min(top, row.bounds[1]), estimatedTop);
   return visibleRowTop;
 }
 

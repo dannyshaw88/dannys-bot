@@ -73,6 +73,34 @@ try {
     }
     return { events, done };
   }
+  const friendsOnSnapchatScene = {
+    width: 720,
+    height: 1600,
+    nodes: [
+      testNode("section-title", "Friends On Snapchat", [20, 360, 410, 400], "android.widget.TextView"),
+      testNode("action-button", "All contacts", [500, 360, 700, 400], "android.widget.Button"),
+      testNode("scu-friend-cell", "", [20, 420, 700, 540], "android.view.View"),
+      testNode("result-title", "5am Call", [150, 440, 430, 475], "android.widget.TextView"),
+      testNode("result-reason", "IN MY CONTACTS", [150, 478, 410, 505], "android.widget.TextView"),
+      testNode("scu_search_action_button", "Add", [530, 445, 680, 505], "android.widget.Button"),
+      testNode("scu-friend-cell", "", [20, 550, 700, 670], "android.view.View"),
+      testNode("result-title", "Abbie", [150, 570, 430, 605], "android.widget.TextView"),
+      testNode("result-reason", "IN MY CONTACTS", [150, 608, 410, 635], "android.widget.TextView"),
+      testNode("scu_search_action_button", "Add", [530, 575, 680, 635], "android.widget.Button"),
+    ],
+  };
+  const friendsOnSnapchatRun = await execute(friendsOnSnapchatScene, "5am Call", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 1,
+  });
+  assert.deepEqual(
+    friendsOnSnapchatRun.done.actions.map(action => action.name),
+    ["5am Call"],
+    `The real Add Friends tool must act on an scu-friend-cell row under Friends On Snapchat.\n${friendsOnSnapchatRun.done.logs.join("\n")}`,
+  );
+  assert.deepEqual(friendsOnSnapchatRun.done.completedStep, { action: "add", friendName: "5am Call" });
+  console.log("PASS: actual runAddFriends Add path recognizes and taps a Friends On Snapchat scu-friend-cell row.");
+
   for (const action of ["add", "dismiss", "skip"]) {
     const { events, done } = await execute(contacts, "Entourage Mike Hunt", action, {
       requestedCount: 2, delaySeconds: 25,

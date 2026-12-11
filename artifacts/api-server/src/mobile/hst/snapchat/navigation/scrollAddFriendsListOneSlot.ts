@@ -166,7 +166,9 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
 export function findFriendsRows(nodes: UiNode[]): UiNode[] {
   const isFindFriendsLabel = (node: UiNode) =>
     [node.text, node.desc].some(value => value.trim().toLocaleLowerCase() === "find friends");
-  const heading = nodes.find(node =>
+  const isFriendsOnSnapchatLabel = (node: UiNode) =>
+    [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim()));
+  const findFriendsHeading = nodes.find(node =>
     shortResourceId(node) === "section-title" &&
     isFindFriendsLabel(node),
   ) ?? nodes.find(node =>
@@ -174,37 +176,66 @@ export function findFriendsRows(nodes: UiNode[]): UiNode[] {
     /(?:^|\.)TextView$/i.test(node.className) &&
     isFindFriendsLabel(node),
   );
-  const titleIndex = heading ? nodes.indexOf(heading) : -1;
-  if (!heading || titleIndex < 0) return [];
-  const isAllContacts = nodes.some(node =>
-    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
-  ) && !nodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
-  ) || [heading.text, heading.desc].some(value =>
-    /^(?:already\s+on\s+snapchat|friends\s+on\s+snapchat)$/i.test(value.trim()),
-  );
-  if (isAllContacts) {
-    return allContactsFriendRows(nodes, heading);
+  const rowsInSection = (heading: UiNode, rowIds: Set<string>): UiNode[] => {
+    const titleIndex = nodes.indexOf(heading);
+    if (titleIndex < 0) return [];
+    const nextSectionIndex = nodes.findIndex((node, index) =>
+      index > titleIndex && shortResourceId(node) === "section-title",
+    );
+    return nodes
+      .slice(titleIndex + 1, nextSectionIndex < 0 ? nodes.length : nextSectionIndex)
+      .filter(node =>
+        rowIds.has(shortResourceId(node)) &&
+        node.bounds[2] > node.bounds[0] &&
+        node.bounds[3] > node.bounds[1],
+      )
+      .sort((a, b) => a.bounds[1] - b.bounds[1]);
+  };
+
+  // Snapchat's Add Friends page can expose the actual contact list under
+  // "Friends On Snapchat" using scu-friend-cell rows. This is still the normal
+  // Find Friends page; the "All contacts" button beside the heading is only a
+  // route control, not proof that the All Contacts list is open.
+  if (findFriendsHeading) {
+    const recommendationRows = rowsInSection(
+      findFriendsHeading,
+      new Set(["scu_search_friend_cell"]),
+    );
+    if (recommendationRows.length > 0) return recommendationRows;
   }
-  const firstContactSectionIndex = isAllContacts
-    ? nodes.findIndex((node, index) =>
-      index > titleIndex &&
-      shortResourceId(node) === "section-title",
-    )
-    : -1;
-  const rowsStartIndex = firstContactSectionIndex >= 0 ? firstContactSectionIndex + 1 : titleIndex + 1;
-  const nextSectionIndex = nodes.findIndex((node, index) =>
-    index >= rowsStartIndex &&
-    shortResourceId(node) === "section-title",
+
+  const friendsOnSnapchatHeading = nodes.find(node =>
+    shortResourceId(node) === "section-title" &&
+    isFriendsOnSnapchatLabel(node),
+  ) ?? nodes.find(node =>
+    !node.clickable &&
+    /(?:^|\.)TextView$/i.test(node.className) &&
+    isFriendsOnSnapchatLabel(node),
   );
-  const sectionNodes = nodes.slice(rowsStartIndex, nextSectionIndex < 0 ? nodes.length : nextSectionIndex);
-  return sectionNodes
-    .filter(node =>
-      shortResourceId(node) === "scu_search_friend_cell" &&
-      node.bounds[2] > node.bounds[0] &&
-      node.bounds[3] > node.bounds[1],
-    )
-    .sort((a, b) => a.bounds[1] - b.bounds[1]);
+  if (friendsOnSnapchatHeading) {
+    return rowsInSection(
+      friendsOnSnapchatHeading,
+      new Set(["scu-friend-cell", "scu_search_friend_cell"]),
+    );
+  }
+
+  const allContactsHeading = nodes.find(node =>
+    [node.text, node.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim())),
+  ) ?? nodes.find(node =>
+    shortResourceId(node) === "section-title" &&
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  );
+  const isExplicitAllContactsSection = nodes.some(node =>
+    [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+  ) && !findFriendsHeading;
+  if ((allContactsHeading || isExplicitAllContactsSection) && !findFriendsHeading) {
+    const heading = allContactsHeading ?? nodes.find(node =>
+      [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
+    );
+    if (heading) return allContactsFriendRows(nodes, heading);
+  }
+
+  return [];
 }
 
 export function contactNameInRow(nodes: UiNode[], row: UiNode): string {
@@ -699,12 +730,14 @@ export async function scrollAddFriendsListOneSlot(
       [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
     ) && !activeNodes.some(node =>
       [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
+    ) && !activeNodes.some(node =>
+      [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
     )
   ) || (
     !activeNodes.some(node =>
       [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
     ) && activeNodes.some(node =>
-      [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
+      [node.text, node.desc].some(value => /^already\s+on\s+snapchat$/i.test(value.trim())),
     )
   );
   if (Number.isFinite(priorHeadingBottom) && priorHeadingBottom! >= safeTop && headingBottom >= safeTop) {

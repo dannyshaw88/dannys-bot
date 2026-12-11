@@ -1,6 +1,6 @@
 ---
 name: Snapchat Add Friends contact positioning
-description: Import Inspect dumps into a simple phone preview that exercises Add Friends positioning and scrolling.
+description: Keep Add Friends on the correct live row structure and safely position its contacts.
 ---
 
 ## Add Friends screen test
@@ -90,6 +90,14 @@ When Add Friends' “Avoid Users Containing” filter matches a normal Find Frie
 **Why:** The user clarified the supplied UI trees are structural examples, not evidence from a run. The real failure is insufficient content travel: Android can move the list fewer pixels than the finger swipe. Per-contact measurement must be followed by checking actual row movement and scaling any correction to that movement, not treating extra wait time as the fix.
 
 **How to apply:** Decide Add, Skip, or Dismiss before scrolling. Position the selected contact at the first visible row, refresh, and verify its live action control before tapping. Find Hide by `friend-cell-dismiss` only on the normal Find Friends route. Before Add or Skip, save the exact next contact's name and target top. On Find Friends, if Snapchat already reflows the next contact to that target, no extra swipe is needed. On All Contacts, advance past each processed/skipped contact with a forward swipe even if the next contact is already visible; keep the next row below the live pinned heading and verify that exact name after movement. Do not use the action-row container height as the distance to the next contact. After normal-route Dismiss, save the dismissed row's top and align the first remaining named contact to it. Never use median card height, guessed row bounds, or wait time as a substitute for live measurement.
+
+### Friends On Snapchat is a normal Add Friends section
+
+The Add Friends screen may show a `Friends On Snapchat` section whose live rows use `scu-friend-cell`; each row can contain a `result-title` and a `scu_search_action_button` labelled `Add`. The adjacent `All contacts` button is a route control, not evidence that the All Contacts list is open.
+
+**Why:** A 2026-12-11 run opened this screen and saw five live Add labels but matched zero rows because the parser expected a different row resource ID.
+
+**How to apply:** Prefer actual `Find friends` recommendation rows when that section contains them. Otherwise, read `scu-friend-cell` rows only between the live `Friends On Snapchat` heading and the next section heading; map each Add control to the row by its live bounds. Do not treat this section as the retired All Contacts route.
 
 ### Forward-only contact settling
 
