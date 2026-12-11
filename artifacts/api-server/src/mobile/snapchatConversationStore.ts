@@ -140,6 +140,20 @@ function isConversationFailure(entry: SnapchatUnansweredAuditEntry): boolean {
     !isOutgoingDeliveredAudit(entry);
 }
 
+export function isSnapchatFriendAddedNoticeText(value: string): boolean {
+  const normalized = decodeContactEntities(value)
+    .normalize("NFKC")
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /\byou've added\b.{1,160}\bas a friend\b/i.test(normalized) ||
+    /\bif this was by mistake, you can block or report them\b/i.test(normalized);
+}
+
+function isFriendNoticeActionLabel(value: string): boolean {
+  return /^(?:okay|ok|report or block)$/i.test(value.trim());
+}
+
 function cleanSnapshot(
   capturedMessages: string[],
   conversation: SnapchatConversation,
@@ -148,6 +162,7 @@ function cleanSnapshot(
   const hasSafetyPrompt = lines.some(line =>
     /^you and .+ don.t have many mutual friends/i.test(line),
   );
+  const hasFriendAddedNotice = lines.some(isSnapchatFriendAddedNoticeText);
   const sentTexts = new Set(
     conversation.messages
       .filter(message => message.sender === "Luna")
@@ -169,12 +184,15 @@ function cleanSnapshot(
     }
 
     const normalized = normalizeContact(text);
+    const unlabelledText = text.replace(/^(?:contact|luna)\s*:\s*/i, "").trim();
     if (
       !normalized ||
       aliases.has(normalized) ||
       sentTexts.has(normalized) ||
       /^draft intended:/i.test(text) ||
       /^don.t miss chats from .+enable notifications!?$/i.test(text) ||
+      isSnapchatFriendAddedNoticeText(text) ||
+      (hasFriendAddedNotice && isFriendNoticeActionLabel(unlabelledText)) ||
       /^you and .+ don.t have many mutual friends/i.test(text) ||
       /^@?.+ has not added you as a friend yet/i.test(text) ||
       /^you are now friends\b/i.test(text) ||
