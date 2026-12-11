@@ -6334,6 +6334,14 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             if (body.sharesDm)       parts.push(`${body.sharesDm} DM'd`);
             if (body.sharesFeed)     parts.push(`${body.sharesFeed} feed-shared`);
             if (body.postsUploaded)  parts.push(`${body.postsUploaded} post${body.postsUploaded === 1 ? "" : "s"} uploaded`);
+            if (body.snapchatAddFriends) parts.push(`${body.snapchatAddFriends} friend${body.snapchatAddFriends === 1 ? "" : "s"} added`);
+            if (body.snapchatAcceptFriends) parts.push(`${body.snapchatAcceptFriends} friend request${body.snapchatAcceptFriends === 1 ? "" : "s"} accepted`);
+            if (body.snapchatReplies) parts.push(`${body.snapchatReplies} repl${body.snapchatReplies === 1 ? "y" : "ies"} sent`);
+            if (body.snapchatLinksSent) parts.push(`${body.snapchatLinksSent} link${body.snapchatLinksSent === 1 ? "" : "s"} sent`);
+            if (body.snapchatUploads) parts.push(`${body.snapchatUploads} Snap${body.snapchatUploads === 1 ? "" : "s"} uploaded`);
+            if (body.snapchatSpotlights) parts.push(`${body.snapchatSpotlights} Spotlight${body.snapchatSpotlights === 1 ? "" : "s"} viewed`);
+            if (body.snapchatSpotlightLikes) parts.push(`${body.snapchatSpotlightLikes} Spotlight like${body.snapchatSpotlightLikes === 1 ? "" : "s"}`);
+            if (body.snapchatSnaps) parts.push(`${body.snapchatSnaps} Snap${body.snapchatSnaps === 1 ? "" : "s"} viewed`);
             const reelsStep = (body.steps as string[] | undefined)?.find((s: string) => s.startsWith("reels("));
             const reelsViewed = reelsStep ? parseInt(reelsStep.match(/(\d+)\s+viewed/)?.[1] ?? "0", 10) : 0;
             if (reelsViewed)         parts.push(`${reelsViewed} reels`);

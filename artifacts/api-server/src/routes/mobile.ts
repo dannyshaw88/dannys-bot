@@ -9115,7 +9115,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             { err: error, serial, slotId, username: resolvedSlotUsername },
             "[snapchat-cycle] dashboard completion activity log failed",
           ));
-         res.json({ ok: true, steps });
+          res.json({ ok: true, steps, ...snapchatMetricCounts });
          return;
        }
 

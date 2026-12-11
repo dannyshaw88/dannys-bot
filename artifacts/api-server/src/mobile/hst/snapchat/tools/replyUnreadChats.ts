@@ -911,12 +911,20 @@ async function runReplyUnreadChatsAttempt(
   const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   let initialList: UiState | undefined;
   let startInNewFriendMode = false;
-  if (!await tapExact(context, ["Chat"], "open the chat list")) {
+  const chatTabOpened = await tapExact(context, ["Chat"], "open the chat list");
+  if (!chatTabOpened) {
     if (newFriendMessagingAvailable && !context.isAborted()) {
       const currentState = await dump(context.serial);
-      if (!isAdExperiencePrompt(currentState)) {
-        initialList = await openAllChatsForNewFriends(currentState, "the Chat tab was unavailable", false) ?? undefined;
-        startInNewFriendMode = Boolean(initialList);
+      const currentChatListIsAll =
+        hasScrollableChatList(currentState) &&
+        Boolean(findAllChatsTab(currentState.nodes, screenHeight)) &&
+        !findChatComposer(currentState.nodes, screenHeight);
+      if (currentChatListIsAll && !isAdExperiencePrompt(currentState)) {
+        context.onLog(
+          "Reply to Unread Chats: Chat tab was unavailable, but the live All chat list is already open; trying Message New Friends there.",
+        );
+        initialList = currentState;
+        startInNewFriendMode = true;
       }
     }
     if (!initialList) {
@@ -924,7 +932,8 @@ async function runReplyUnreadChatsAttempt(
       logAction(context, "0 replies sent; the Chat tab was unavailable");
       return;
     }
-  } else {
+  }
+  if (chatTabOpened) {
     let unreadWait = await waitForUnreadTab(context, state =>
       recoverAdExperiencePromptAfterChatMiss(context, state, adPopupRetryUsed),
     );
@@ -955,19 +964,29 @@ async function runReplyUnreadChatsAttempt(
       unreadWait = await waitForUnreadTab(context);
     }
     if (
-      (unreadWait.status === "missing" || unreadWait.status === "stopped") &&
+      unreadWait.status === "missing" &&
       newFriendMessagingAvailable &&
       !context.isAborted() &&
       !isAdExperiencePrompt(unreadWait.state)
     ) {
-      initialList = await openAllChatsForNewFriends(
-        unreadWait.state,
-        "the Unread tab being unavailable",
-        true,
-      ) ?? undefined;
-      startInNewFriendMode = Boolean(initialList);
+      const defaultChatList = unreadWait.state;
+      const isDefaultAllChatList =
+        hasScrollableChatList(defaultChatList) &&
+        Boolean(exactClickable(defaultChatList.nodes, ["Chat"])) &&
+        !findChatComposer(defaultChatList.nodes, screenHeight);
+      if (isDefaultAllChatList) {
+        context.onLog(
+          "Reply to Unread Chats: Unread tab was not found; using Snapchat's default All chat list for Message New Friends.",
+        );
+        initialList = defaultChatList;
+        startInNewFriendMode = true;
+      } else {
+        context.onLog(
+          "Reply to Unread Chats: Message New Friends is enabled, but the default All chat list could not be verified; no new-friend message was sent.",
+        );
+      }
     }
-    if (unreadWait.status === "stopped" && !initialList) {
+    if (unreadWait.status === "stopped") {
       if (isAdExperiencePrompt(unreadWait.state)) {
         context.onLog("Reply to Unread Chats stopped: Snapchat's ad-experience prompt could not be cleared.");
         logAction(context, "0 replies sent; the ad-experience prompt remained open");
@@ -984,7 +1003,12 @@ async function runReplyUnreadChatsAttempt(
       initialList = unreadWait.state;
     }
   }
-  let list = initialList;
+  if (!initialList) {
+    context.onLog("Reply to Unread Chats stopped: no verified chat list was available.");
+    logAction(context, "0 replies sent; no verified chat list was available");
+    return;
+  }
+  let list: UiState = initialList;
   const isConfirmedUnreadList = (state: UiState) =>
     Boolean(exactClickable(state.nodes, ["Chat"])) &&
     !state.nodes.some(node => /edittext/i.test(node.className) && /chat_input_text_field/i.test(node.resourceId));

@@ -11,6 +11,12 @@ Never share tool-specific logic, navigation, or prompt handlers between any Snap
 
 **How to apply:** Before changing a Snapchat tool, inspect its import graph for helpers also used by sibling tools. Duplicate sibling-specific behavior into the owning tool rather than editing a shared feature helper; retain only generic device and dispatch services as shared dependencies.
 
+When the Unread filter is absent, Snapchat's chat list defaults to All. If Message New Friends is enabled, use the current verified chat list directly; do not tap All as a recovery step.
+
+**Why:** The user clarified on 2026-12-11 that a missing Unread tab means the default All chats list is already active.
+
+**How to apply:** After confirming the current surface is the chat list and no conversation composer is open, scan it for new-friend rows without changing filters.
+
 For Upload a Snap, do not abort solely because a resource-ID check fails when the user reports a control is visibly present. Use the requested screen-relative tap and keep the flow moving. On Send To, dismiss the optional Public Story notice with its Okay button when shown, then tap the bottom-right Send chevron whether the notice appeared or not; press Android Back three times only after that tap.
 
 After selecting a Camera Roll image, expand the editor's More tools, identify the Crop control by its crop-corners shape when it has no useful label, tap Zoom to fill, and confirm with Finish before opening Send To. Prefer My Story - Public; if it is unavailable, select My Story - Friends Only.
