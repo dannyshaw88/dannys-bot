@@ -6,6 +6,7 @@ import {
   appendSnapchatReplyHistory,
   containsSnapchatBoundlusLink,
   getSnapchatReplyHistory,
+  isSnapchatDateSeparatorText,
   isSnapchatFriendAddedNoticeText,
 } from "../../../snapchatReplyHistory";
 import {
@@ -196,7 +197,7 @@ function visibleConversation(
     .filter(text => {
       const key = text.toLowerCase().replace(/\s+/g, " ");
       const messageText = text.replace(/^(?:luna|contact)\s*:\s*/i, "").trim();
-      if (!key || excluded.test(messageText) || seen.has(key)) return false;
+      if (!key || isSnapchatDateSeparatorText(messageText) || excluded.test(messageText) || seen.has(key)) return false;
       seen.add(key);
       return true;
     })
@@ -606,6 +607,7 @@ async function openUnreadChatFromLiveList(
   tapped: boolean;
   stillOnChatList: boolean;
   targetStillVisible: boolean;
+  failureReason?: string;
   beforeTapXml?: string;
 }> {
   return android.withInputTransaction(context.serial, async () => {
@@ -664,7 +666,83 @@ async function openUnreadChatFromLiveList(
         targetStillVisible: liveRows.length > 0,
       };
     }
-    const liveRow = liveRows[0];
+    let liveRow = liveRows[0];
+    let previousGeometry = JSON.stringify({
+      marker: liveRow.marker?.bounds ?? null,
+      name: liveRow.nameNode?.bounds ?? null,
+      avatar: liveRow.avatarNode?.bounds ?? null,
+      action: liveRow.chatActionNode?.bounds ?? null,
+    });
+    let stableObservations = 1;
+    const geometrySamples = [JSON.parse(previousGeometry)];
+    for (let sample = 0; sample < 2 && stableObservations < 2; sample++) {
+      await context.sleep(300, "exact");
+      if (context.isAborted()) {
+        return { state, tapped: false, stillOnChatList: true, targetStillVisible: true };
+      }
+      const sampledState = await dump(context.serial);
+      const sampledRows = unreadChatRows(sampledState.nodes, replyToEverything, blockSpammers).filter(row =>
+        row.status === targetRow.status &&
+        normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
+        normalizedText(row.displayName) === normalizedText(targetRow.displayName) &&
+        row.isSpammer === targetRow.isSpammer,
+      );
+      if (sampledRows.length !== 1) {
+        context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+          attemptId,
+          stage: "pre-tap-row-changed",
+          targetName: targetRow.displayName,
+          matchingLiveRows: sampledRows.length,
+          geometrySamples,
+        })}`);
+        return {
+          state: sampledState,
+          tapped: false,
+          stillOnChatList: true,
+          targetStillVisible: sampledRows.length > 0,
+          failureReason: "the row changed during the live pre-tap check; no tap was sent.",
+        };
+      }
+      const sampledRow = sampledRows[0];
+      const sampledGeometry = {
+        marker: sampledRow.marker?.bounds ?? null,
+        name: sampledRow.nameNode?.bounds ?? null,
+        avatar: sampledRow.avatarNode?.bounds ?? null,
+        action: sampledRow.chatActionNode?.bounds ?? null,
+      };
+      const nextGeometry = JSON.stringify(sampledGeometry);
+      geometrySamples.push(sampledGeometry);
+      if (nextGeometry === previousGeometry) {
+        stableObservations++;
+      } else {
+        stableObservations = 1;
+        context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+          attemptId,
+          stage: "pre-tap-row-moving",
+          targetName: targetRow.displayName,
+          previousGeometry: JSON.parse(previousGeometry),
+          currentGeometry: sampledGeometry,
+        })}`);
+      }
+      state = sampledState;
+      liveRow = sampledRow;
+      previousGeometry = nextGeometry;
+    }
+    if (stableObservations < 2) {
+      context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify({
+        attemptId,
+        stage: "pre-tap-row-unstable",
+        targetName: targetRow.displayName,
+        geometrySamples,
+      })}`);
+      return {
+        state,
+        tapped: false,
+        stillOnChatList: true,
+        targetStillVisible: true,
+        failureReason: "the row kept moving during the live pre-tap check; no tap was sent.",
+      };
+    }
     const beforeTapState = state;
     const beforeTapXml = state.xml;
 
@@ -742,6 +820,11 @@ async function openUnreadChatFromLiveList(
       chatTab: postChatTab ? { bounds: postChatTab.bounds, resourceId: postChatTab.resourceId } : null,
       composer: null,
       targetStillVisible,
+      targetBoundsBeforeTap: tapTarget.targetBounds,
+      targetBoundsAfterTap: matchingRowsAfterTap[0]?.marker?.bounds ?? null,
+      targetVerticalShiftPx: matchingRowsAfterTap[0]?.marker
+        ? matchingRowsAfterTap[0].marker.bounds[1] - tapTarget.targetBounds[1]
+        : null,
       matchingRows: matchingRowsAfterTap.slice(0, 3).map(row => ({
         markerBounds: row.marker?.bounds ?? null,
         nameBounds: row.nameNode?.bounds ?? null,
@@ -1338,11 +1421,13 @@ async function runReplyUnreadChatsAttempt(
       recordNotReplied(
         row.displayName,
         "opening-chat",
-        context.isAborted()
-          ? "automation was aborted before the live unread row could be tapped."
-          : row.isSpammer
-            ? "the 6+ new Snaps row did not expose one live conversation icon; no row-centre tap was made."
-            : "the contact was no longer visible in a fresh Unread-list scan, so no tap was made.",
+        openResult.failureReason ?? (
+          context.isAborted()
+            ? "automation was aborted before the live unread row could be tapped."
+            : row.isSpammer
+              ? "the 6+ new Snaps row did not expose one live conversation icon; no row-centre tap was made."
+              : "the contact was no longer visible in a fresh Unread-list scan, so no tap was made."
+        ),
         row.preview,
         !row.isSpammer,
       );

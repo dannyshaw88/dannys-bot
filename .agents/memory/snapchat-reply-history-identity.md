@@ -23,6 +23,12 @@ Only save reply-history entries after a live chat composer confirms a conversati
 
 **How to apply:** Verify the composer before interpreting friend-status notices or persisting conversation data. Keep unverified opens and no-add skips out of conversation history. Filter the friend-added notice from current transcripts and stored context; remove its standalone action labels only when the matching notice is present.
 
+Snapchat date-divider labels are interface content, not contact messages. Remove date-only labels such as `TODAY`, `YESTERDAY`, and `NOVEMBER 27TH` from live transcripts, saved snapshots, exports, and Luna's prior-conversation context. Preserve the app-generated observation/sent timestamps.
+
+**Why:** Snapchat's conversation tree exposed `NOVEMBER 27TH` as a contact line, which was then saved and shown as conversation history.
+
+**How to apply:** Filter exact date-divider patterns at live extraction and again when reading stored history; keep message text and application-generated timestamps intact.
+
 Store one conversation per current account username and contact username. Merge sent replies and genuine failed attempts into that conversation, label each sender, and timestamp every event. Show conversations newest first, with each conversation's messages oldest first; failed sends must say `FAILED` with a reason. Do not store unread-list scans, Spotlight/media-only rows, false Delivered entries, or run-ended noise as conversation records. For incoming messages without Snapchat-provided timestamps, show when the message was observed rather than implying it was sent then. The bundled conversation store is canonical; legacy copies are not active history, and clearing a slot must clear that slot's records from both.
 
 When a chat has multiple incoming messages since its last confirmed Luna reply, identify all of those messages in chronological order and ask Luna to answer them together in one reply. Do not treat the newest message as the only reply target. Use the last sent reply visible in the transcript when possible; otherwise compare against its saved incoming-message snapshot to exclude messages already answered.

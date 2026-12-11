@@ -150,6 +150,28 @@ export function isSnapchatFriendAddedNoticeText(value: string): boolean {
     /\bif this was by mistake, you can block or report them\b/i.test(normalized);
 }
 
+const SNAPCHAT_MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan\\.?|feb\\.?|mar\\.?|apr\\.?|jun\\.?|jul\\.?|aug\\.?|sep\\.?|sept\\.?|oct\\.?|nov\\.?|dec\\.?)";
+const SNAPCHAT_WEEKDAY = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
+
+export function isSnapchatDateSeparatorText(value: string): boolean {
+  const normalized = decodeContactEntities(value)
+    .normalize("NFKC")
+    .replace(/[\u200b-\u200d\u2060\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.,]+$/g, "");
+  if (!normalized) return false;
+  if (/^(?:today|yesterday)$/i.test(normalized)) return true;
+  if (/^(?:today|yesterday)(?:\s+at\s+\d{1,2}:\d{2}(?:\s*[ap]m)?)?$/i.test(normalized)) {
+    return true;
+  }
+  const ordinalDay = "\\d{1,2}(?:st|nd|rd|th)?";
+  return new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${SNAPCHAT_MONTH}\\s+${ordinalDay}(?:,?\\s+\\d{4})?$`, "i").test(normalized) ||
+    new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${ordinalDay}\\s+${SNAPCHAT_MONTH}(?:,?\\s+\\d{4})?$`, "i").test(normalized) ||
+    new RegExp(`^(?:${SNAPCHAT_WEEKDAY})(?:,?\\s+\\d{1,2}(?::\\d{2})?(?:\\s*[ap]m)?|\\s+at\\s+\\d{1,2}:\\d{2}(?:\\s*[ap]m)?)?$`, "i").test(normalized) ||
+    /^(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+)?(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{4}-\d{1,2}-\d{1,2})$/i.test(normalized);
+}
+
 function isFriendNoticeActionLabel(value: string): boolean {
   return /^(?:okay|ok|report or block)$/i.test(value.trim());
 }
@@ -189,6 +211,7 @@ function cleanSnapshot(
       !normalized ||
       aliases.has(normalized) ||
       sentTexts.has(normalized) ||
+      isSnapchatDateSeparatorText(text) ||
       /^draft intended:/i.test(text) ||
       /^don.t miss chats from .+enable notifications!?$/i.test(text) ||
       isSnapchatFriendAddedNoticeText(text) ||
@@ -487,6 +510,7 @@ function historyMessagesForConversation(conversation: SnapchatConversation): Con
     if (isNonConversationSkip(message)) return false;
     if (nonConversationSkipTimestamps.has(message.timestamp) && message.sender === "Contact") return false;
     if (message.sender !== "Contact") return true;
+    if (isSnapchatDateSeparatorText(message.text)) return false;
     if (isSnapchatFriendAddedNoticeText(message.text)) return false;
     return !friendNoticeTimestamps.has(message.timestamp) ||
       !isFriendNoticeActionLabel(message.text);
