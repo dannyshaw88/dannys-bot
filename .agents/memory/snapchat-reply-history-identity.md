@@ -33,7 +33,7 @@ When a chat has multiple incoming messages since its last confirmed Luna reply, 
 
 Open Chat once, wait for the Unread tab to appear, and tap Unread once. After exiting a replied conversation, the Unread filter remains selected; dump the list and continue without tapping Chat or Unread again. Choose eligible rows using their visible new-message markers.
 
-Before opening each unread contact, rescan the current list and perform one row tap plus read-only composer confirmation inside one per-device input transaction. Allow the transition to settle before deciding the tap missed; never issue a second tap. If the chat still does not open, skip that row and continue with other unread contacts.
+Before opening each unread contact, rescan the current list and perform one row tap plus read-only composer confirmation inside one per-device input transaction. If the row remains unread, treat it as a missed tap, preserve its live-bound evidence, and skip it; never issue a second tap.
 
 An unread row can open a received photo/video Snap instead of the chat thread. When the live screen confirms Snapchat's media viewer, swipe down to close it, exit the conversation with the top-left chevron, verify the chat list, and continue to the next unread row rather than aborting the tool.
 

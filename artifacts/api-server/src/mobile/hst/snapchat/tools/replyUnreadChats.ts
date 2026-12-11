@@ -314,13 +314,30 @@ async function tapUnreadChatNameArea(
   // (82,555) opened the contact's PROFILE instead of the chat, so no conversation
   // ever opened and the run finished with "confirmed 0/N replies". The box's own
   // width is correct, so shifting it right by the avatar's live width puts the
-  // point inside the visible name text. When the box already starts after the
-  // avatar the shift is zero and the existing behaviour is unchanged.
+  // point inside the visible name text. When the reported right edge already
+  // extends past the avatar, only move the left edge; shifting the whole box can
+  // put the tap beyond the live name bounds. If the box ends before the avatar,
+  // preserve its width and shift the full box past the avatar.
   const nameBounds = row.nameNode?.bounds;
   const avatarRight = row.avatarNode?.bounds[2] ?? 0;
   const nameShift = nameBounds && avatarRight > nameBounds[0] ? avatarRight - nameBounds[0] : 0;
+  let effectiveNameLeft = nameBounds?.[0] ?? 0;
+  let effectiveNameRight = nameBounds?.[2] ?? 0;
+  if (nameBounds && nameShift > 0) {
+    if (nameBounds[2] > avatarRight) {
+      // The live label's right edge already bounds the visible text. Move only
+      // its left edge past the avatar; shifting both edges can put the tap
+      // beyond the label (e.g. x=334 for a live label ending at x=332).
+      effectiveNameLeft = avatarRight;
+    } else {
+      // Some Snapchat trees report only the label's width at the row origin.
+      // In that case shift both edges so the short label clears the avatar.
+      effectiveNameLeft += nameShift;
+      effectiveNameRight += nameShift;
+    }
+  }
   const x = row.nameNode && nameBounds
-    ? Math.max(rowLeft + 1, Math.min(rowRight - 1, Math.round((nameBounds[0] + nameShift + nameBounds[2] + nameShift) / 2)))
+    ? Math.max(rowLeft + 1, Math.min(rowRight - 1, Math.round((effectiveNameLeft + effectiveNameRight) / 2)))
     : Math.round(rowWidth >= screenWidth * 0.6 ? rowLeft + rowWidth / 2 : screenWidth / 2);
   const y = Math.max(rowTop + 1, Math.min(rowBottom - 1, anchorCenter.y));
   const targetBounds: [number, number, number, number] = row.marker?.bounds ?? [
@@ -329,6 +346,9 @@ async function tapUnreadChatNameArea(
     screenWidth,
     row.statusNode.bounds[3],
   ];
+  const effectiveAnchorBounds: [number, number, number, number] = nameBounds
+    ? [effectiveNameLeft, nameBounds[1], effectiveNameRight, nameBounds[3]]
+    : tapAnchor.bounds;
   const details = {
     attemptId,
     stage: "tap-target",
@@ -338,11 +358,13 @@ async function tapUnreadChatNameArea(
     source,
     point: { x, y },
     pointInsideTarget: containsPoint(targetBounds, x, y),
-    pointInsideAnchor: containsPoint(tapAnchor.bounds, x, y),
+    pointInsideAnchor: containsPoint(effectiveAnchorBounds, x, y),
+    rawAnchorBounds: tapAnchor.bounds,
     screenWidth,
     targetBounds,
     avatarRight,
     nameShift,
+    effectiveNameBounds: nameBounds ? [effectiveNameLeft, nameBounds[1], effectiveNameRight, nameBounds[3]] : null,
     target: row.marker ? summarizeNode(row.marker) : null,
     nameNode: row.nameNode ? summarizeNode(row.nameNode) : null,
     avatarNode: row.avatarNode ? summarizeNode(row.avatarNode) : null,
@@ -357,7 +379,7 @@ async function tapUnreadChatNameArea(
     y,
     source,
     targetBounds,
-    anchorBounds: tapAnchor.bounds,
+    anchorBounds: effectiveAnchorBounds,
     pointInsideTarget: details.pointInsideTarget,
     pointInsideAnchor: details.pointInsideAnchor,
   };
@@ -658,10 +680,16 @@ async function openUnreadChatFromLiveList(
     }
     state = await dump(context.serial);
 
-    const composerResult = await waitForChatComposer(context, state, screenHeight);
-    if (composerResult) state = composerResult.state;
     let postChatTab = exactClickable(state.nodes, ["Chat"]);
     let postComposer = findChatComposer(state.nodes, screenHeight);
+    if (liveRow.isSpammer) {
+      for (let settle = 0; settle < 5 && !postComposer && !context.isAborted(); settle++) {
+        await context.sleep(300, "exact");
+        state = await dump(context.serial);
+        postChatTab = exactClickable(state.nodes, ["Chat"]);
+        postComposer = findChatComposer(state.nodes, screenHeight);
+      }
+    }
     const matchingRowsAfterTap = unreadChatRows(state.nodes, replyToEverything, blockSpammers).filter(row =>
       row.status === targetRow.status &&
       normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&
