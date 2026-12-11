@@ -911,42 +911,6 @@ async function runReplyUnreadChatsAttempt(
   const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   let initialList: UiState | undefined;
   let startInNewFriendMode = false;
-  const openAllChatsForNewFriends = async (
-    state: UiState,
-    reason: string,
-    requireChatTab: boolean,
-  ): Promise<UiState | null> => {
-    const allTab = findAllChatsTab(state.nodes, screenHeight);
-    const isChatList = hasScrollableChatList(state) &&
-      !findChatComposer(state.nodes, screenHeight) &&
-      (!requireChatTab || Boolean(exactClickable(state.nodes, ["Chat"])));
-    if (!isChatList || !allTab) {
-      context.onLog(
-        `Reply to Unread Chats: Message New Friends is enabled, but the live All chat list ` +
-        `could not be verified after ${reason}; no message was sent.`,
-      );
-      return null;
-    }
-    context.onLog(
-      `Reply to Unread Chats: the Unread route is unavailable after ${reason}; ` +
-      `opening the verified All chat list to try Message New Friends.`,
-    );
-    if (!await tapNode(context, allTab, "open All chats for new-friend messages", 500, true)) {
-      context.onLog("Reply to Unread Chats: could not open All chats; no new-friend message was sent.");
-      return null;
-    }
-    const allState = await dump(context.serial);
-    if (
-      !hasScrollableChatList(allState) ||
-      findChatComposer(allState.nodes, screenHeight) ||
-      (requireChatTab && !exactClickable(allState.nodes, ["Chat"]))
-    ) {
-      context.onLog("Reply to Unread Chats: All chats did not remain on a verified chat list; no new-friend message was sent.");
-      return null;
-    }
-    return allState;
-  };
-
   if (!await tapExact(context, ["Chat"], "open the chat list")) {
     if (newFriendMessagingAvailable && !context.isAborted()) {
       const currentState = await dump(context.serial);
