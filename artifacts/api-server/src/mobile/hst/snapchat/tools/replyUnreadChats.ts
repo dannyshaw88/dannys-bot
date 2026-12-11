@@ -658,16 +658,10 @@ async function openUnreadChatFromLiveList(
     }
     state = await dump(context.serial);
 
+    const composerResult = await waitForChatComposer(context, state, screenHeight);
+    if (composerResult) state = composerResult.state;
     let postChatTab = exactClickable(state.nodes, ["Chat"]);
     let postComposer = findChatComposer(state.nodes, screenHeight);
-    if (liveRow.isSpammer) {
-      for (let settle = 0; settle < 5 && !postComposer && !context.isAborted(); settle++) {
-        await context.sleep(300, "exact");
-        state = await dump(context.serial);
-        postChatTab = exactClickable(state.nodes, ["Chat"]);
-        postComposer = findChatComposer(state.nodes, screenHeight);
-      }
-    }
     const matchingRowsAfterTap = unreadChatRows(state.nodes, replyToEverything, blockSpammers).filter(row =>
       row.status === targetRow.status &&
       normalizedText(row.statusLabel) === normalizedText(targetRow.statusLabel) &&

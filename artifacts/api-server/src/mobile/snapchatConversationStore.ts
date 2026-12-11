@@ -470,6 +470,9 @@ function formatHistoryTimestamp(value: string): string {
 }
 
 function historyMessagesForConversation(conversation: SnapchatConversation): ConversationMessage[] {
+  const isNonConversationSkip = (message: ConversationMessage) =>
+    message.sender === "FAILED" &&
+    /(?:has not added the account|remained in the unread list|did not expose a live chat composer|did not open a conversation|snap viewer opened instead of the chat)/i.test(message.reason ?? "");
   const friendNoticeTimestamps = new Set(
     conversation.messages
       .filter(message =>
@@ -477,7 +480,12 @@ function historyMessagesForConversation(conversation: SnapchatConversation): Con
       )
       .map(message => message.timestamp),
   );
+  const nonConversationSkipTimestamps = new Set(
+    conversation.messages.filter(isNonConversationSkip).map(message => message.timestamp),
+  );
   return conversation.messages.filter(message => {
+    if (isNonConversationSkip(message)) return false;
+    if (nonConversationSkipTimestamps.has(message.timestamp) && message.sender === "Contact") return false;
     if (message.sender !== "Contact") return true;
     if (isSnapchatFriendAddedNoticeText(message.text)) return false;
     return !friendNoticeTimestamps.has(message.timestamp) ||
