@@ -47,6 +47,7 @@ export function parseNodes(xml: string): UiNode[] {
     const get = (key: string) => decodeXmlText((attrs.match(new RegExp(`${key}="([^"]*)"`)) ?? [])[1] ?? "");
     const boundsMatch = get("bounds").match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/);
     if (!boundsMatch) continue;
+    const visibleToUserAttribute = get("visible-to-user");
     nodes.push({
       text: get("text"),
       desc: get("content-desc"),
@@ -57,6 +58,7 @@ export function parseNodes(xml: string): UiNode[] {
       focusable: get("focusable") === "true",
       focused: get("focused") === "true",
       selected: get("selected") === "true",
+      visibleToUser: visibleToUserAttribute ? visibleToUserAttribute === "true" : undefined,
       scrollable: get("scrollable") === "true",
       bounds: boundsMatch.slice(1).map(Number) as [number, number, number, number],
     });

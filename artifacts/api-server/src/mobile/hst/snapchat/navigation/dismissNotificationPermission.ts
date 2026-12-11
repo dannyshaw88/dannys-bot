@@ -3,31 +3,32 @@ import * as android from "../../../androidManager";
 import { dump, tapNode } from "../runtime";
 
 function isSnapchatNotificationPermissionDialog(state: UiState): boolean {
-  const visibleText = state.nodes
-    .map(node => `${node.text} ${node.desc}`)
-    .join(" ")
-    .replace(/[‘’]/g, "'")
-    .toLowerCase();
-  const exactAndroidTitle = /["“”]?\s*snapchat\s*["“”]?\s+is\s+requesting\s+permission\s+to\s+send\s+you\s+notifications?/i
-    .test(visibleText);
-  const hasSnapchatPermissionWording = visibleText.includes("snapchat") &&
-    /notifications?/.test(visibleText) &&
-    /requesting permission|permission.{0,80}notifications?|notifications?.{0,80}permission|allow.{0,40}notifications?|send.{0,40}notifications?/i
-      .test(visibleText);
+  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+  const isSystemPermissionPackage = (packageName: string) =>
+    /(?:permissioncontroller|com\.android\.systemui|com\.miui\.securitycenter|com\.lbe\.security\.miui)/i
+      .test(packageName);
+  const systemDialogNodes = visibleNodes.filter(node => isSystemPermissionPackage(node.packageName));
+  const exactAndroidTitle = systemDialogNodes.some(node =>
+    /["“”]?\s*snapchat\s*["“”]?\s+is\s+requesting\s+permission\s+to\s+send\s+you\s+notifications?/i
+      .test(`${node.text} ${node.desc}`),
+  );
   const hasAndroidNotificationExplanation =
-    /notifications?\s+may\s+include\s+alerts[, ]+sounds[, ]+and\s+badge\s+updates/i.test(visibleText) &&
-    /controlled in your device settings/i.test(visibleText);
-  const labels = state.nodes.flatMap(node => [node.text, node.desc]);
+    /notifications?\s+may\s+include\s+alerts[, ]+sounds[, ]+and\s+badge\s+updates/i.test(
+      systemDialogNodes.map(node => `${node.text} ${node.desc}`).join(" ").toLowerCase(),
+    ) &&
+    /controlled in your device settings/i.test(
+      systemDialogNodes.map(node => `${node.text} ${node.desc}`).join(" ").toLowerCase(),
+    );
+  const labels = systemDialogNodes.flatMap(node => [node.text, node.desc]);
   const hasBothPermissionActions =
     labels.some(isNotificationDenyLabel) &&
     labels.some(label => normalizeNotificationDenyLabel(label) === "allow");
 
-  // Android sometimes omits the dialog title from UIAutomator entirely. The
-  // inspected tree then contains only this system permission dialog's exact
-  // explanation and its paired DON'T ALLOW / ALLOW controls.
-  return exactAndroidTitle ||
-    hasSnapchatPermissionWording ||
-    (hasAndroidNotificationExplanation && hasBothPermissionActions);
+  // Android sometimes omits the dialog title from UIAutomator entirely. In that
+  // case, require the exact system explanation and paired DON'T ALLOW / ALLOW
+  // controls. Generic Snapchat/notification wording, hidden nodes, or app-owned
+  // text must not block account verification.
+  return exactAndroidTitle || (hasAndroidNotificationExplanation && hasBothPermissionActions);
 }
 
 function normalizeNotificationDenyLabel(value: string): string {
