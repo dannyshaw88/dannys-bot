@@ -17,6 +17,12 @@ Conversation exit uses two Android Back presses separated by exactly one request
 
 **How to apply:** Keep any caller's subsequent chat-list handling outside the two-press sequence.
 
+Only save reply-history entries after a live chat composer confirms a conversation opened. Store the extracted transcript, never raw accessibility-node labels. Contacts skipped because no chat opened or Snapchat says they have not added the account are operational skips, not conversations; keep those outcomes in the cycle log only.
+
+**Why:** The user identified exported “SEEN” lines made from keyboard and UI labels for contacts with no conversation or sent reply, and objected to those entries being stored as conversation history.
+
+**How to apply:** Verify the composer before interpreting friend-status notices or persisting conversation data. Keep unverified opens and no-add skips out of conversation history.
+
 Store one conversation per current account username and contact username. Merge sent replies and genuine failed attempts into that conversation, label each sender, and timestamp every event. Show conversations newest first, with each conversation's messages oldest first; failed sends must say `FAILED` with a reason. Do not store unread-list scans, Spotlight/media-only rows, false Delivered entries, or run-ended noise as conversation records. For incoming messages without Snapchat-provided timestamps, show when the message was observed rather than implying it was sent then. The bundled conversation store is canonical; legacy copies are not active history, and clearing a slot must clear that slot's records from both.
 
 When a chat has multiple incoming messages since its last confirmed Luna reply, identify all of those messages in chronological order and ask Luna to answer them together in one reply. Do not treat the newest message as the only reply target. Use the last sent reply visible in the transcript when possible; otherwise compare against its saved incoming-message snapshot to exclude messages already answered.

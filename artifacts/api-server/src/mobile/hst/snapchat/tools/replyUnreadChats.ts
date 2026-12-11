@@ -22,7 +22,6 @@ import {
   dump,
   exactClickable,
   logAction,
-  nodeLabel,
   randomCount,
   shortResourceId,
   tapExact,
@@ -878,13 +877,14 @@ async function runReplyUnreadChatsAttempt(
     if (activeContact && normalizedText(activeContact.displayName) === normalizedText(displayName)) {
       activeContact = null;
     }
+    const shouldPersist = persist && Boolean(matchingActive?.verifiedUsername);
     const identity = `${normalizedText(displayName)}:${stage}:${reason}`;
     if (recordedSkips.has(identity)) return;
     recordedSkips.add(identity);
     context.onLog(
-      `${attemptId ? `[Reply attempt=${attemptId}] ` : ""}outcome=skip contact=${JSON.stringify(displayName)} stage=${stage} reason=${JSON.stringify(reason)} savedFailure=${persist}`,
+      `${attemptId ? `[Reply attempt=${attemptId}] ` : ""}outcome=skip contact=${JSON.stringify(displayName)} stage=${stage} reason=${JSON.stringify(reason)} savedFailure=${shouldPersist}`,
     );
-    if (!persist) return;
+    if (!shouldPersist) return;
     if (!context.slotId) {
       context.onLog(`Reply to Unread Chats warning: could not save the skipped-contact record for "${displayName}" because this slot has no stable saved ID.`);
       return;
@@ -1392,34 +1392,28 @@ async function runReplyUnreadChatsAttempt(
       list = snapRecovery.list;
       continue;
     }
-    const openedNotice = await handleNotAddedFriendNotice(context, row.displayName, openedThread);
-    if (openedNotice === "exited") {
+    let thread = await dump(context.serial);
+    const initialComposerResult = await waitForChatComposer(context, thread, screenHeight);
+    if (!initialComposerResult) {
       recordNotReplied(
         row.displayName,
-        "friend-status",
-        "Snapchat showed that this person has not added the account, so no reply was sent.",
-        openedThread.nodes.map(nodeLabel).filter(Boolean).slice(-25),
+        "opening-chat",
+        "the tapped row did not expose a live chat composer, so no conversation or reply was confirmed.",
+        [],
+        false,
       );
-      list = await dump(context.serial);
-      continue;
-    }
-    if (openedNotice === "exit-failed") {
-      recordNotReplied(
-        row.displayName,
-        "friend-status",
-        "Snapchat showed that this person has not added the account, and the conversation could not be exited.",
-        openedThread.nodes.map(nodeLabel).filter(Boolean).slice(-25),
-      );
+      await exitSnapchatConversation(context).catch(() => false);
       break;
     }
-    let thread = await dump(context.serial);
+    thread = initialComposerResult.state;
     const threadNotice = await handleNotAddedFriendNotice(context, row.displayName, thread);
     if (threadNotice === "exited") {
       recordNotReplied(
         row.displayName,
         "friend-status",
         "Snapchat showed that this person has not added the account, so no reply was sent.",
-        thread.nodes.map(nodeLabel).filter(Boolean).slice(-25),
+        [],
+        false,
       );
       list = await dump(context.serial);
       continue;
@@ -1429,22 +1423,11 @@ async function runReplyUnreadChatsAttempt(
         row.displayName,
         "friend-status",
         "Snapchat showed that this person has not added the account, and the conversation could not be exited.",
-        thread.nodes.map(nodeLabel).filter(Boolean).slice(-25),
+        [],
+        false,
       );
       break;
     }
-    const composerResult = await waitForChatComposer(context, thread, screenHeight);
-    if (!composerResult) {
-      recordNotReplied(
-        row.displayName,
-        "opening-chat",
-        "the chat composer was not available after opening the unread contact.",
-        row.preview,
-      );
-      await exitSnapchatConversation(context).catch(() => false);
-      break;
-    }
-    thread = composerResult.state;
     const identityCheck = await verifyUnreadConversationIdentity(
       context,
       row.displayName,
@@ -1633,7 +1616,8 @@ async function runReplyUnreadChatsAttempt(
         row.displayName,
         "friend-status",
         "Snapchat showed that this person has not added the account before the reply was sent.",
-        transcript,
+        [],
+        false,
       );
       list = await dump(context.serial);
       continue;
@@ -1643,7 +1627,8 @@ async function runReplyUnreadChatsAttempt(
         row.displayName,
         "friend-status",
         "Snapchat showed that this person has not added the account, and the conversation could not be exited.",
-        transcript,
+        [],
+        false,
       );
       break;
     }
