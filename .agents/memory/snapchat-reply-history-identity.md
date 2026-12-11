@@ -17,11 +17,11 @@ Conversation exit uses two Android Back presses separated by exactly one request
 
 **How to apply:** Keep any caller's subsequent chat-list handling outside the two-press sequence.
 
-Only save reply-history entries after a live chat composer confirms a conversation opened. Store the extracted transcript, never raw accessibility-node labels. Contacts skipped because no chat opened or Snapchat says they have not added the account are operational skips, not conversations; keep those outcomes in the cycle log only.
+Only save reply-history entries after a live chat composer confirms a conversation opened. Store the extracted transcript, never raw accessibility-node labels. Contacts skipped because no chat opened or Snapchat says they have not added the account are operational skips, not conversations; keep those outcomes in the cycle log only. Exclude Snapchat's friend-added confirmation notice and its Okay/Report or Block controls from live transcripts, saved history, and Luna's prior-conversation context.
 
-**Why:** The user identified exported “SEEN” lines made from keyboard and UI labels for contacts with no conversation or sent reply, and objected to those entries being stored as conversation history.
+**Why:** The user identified exported “SEEN” lines made from keyboard, UI labels, and Snapchat's friend-added notification for contacts with no conversation or sent reply; the Okay button was being passed to Luna as a contact message.
 
-**How to apply:** Verify the composer before interpreting friend-status notices or persisting conversation data. Keep unverified opens and no-add skips out of conversation history.
+**How to apply:** Verify the composer before interpreting friend-status notices or persisting conversation data. Keep unverified opens and no-add skips out of conversation history. Filter the friend-added notice from current transcripts and stored context; remove its standalone action labels only when the matching notice is present.
 
 Store one conversation per current account username and contact username. Merge sent replies and genuine failed attempts into that conversation, label each sender, and timestamp every event. Show conversations newest first, with each conversation's messages oldest first; failed sends must say `FAILED` with a reason. Do not store unread-list scans, Spotlight/media-only rows, false Delivered entries, or run-ended noise as conversation records. For incoming messages without Snapchat-provided timestamps, show when the message was observed rather than implying it was sent then. The bundled conversation store is canonical; legacy copies are not active history, and clearing a slot must clear that slot's records from both.
 

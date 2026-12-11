@@ -6,6 +6,7 @@ export {
   exportAllSnapchatReplyHistory,
   exportSnapchatReplyHistory,
   getSnapchatReplyHistory,
+  isSnapchatFriendAddedNoticeText,
 } from "./snapchatConversationStore";
 export type {
   SnapchatReplyHistoryEntry,

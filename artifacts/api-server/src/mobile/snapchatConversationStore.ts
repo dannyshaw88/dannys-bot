@@ -469,18 +469,34 @@ function formatHistoryTimestamp(value: string): string {
   return `${twoDigits(date.getUTCHours())}:${twoDigits(date.getUTCMinutes())}-${twoDigits(date.getUTCDate())}/${twoDigits(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`;
 }
 
+function historyMessagesForConversation(conversation: SnapchatConversation): ConversationMessage[] {
+  const friendNoticeTimestamps = new Set(
+    conversation.messages
+      .filter(message =>
+        message.sender === "Contact" && isSnapchatFriendAddedNoticeText(message.text),
+      )
+      .map(message => message.timestamp),
+  );
+  return conversation.messages.filter(message => {
+    if (message.sender !== "Contact") return true;
+    if (isSnapchatFriendAddedNoticeText(message.text)) return false;
+    return !friendNoticeTimestamps.has(message.timestamp) ||
+      !isFriendNoticeActionLabel(message.text);
+  });
+}
+
 function formatConversation(conversation: SnapchatConversation): string {
   const displayName = decodeContactEntities(conversation.displayName);
   const username = decodeContactEntities(conversation.username);
-  const messages = [...conversation.messages].sort((a, b) =>
+  const messages = historyMessagesForConversation(conversation).sort((a, b) =>
     parseTime(a.timestamp) - parseTime(b.timestamp) || a.sequence - b.sequence,
   );
-  const hasAccountUsername = conversation.accountUsername &&
-    conversation.accountUsername !== conversation.slotId;
-  const accountSlot = hasAccountUsername
-    ? conversation.accountUsername.startsWith("@")
-      ? conversation.accountUsername
-      : `@${conversation.accountUsername}`
+  if (!messages.length) return "";
+  const accountUsername = conversation.accountUsername;
+  const accountSlot = accountUsername && accountUsername !== conversation.slotId
+    ? accountUsername.startsWith("@")
+      ? accountUsername
+      : `@${accountUsername}`
     : conversation.slotId || "Unknown";
   const messageLines = messages.flatMap(message => {
     const timestamp = formatHistoryTimestamp(message.timestamp);
@@ -538,7 +554,7 @@ export function getSnapchatReplyHistory(
     normalizeContact(entry.username) === expected,
   );
   const replies = conversations.flatMap(conversation =>
-    conversation.messages
+    historyMessagesForConversation(conversation)
       .filter(message => message.sender === "Luna" && message.timestampKind === "sent")
       .map(message => ({ conversation, message })),
   ).sort((a, b) =>
@@ -558,7 +574,7 @@ export function getSnapchatReplyHistory(
     previousReplyCount: replies.reduce((max, item) => Math.max(max, item.message.replyNumber ?? 0), 0),
     sentReplies: replies.slice(-10).map(({ conversation, message }) => ({
       replyNumber: message.replyNumber ?? 0,
-      capturedMessages: conversation.messages
+      capturedMessages: historyMessagesForConversation(conversation)
         .filter(prior =>
           prior.sender === "Contact" && prior.sequence < message.sequence,
         )
@@ -566,7 +582,7 @@ export function getSnapchatReplyHistory(
       // The whole conversation as it stood before this reply, both sides
       // labelled, so Luna receives the complete prior conversation as context
       // on a later run instead of only the reply text and the contact's lines.
-      conversation: conversation.messages
+      conversation: historyMessagesForConversation(conversation)
         .filter(prior => prior.sequence < message.sequence)
         .sort((left, right) => left.sequence - right.sequence)
         .map(prior => `${prior.sender === "Luna" ? "Luna" : "Contact"}: ${prior.text}`),
@@ -577,16 +593,19 @@ export function getSnapchatReplyHistory(
 }
 
 export function exportSnapchatReplyHistory(slotId: string): string {
-  const conversations = readConversations().filter(conversation => conversation.slotId === slotId);
+  const conversations = readConversations()
+    .filter(conversation => conversation.slotId === slotId)
+    .map(formatConversation)
+    .filter(Boolean);
   return conversations.length
-    ? conversations.map(formatConversation).join("")
+    ? conversations.join("")
     : "No Snapchat conversations recorded for this account slot.\n";
 }
 
 export function exportAllSnapchatReplyHistory(): string {
-  const conversations = readConversations();
+  const conversations = readConversations().map(formatConversation).filter(Boolean);
   return conversations.length
-    ? conversations.map(formatConversation).join("")
+    ? conversations.join("")
     : "No Snapchat conversations recorded.\n";
 }
 

@@ -6,6 +6,7 @@ import {
   appendSnapchatReplyHistory,
   containsSnapchatBoundlusLink,
   getSnapchatReplyHistory,
+  isSnapchatFriendAddedNoticeText,
 } from "../../../snapchatReplyHistory";
 import {
   generateSnapchatLunaReplyDetailed,
@@ -145,6 +146,13 @@ function visibleConversation(
 ): string[] {
   const excluded = /^(send|chat|call|video|audio|camera|back|more|typing|delivered|opened|seen|unread|new snap|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|message|me|you|you sent|sent by you)$/i;
   const seen = new Set<string>();
+  const friendNoticeVisible = nodes.some(node =>
+    isSnapchatFriendAddedNoticeText(`${node.text} ${node.desc}`),
+  );
+  const isFriendNoticeAction = (node: UiNode) =>
+    friendNoticeVisible &&
+    [node.text, node.desc].some(label => /^(?:okay|ok|report or block)$/i.test(label.trim())) &&
+    (node.clickable || /button/i.test(node.className) || /button|confirm|dialog/i.test(node.resourceId));
   // Snapchat renders the account's own outgoing messages flush to the right of
   // the chat and the contact's messages flush to the left. The obfuscated builds
   // carry no sender on most message nodes, so an own message was previously
@@ -158,13 +166,16 @@ function visibleConversation(
     node.bounds[2] >= screenRight - screenWidth * 0.12 &&
     node.bounds[0] > screenWidth * 0.25;
   return nodes
-    .filter(node =>
-      node.bounds[1] >= Math.max(220, headerBottom + 12) &&
-      node.bounds[1] < composerTop &&
-      !/edittext/i.test(node.className) &&
-      (!node.text.trim() || !isGenericContactLabel(node.text, node)) &&
-      (!node.desc.trim() || !isGenericContactLabel(node.desc, node)),
-    )
+    .filter(node => {
+      const labels = [node.text, node.desc].map(label => label.trim()).filter(Boolean);
+      return !labels.some(isSnapchatFriendAddedNoticeText) &&
+        !isFriendNoticeAction(node) &&
+        node.bounds[1] >= Math.max(220, headerBottom + 12) &&
+        node.bounds[1] < composerTop &&
+        !/edittext/i.test(node.className) &&
+        (!node.text.trim() || !isGenericContactLabel(node.text, node)) &&
+        (!node.desc.trim() || !isGenericContactLabel(node.desc, node));
+    })
     .sort((a, b) => a.bounds[1] - b.bounds[1] || a.bounds[0] - b.bounds[0])
     .map(node => {
       const text = node.text.trim();
