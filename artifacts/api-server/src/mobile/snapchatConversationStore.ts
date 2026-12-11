@@ -166,10 +166,11 @@ export function isSnapchatDateSeparatorText(value: string): boolean {
     return true;
   }
   const ordinalDay = "\\d{1,2}(?:st|nd|rd|th)?";
-  return new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${SNAPCHAT_MONTH}\\s+${ordinalDay}(?:,?\\s+\\d{4})?$`, "i").test(normalized) ||
-    new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${ordinalDay}\\s+${SNAPCHAT_MONTH}(?:,?\\s+\\d{4})?$`, "i").test(normalized) ||
+  const timeSuffix = "(?:,?\\s+\\d{1,2}:\\d{2}(?:\\s*[ap]m)?)?";
+  return new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${SNAPCHAT_MONTH}\\s+${ordinalDay}(?:,?\\s+\\d{4})?${timeSuffix}$`, "i").test(normalized) ||
+    new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?${ordinalDay}\\s+${SNAPCHAT_MONTH}(?:,?\\s+\\d{4})?${timeSuffix}$`, "i").test(normalized) ||
     new RegExp(`^(?:${SNAPCHAT_WEEKDAY})(?:,?\\s+\\d{1,2}(?::\\d{2})?(?:\\s*[ap]m)?|\\s+at\\s+\\d{1,2}:\\d{2}(?:\\s*[ap]m)?)?$`, "i").test(normalized) ||
-    /^(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+)?(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{4}-\d{1,2}-\d{1,2})$/i.test(normalized);
+    new RegExp(`^(?:(?:${SNAPCHAT_WEEKDAY}),?\\s+)?(?:\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?|\\d{4}-\\d{1,2}-\\d{1,2})${timeSuffix}$`, "i").test(normalized);
 }
 
 function isFriendNoticeActionLabel(value: string): boolean {
@@ -237,6 +238,13 @@ function snapshotKey(message: SnapshotMessage): string {
   return `${message.sender}\u0000${normalizeContact(message.text)}`;
 }
 
+function isDateSeparatorSnapshotKey(value: string): boolean {
+  const separator = value.indexOf("\u0000");
+  return separator >= 0 &&
+    value.slice(0, separator) === "Contact" &&
+    isSnapchatDateSeparatorText(value.slice(separator + 1));
+}
+
 function getNewSnapshotMessages(previous: string[], current: SnapshotMessage[]): SnapshotMessage[] {
   if (!previous.length) return current;
   const currentKeys = current.map(snapshotKey);
@@ -275,7 +283,11 @@ function appendSnapshot(
   observedAt: string,
 ): SnapshotMessage[] {
   const snapshot = cleanSnapshot(capturedMessages, conversation);
-  const fresh = getNewSnapshotMessages(conversation.lastSnapshot, snapshot);
+  const previousSnapshot = conversation.lastSnapshot.filter(key => !isDateSeparatorSnapshotKey(key));
+  if (previousSnapshot.length !== conversation.lastSnapshot.length) {
+    conversation.lastSnapshot = previousSnapshot;
+  }
+  const fresh = getNewSnapshotMessages(previousSnapshot, snapshot);
   for (const message of fresh) {
     conversation.messages.push({
       sender: "Contact",
