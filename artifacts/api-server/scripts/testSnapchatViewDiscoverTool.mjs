@@ -191,6 +191,32 @@ try {
   assert.equal(logs.some(message => message.includes("no live Like control")), true);
   assert.equal(logs.some(message => message.includes("viewed 2/2 tile(s); liked 1")), true);
 
+  // A tile whose tap never leaves the Stories page must not end the run, must not
+  // receive a Back press, and must not be counted as viewed.
+  fixture.currentState = stories(["Tile A", "Tile B"], "A+B@top");
+  fixture.viewerStates = [
+    stories(["Tile A", "Tile B"], "A+B@top"),
+    viewer("Tile C viewer", false),
+  ];
+  fixture.statesAfterBack = [stories(["Tile A", "Tile C"], "A+C@lower")];
+  fixture.statesAfterSwipe = [stories(["Tile A", "Tile C"], "A+C@lower")];
+  fixture.taps.length = 0;
+  fixture.swipes.length = 0;
+  fixture.backKeys.length = 0;
+  fixture.scrollRanges.length = 0;
+  metrics.length = 0;
+  logs.length = 0;
+  await runViewDiscover(context);
+  const unopenedTaps = fixture.taps.filter(entry => entry.reason.includes("large Discover tile"));
+  assert.deepEqual(unopenedTaps.map(entry => entry.node.text), ["Tile B", "Tile C"],
+    "an unopened tile is skipped and the run continues on the next tile");
+  assert.deepEqual(fixture.backKeys, [4],
+    "no Back press is sent for a tile that never left the Stories page");
+  assert.deepEqual(metrics, ["snapchat_discoveries"],
+    "only the tile with a confirmed media viewer is counted");
+  assert.equal(logs.some(message => message.includes("never opened, so no Back press")), true);
+  assert.equal(logs.some(message => message.includes("1 tile(s) opened without a confirmed media viewer")), true);
+
   globalThis.__snapchatDiscoverSwipeFixture = { calls: [] };
   const swipeOutfile = path.join(directory, "swipeByDeviceGesture.mjs");
   await build({

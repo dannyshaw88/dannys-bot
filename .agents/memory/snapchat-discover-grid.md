@@ -8,3 +8,9 @@ View Discover starts from Snapchat's Stories bottom tab, the same destination us
 **Why:** The user clarified the intended behavior after an earlier implementation mistook Discover for a single card followed by in-viewer swipes. The supplied Inspect dump showed a scrollable Stories page, horizontal cards, and separate large Discover tiles.
 
 **How to apply:** Keep tile discovery and navigation scoped to View Discover. Select large tile nodes from the live accessibility tree and derive taps from their current bounds. Confirm the media viewer after opening; return once and verify Stories before page scrolling. Do not repeat a tile within one run, use fixed coordinates, or assume every tile supports Like.
+
+Snapchat paints opened Discover/Story media inside plain Views, so media-class evidence (ImageView/TextureView/SurfaceView/VideoView) is often absent and the media-layer resource id is the only signal: base_image_layer_container, base_video_layer_container, video_viewer, plus the opera_viewer root with chrome_title. A tap must be given a bounded wait (about eight seconds) to paint before the tile is judged, and an unconfirmed tile must be skipped rather than ending the run; press Back only when the tree shows the Stories page was actually left.
+
+**Why:** On a real phone the tool reported "selected tile did not open a verifiable media viewer" and aborted while the media was visibly loaded, because the single 700 ms read found no media-class node. A guarded skip also avoids one flaky tile ending a multi-tile run.
+
+**How to apply:** Never treat one post-tap read as proof that a tap failed. Judge the viewer with the media-layer ids above plus the bounded wait, count only confirmed tiles, and keep the Back press conditional on having left Stories.

@@ -70,6 +70,32 @@ const viewer = {
   ],
 };
 
+// Snapchat paints Discover/Story media inside plain Views on a real phone, so the
+// media-layer resource id is often the only available evidence that a tile opened.
+const paintedViewer = {
+  xml: "",
+  nodes: [
+    node("", "base_image_layer_container", [0, 0, 1080, 2179], false, "android.view.View"),
+    node("Publisher name", "", [50, 120, 500, 200]),
+  ],
+};
+
+const unidentifiedViewer = {
+  xml: "",
+  nodes: [
+    node("", "some_random_container", [0, 0, 1080, 2179], false, "android.view.View"),
+    node("Publisher name", "", [50, 120, 500, 200]),
+  ],
+};
+
+const titledViewer = {
+  xml: '<hierarchy><node resource-id="com.snapchat.android:id/opera_viewer" /></hierarchy>',
+  nodes: [
+    node("", "opera_viewer", [0, 0, 1080, 2179], false, "android.view.View"),
+    node("", "chrome_title", [40, 100, 400, 220]),
+  ],
+};
+
 try {
   const outfile = path.join(directory, "openDiscover.mjs");
   await build({
@@ -136,6 +162,13 @@ try {
     discoverPagePositionSignature(scrolled.nodes, 1080, 2460),
   );
   assert.equal(isDiscoverContentSurface(viewer.nodes, 1080, 2460), true);
+  assert.equal(isDiscoverContentSurface(paintedViewer.nodes, 1080, 2460), true,
+    "a large media-layer View is proof the tile opened, even without a media class");
+  assert.equal(isDiscoverContentSurface(paintedViewer.nodes, 1080, 2460, paintedViewer.xml), true);
+  assert.equal(isDiscoverContentSurface(titledViewer.nodes, 1080, 2460, titledViewer.xml), true,
+    "Snapchat's viewer root with its title chrome confirms an opened story");
+  assert.equal(isDiscoverContentSurface(unidentifiedViewer.nodes, 1080, 2460, unidentifiedViewer.xml), false,
+    "a large View without media evidence is not enough to count a viewed tile");
   assert.equal(isDiscoverContentSurface(list.nodes, 1080, 2460), false);
   assert.equal(isDiscoverContentSurface([
     node("", "", [0, 0, 200, 200], false, "android.widget.ImageView"),

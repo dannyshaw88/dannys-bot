@@ -142,22 +142,39 @@ export function discoverPagePositionSignature(
     .join("||");
 }
 
+/** Classes Android uses for the surface that actually paints Snapchat's media. */
+const isMediaClass = (className: string) =>
+  /(?:ImageView|TextureView|SurfaceView|VideoView|WebView)$/i.test(className);
+
+/**
+ * Snapchat paints Discover/Story media inside plain Views whose resource-id is the
+ * only clue (base_image_layer_container, base_video_layer_container, ...). The large
+ * Discover tiles on the Stories page use df_large_story and are never viewer evidence.
+ */
+const isMediaLayerId = (shortId: string) =>
+  shortId !== "df_large_story" &&
+  /base_.*layer|layer_container|media|story|discover|opera|viewer|snap_view/i.test(shortId);
+
 export function isDiscoverContentSurface(
   nodes: UiNode[],
-  screenWidth: number,
-  screenHeight: number,
+  screenWidth = 0,
+  screenHeight = 0,
+  xml = "",
 ): boolean {
-  if (isDiscoverStoriesSurface(nodes, screenWidth, screenHeight) ||
-      screenWidth <= 0 ||
-      screenHeight <= 0) return false;
+  if (screenWidth <= 0 || screenHeight <= 0) return false;
+  if (isDiscoverStoriesSurface(nodes, screenWidth, screenHeight)) return false;
   const minimumMediaArea = screenWidth * screenHeight * 0.12;
-  return nodes.some(node => {
-    if (node.visibleToUser === false) return false;
-    const area = (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]);
-    const mediaSurface = /(?:ImageView|TextureView|SurfaceView|VideoView|WebView)/i.test(node.className) ||
-      /\b(?:media|story|discover)_?(?:viewer|container|surface)?\b/i.test(node.resourceId);
-    return mediaSurface && area >= minimumMediaArea;
-  });
+  const largeVisible = (node: UiNode) =>
+    node.visibleToUser !== false &&
+    (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]) >= minimumMediaArea;
+  const mediaLayer = nodes.some(node =>
+    largeVisible(node) &&
+    (isMediaClass(node.className) || isMediaLayerId(shortResourceId(node))));
+  if (mediaLayer) return true;
+  // Snapchat's story/snap viewer root carries its title chrome even when the media
+  // layer itself exposes no media class or recognisable id.
+  return /opera_viewer/i.test(xml) &&
+    nodes.some(node => shortResourceId(node) === "chrome_title");
 }
 
 export async function openDiscover(context: SnapchatContext): Promise<boolean> {
