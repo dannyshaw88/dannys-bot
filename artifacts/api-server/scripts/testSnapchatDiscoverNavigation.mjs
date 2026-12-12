@@ -139,6 +139,11 @@ try {
 
   const list = storiesList();
   assert.equal(isDiscoverStoriesSurface(list.nodes, 1080, 2460), true);
+  assert.equal(isDiscoverStoriesSurface([
+    ...list.nodes,
+    node("", "base_image_layer_container", [0, 0, 1080, 2179], false, "android.view.View"),
+  ], 1080, 2460), false,
+  "a Stories list retained underneath an opened media viewer must not be treated as the active surface");
   const tiles = findDiscoverTiles(list.nodes, 1080, 2460);
   assert.deepEqual(tiles.map(tile => tile.identity), ["Ava Reyes", "Macky"]);
   assert.equal(tiles.every(tile => tile.node.resourceId.endsWith("/df_large_story")), true);

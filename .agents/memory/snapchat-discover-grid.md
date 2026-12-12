@@ -14,3 +14,9 @@ Snapchat paints opened Discover/Story media inside plain Views, so media-class e
 **Why:** On a real phone the tool reported "selected tile did not open a verifiable media viewer" and aborted while the media was visibly loaded, because the single 700 ms read found no media-class node. A guarded skip also avoids one flaky tile ending a multi-tile run.
 
 **How to apply:** Never treat one post-tap read as proof that a tap failed. Judge the viewer with the media-layer ids above plus the bounded wait, count only confirmed tiles, and keep the Back press conditional on having left Stories.
+
+Snapchat may retain the Stories grid in the accessibility tree behind an opened media viewer. Large media-layer evidence must override those background list nodes; otherwise the tool can skip Android Back and send a later tile tap into the viewer. Only Like-labelled controls qualify as Like; a generic `favorite` resource id is not enough.
+
+**Why:** A real Discover run showed the media open, then later a profile surface appeared while the tool continued selecting tiles. Generic favorite ids can also refer to non-Like controls.
+
+**How to apply:** Make viewer evidence take precedence over background Stories nodes, send exactly one Android keyevent Back from an opened viewer, then verify Stories before any next tile tap. Require live Like text/description and skip ambiguous controls.

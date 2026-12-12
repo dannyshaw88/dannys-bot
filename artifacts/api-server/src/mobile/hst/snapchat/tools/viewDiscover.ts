@@ -98,7 +98,9 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
       const roll = Math.random() * 100;
       if (roll < likeChance) {
         const favorite = viewerState.nodes.find(node =>
-          node.clickable && node.resourceId.split("/").pop() === "favorite",
+          node.clickable &&
+          node.resourceId.split("/").pop() === "favorite" &&
+          /^(?:like|unlike|remove favorite|liked)$/i.test(nodeLabel(node).trim()),
         );
         if (!favorite) {
           context.onLog("View Discover: Like chance passed, but this tile has no live Like control.");

@@ -217,6 +217,27 @@ try {
   assert.equal(logs.some(message => message.includes("never opened, so no Back press")), true);
   assert.equal(logs.some(message => message.includes("1 tile(s) opened without a confirmed media viewer")), true);
 
+  // A generic favorite resource id can identify other viewer controls. Only a live
+  // Like-labelled button may be tapped; never infer Like from its resource id alone.
+  fixture.currentState = stories(["Tile A"], "A@top");
+  fixture.viewerStates = [{
+    ...viewer("Tile A viewer", false),
+    nodes: [
+      ...viewer("Tile A viewer", false).nodes,
+      { ...node("View Profile", "com.snapchat.android:id/favorite", [950, 1000, 1040, 1100]), desc: "View Profile" },
+    ],
+  }];
+  fixture.statesAfterBack = [stories(["Tile A"], "A@top")];
+  fixture.statesAfterSwipe = [];
+  fixture.taps.length = 0;
+  fixture.backKeys.length = 0;
+  metrics.length = 0;
+  logs.length = 0;
+  await runViewDiscover({ ...context, tools: { viewDiscover: { ...context.tools.viewDiscover, min: 1, max: 1 } } });
+  assert.equal(fixture.taps.some(entry => entry.reason.includes("like")), false,
+    "a generic favorite control labelled View Profile is never tapped as Like");
+  assert.deepEqual(fixture.backKeys, [4], "the viewer exits with one Android Back key event");
+
   globalThis.__snapchatDiscoverSwipeFixture = { calls: [] };
   const swipeOutfile = path.join(directory, "swipeByDeviceGesture.mjs");
   await build({

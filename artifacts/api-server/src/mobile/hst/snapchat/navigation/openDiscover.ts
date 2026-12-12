@@ -29,6 +29,7 @@ export function isDiscoverStoriesSurface(
   screenWidth = 0,
   screenHeight = 0,
 ): boolean {
+  if (hasDiscoverViewerEvidence(nodes, screenWidth, screenHeight, "")) return false;
   if (isStoriesListSurface(nodes)) return true;
   const storiesTab = nodes.find(node =>
     node.visibleToUser !== false &&
@@ -155,6 +156,25 @@ const isMediaLayerId = (shortId: string) =>
   shortId !== "df_large_story" &&
   /base_.*layer|layer_container|media|story|discover|opera|viewer|snap_view/i.test(shortId);
 
+function hasDiscoverViewerEvidence(
+  nodes: UiNode[],
+  screenWidth: number,
+  screenHeight: number,
+  xml: string,
+): boolean {
+  if (screenWidth <= 0 || screenHeight <= 0) return false;
+  const minimumMediaArea = screenWidth * screenHeight * 0.12;
+  const largeVisible = (node: UiNode) =>
+    node.visibleToUser !== false &&
+    (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]) >= minimumMediaArea;
+  if (nodes.some(node =>
+    largeVisible(node) &&
+    (isMediaClass(node.className) || isMediaLayerId(shortResourceId(node))),
+  )) return true;
+  return /opera_viewer/i.test(xml) &&
+    nodes.some(node => shortResourceId(node) === "chrome_title");
+}
+
 export function isDiscoverContentSurface(
   nodes: UiNode[],
   screenWidth = 0,
@@ -163,18 +183,9 @@ export function isDiscoverContentSurface(
 ): boolean {
   if (screenWidth <= 0 || screenHeight <= 0) return false;
   if (isDiscoverStoriesSurface(nodes, screenWidth, screenHeight)) return false;
-  const minimumMediaArea = screenWidth * screenHeight * 0.12;
-  const largeVisible = (node: UiNode) =>
-    node.visibleToUser !== false &&
-    (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]) >= minimumMediaArea;
-  const mediaLayer = nodes.some(node =>
-    largeVisible(node) &&
-    (isMediaClass(node.className) || isMediaLayerId(shortResourceId(node))));
-  if (mediaLayer) return true;
   // Snapchat's story/snap viewer root carries its title chrome even when the media
   // layer itself exposes no media class or recognisable id.
-  return /opera_viewer/i.test(xml) &&
-    nodes.some(node => shortResourceId(node) === "chrome_title");
+  return hasDiscoverViewerEvidence(nodes, screenWidth, screenHeight, xml);
 }
 
 export async function openDiscover(context: SnapchatContext): Promise<boolean> {
