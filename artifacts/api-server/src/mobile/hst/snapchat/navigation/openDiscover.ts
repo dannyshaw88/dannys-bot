@@ -154,7 +154,10 @@ function hasDiscoverViewerEvidence(
   xml: string,
 ): boolean {
   if (screenWidth <= 0 || screenHeight <= 0) return false;
-  const minimumMediaArea = screenWidth * screenHeight * 0.12;
+  // A tile thumbnail can expose Snapchat's same layer resource ids as the viewer.
+  // Require a near-full-screen layer so an individual grid card cannot masquerade
+  // as the opened media surface.
+  const minimumMediaArea = screenWidth * screenHeight * 0.4;
   const largeVisible = (node: UiNode) =>
     node.visibleToUser !== false &&
     (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]) >= minimumMediaArea;

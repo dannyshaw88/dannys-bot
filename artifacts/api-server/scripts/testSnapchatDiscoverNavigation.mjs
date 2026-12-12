@@ -160,6 +160,11 @@ try {
     node("", "", [28, 350, 531, 1188], false, "android.widget.ImageView"),
   ], 1080, 2460), true,
   "a scrolled Discover grid stays identifiable without a Stories heading even when its tile thumbnail is a large ImageView");
+  assert.equal(isDiscoverStoriesSurface([
+    ...scrolled.nodes.filter(item => item.text !== "Stories"),
+    node("", "base_image_layer_container", [28, 350, 531, 1188], false, "android.view.View"),
+  ], 1080, 2460), true,
+  "a tile-sized media layer does not override the live Discover grid");
   assert.equal(findDiscoverTiles(scrolled.nodes, 1080, 2460).length, 1);
   assert.equal(isDiscoverStoriesSurface([
     node("Stories", "", [453, 104, 626, 253]),
@@ -175,6 +180,10 @@ try {
   assert.equal(isDiscoverContentSurface(paintedViewer.nodes, 1080, 2460), true,
     "a large media-layer View is proof the tile opened, even without a media class");
   assert.equal(isDiscoverContentSurface(paintedViewer.nodes, 1080, 2460, paintedViewer.xml), true);
+  assert.equal(isDiscoverContentSurface([
+    node("", "base_image_layer_container", [28, 350, 531, 1188], false, "android.view.View"),
+  ], 1080, 2460), false,
+  "a tile-sized media layer alone is not sufficient proof of an opened viewer");
   assert.equal(isDiscoverContentSurface(titledViewer.nodes, 1080, 2460, titledViewer.xml), true,
     "Snapchat's viewer root with its title chrome confirms an opened story");
   assert.equal(isDiscoverContentSurface(unidentifiedViewer.nodes, 1080, 2460, unidentifiedViewer.xml), false,

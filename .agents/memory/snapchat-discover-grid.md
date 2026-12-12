@@ -26,3 +26,9 @@ After vertical scrolling, Snapchat may omit the Stories header; the Stories bott
 **Why:** A real run viewed one tile, returned to Stories, scrolled, then stopped because the post-swipe tree no longer met the Stories heading requirement, despite Snapchat still showing the Discover grid.
 
 **How to apply:** Validate the active page using live grid, scroll container, and navigation evidence rather than a heading that can scroll away. Treat generic image-class evidence cautiously while grid tiles remain in the tree.
+
+The same media-layer resource IDs can occur on individual Discover tiles. Require media-layer bounds to cover at least 40% of the full device screen before treating them as viewer evidence; keep explicit `opera_viewer` plus `chrome_title` as independent viewer evidence.
+
+**Why:** A later run still stopped on the Stories page after scrolling, indicating a tile-sized layer could be overriding the page detector.
+
+**How to apply:** When the accessibility tree contains tile cards, do not classify a tile-sized image/media layer as the full-screen viewer.
