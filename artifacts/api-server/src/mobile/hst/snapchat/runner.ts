@@ -4,13 +4,13 @@ import { closeAddFriendsPanel } from "./navigation/closeAddFriendsPanel";
 import { ensureSnapchatAccount } from "./navigation/ensureSnapchatAccount";
 import { dismissSnapchatStartupPopup } from "./navigation/dismissNotificationPermission";
 import { returnToCameraBeforeNextTool } from "./navigation/returnToCamera";
-import { runAcceptFriends } from "./tools/acceptFriends";
 import { runAddFriends } from "./tools/addFriends";
 import { runReplyUnreadChats } from "./tools/replyUnreadChats";
 import { runUploadSnap, type UploadSnapResult } from "./tools/uploadSnap";
 import { runUploadVideo, type UploadVideoResult } from "./tools/uploadVideo";
 import { runViewSnaps } from "./tools/viewSnaps";
 import { runViewSpotlights } from "./tools/viewSpotlights";
+import { runViewDiscover } from "./tools/viewDiscover";
 import { withSnapchatContext } from "./runtime";
 
 type SnapchatToolEntry = {
@@ -81,9 +81,9 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     { key: "uploadSnap", name: "Upload a Snap", settings: context.tools.uploadSnap, run: () => runUploadSnap(context) },
     { key: "uploadVideo", name: "Upload a Video", settings: context.tools.uploadVideo, run: () => runUploadVideo(context) },
     { key: "addFriends", name: "Add Friends", settings: context.tools.addFriends, run: () => runAddFriends(context) },
-    { key: "acceptFriends", name: "Accept Friends", settings: context.tools.acceptFriends, run: () => runAcceptFriends(context) },
     { key: "replyUnreadChats", name: "Reply to Unread Chats", settings: context.tools.replyUnreadChats, run: () => runReplyUnreadChats(context) },
     { key: "viewStories", name: "View Spotlights", settings: context.tools.viewStories, run: () => runViewSpotlights(context) },
+    { key: "viewDiscover", name: "View Discover", settings: context.tools.viewDiscover, run: () => runViewDiscover(context) },
     { key: "viewSnaps", name: "View Snaps", settings: context.tools.viewSnaps, run: () => runViewSnaps(context) },
   ];
 
@@ -93,7 +93,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
   const initialFriendCooldownUntil = await getFriendRequestCooldownUntil();
   if (initialFriendCooldownUntil) {
     context.onLog(
-      `Snapchat: Add Friends and Accept Friends are paused by the 3-hour cooldown until ${formatFriendCooldownTime(initialFriendCooldownUntil)}.`,
+      `Snapchat: Add Friends is paused by the 3-hour cooldown until ${formatFriendCooldownTime(initialFriendCooldownUntil)}.`,
     );
   }
 
@@ -104,7 +104,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     }
     if (
       initialFriendCooldownUntil &&
-      (tool.name === "Add Friends" || tool.name === "Accept Friends")
+      tool.name === "Add Friends"
     ) return false;
     if (
       (tool.name === "Upload a Snap" || tool.name === "Upload a Video") &&
@@ -145,7 +145,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
         continue;
       }
     }
-    if (tool.name === "Add Friends" || tool.name === "Accept Friends") {
+    if (tool.name === "Add Friends") {
       if (friendRequestCooldownTriggered) {
         context.onLog(`Snapchat: ${tool.name} skipped because the 3-hour friend-request cooldown was triggered this cycle.`);
         continue;
@@ -182,7 +182,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       continue;
     }
     if (
-      (tool.name === "Add Friends" || tool.name === "Accept Friends") &&
+      tool.name === "Add Friends" &&
       result === true &&
       !context.isAborted()
     ) {
@@ -207,7 +207,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     }
     if (
       index < orderedTools.length - 1 &&
-      (tool.name === "View Spotlights" || tool.name === "View Snaps")
+      (tool.name === "View Spotlights" || tool.name === "View Discover" || tool.name === "View Snaps")
     ) {
       if (context.isAborted()) return;
       await restoreCameraOrContinue(context, tool.name, true);

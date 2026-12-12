@@ -6341,6 +6341,8 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             if (body.snapchatUploads) parts.push(`${body.snapchatUploads} Snap${body.snapchatUploads === 1 ? "" : "s"} uploaded`);
             if (body.snapchatSpotlights) parts.push(`${body.snapchatSpotlights} Spotlight${body.snapchatSpotlights === 1 ? "" : "s"} viewed`);
             if (body.snapchatSpotlightLikes) parts.push(`${body.snapchatSpotlightLikes} Spotlight like${body.snapchatSpotlightLikes === 1 ? "" : "s"}`);
+            if (body.snapchatDiscoveries) parts.push(`${body.snapchatDiscoveries} Discover item${body.snapchatDiscoveries === 1 ? "" : "s"} viewed`);
+            if (body.snapchatDiscoverLikes) parts.push(`${body.snapchatDiscoverLikes} Discover like${body.snapchatDiscoverLikes === 1 ? "" : "s"}`);
             if (body.snapchatSnaps) parts.push(`${body.snapchatSnaps} Snap${body.snapchatSnaps === 1 ? "" : "s"} viewed`);
             const reelsStep = (body.steps as string[] | undefined)?.find((s: string) => s.startsWith("reels("));
             const reelsViewed = reelsStep ? parseInt(reelsStep.match(/(\d+)\s+viewed/)?.[1] ?? "0", 10) : 0;
@@ -6807,12 +6809,6 @@ const SNAPCHAT_COPY_OPTIONS = [
       fields: ["avoidUsersContainingEnabled", "avoidUsersContainingWords", "avoidUsersContainingFileName"],
     },
   ] },
-  { key: "acceptFriends", label: "Accept Friends", settings: [
-    { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
-    { key: "amount", label: "Count", fields: ["min", "max"] },
-    { key: "delay", label: "Delay between actions (s)", fields: ["delayMinSeconds", "delayMaxSeconds"] },
-  ] },
   { key: "viewStories", label: "View Spotlights", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
@@ -6826,11 +6822,12 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "amount", label: "Snaps", fields: ["min", "max"] },
     { key: "watchSeconds", label: "Watch time (s)", fields: ["watchSecondsMin", "watchSecondsMax"] },
   ] },
-  { key: "massSnap", label: "Mass Snap", settings: [
+  { key: "viewDiscover", label: "View Discover", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
-    { key: "amount", label: "Select", fields: ["min", "max"] },
-    { key: "swipe", label: "Swipe distance (px)", fields: ["contactScrollPixels"] },
+    { key: "amount", label: "Items", fields: ["min", "max"] },
+    { key: "likePercent", label: "Like %", fields: ["likePercentMin", "likePercentMax"] },
+    { key: "watchSeconds", label: "View time (s)", fields: ["watchSecondsMin", "watchSecondsMax"] },
   ] },
   { key: "replyUnreadChats", label: "Reply to Unread Chats", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },

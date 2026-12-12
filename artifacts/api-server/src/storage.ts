@@ -700,7 +700,7 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async incrementMobileStats(username: string, metrics: { likes: number; follows: number; stories: number; reels: number; dms: number; feedShares: number; saves?: number; cycles: number; reelScrolls?: number; feedScrolls?: number; exploreScrolls?: number; snapchatAddFriends?: number; snapchatAcceptFriends?: number; snapchatReplies?: number; snapchatLinksSent?: number; snapchatUploads?: number; snapchatSpotlights?: number; snapchatSpotlightLikes?: number; snapchatSnaps?: number }): Promise<void> {
+  async incrementMobileStats(username: string, metrics: { likes: number; follows: number; stories: number; reels: number; dms: number; feedShares: number; saves?: number; cycles: number; reelScrolls?: number; feedScrolls?: number; exploreScrolls?: number; snapchatAddFriends?: number; snapchatAcceptFriends?: number; snapchatReplies?: number; snapchatLinksSent?: number; snapchatUploads?: number; snapchatSpotlights?: number; snapchatSpotlightLikes?: number; snapchatDiscoveries?: number; snapchatDiscoverLikes?: number; snapchatSnaps?: number }): Promise<void> {
     const today = new Date().toISOString().split('T')[0];
     const entries: Array<[string, number]> = ([
       [`mob:${username}:likes`,          metrics.likes],
@@ -721,6 +721,8 @@ export class DatabaseStorage implements IStorage {
       [`mob:${username}:snapchat_uploads`, metrics.snapchatUploads ?? 0],
       [`mob:${username}:snapchat_spotlights`, metrics.snapchatSpotlights ?? 0],
       [`mob:${username}:snapchat_spotlight_likes`, metrics.snapchatSpotlightLikes ?? 0],
+      [`mob:${username}:snapchat_discoveries`, metrics.snapchatDiscoveries ?? 0],
+      [`mob:${username}:snapchat_discover_likes`, metrics.snapchatDiscoverLikes ?? 0],
       [`mob:${username}:snapchat_snaps`, metrics.snapchatSnaps ?? 0],
     ] as Array<[string, number]>).filter(([, count]) => count > 0);
 

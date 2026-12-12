@@ -11,6 +11,7 @@
     "test:add-friends-tool-replay": "node scripts/testAddFriendsToolReplay.mjs",
     "test:add-friends-friends-on-snapchat": "node scripts/testAddFriendsFriendsOnSnapchatRows.mjs",
     "test:snapchat-startup-popup": "node scripts/testSnapchatStartupPopupDetection.mjs",
+    "test:snapchat-view-discover": "node scripts/testSnapchatDiscoverNavigation.mjs && node scripts/testSnapchatViewDiscoverTool.mjs",
     "test:screen-timeout-lease": "node scripts/testScreenTimeoutLeasePolicy.mjs",
     "test:google-chrome-search-source": "node scripts/testGoogleChromeSearchSource.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",

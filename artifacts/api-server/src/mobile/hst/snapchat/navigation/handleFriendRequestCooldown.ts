@@ -30,7 +30,7 @@ export async function handleFriendRequestLimit(
 
   const until = Date.now() + FRIEND_REQUEST_COOLDOWN_MS;
   context.onLog(
-    `Snapchat friend-request limit reached. Add Friends and Accept Friends are paused for 3 hours, until ${formatCooldownTime(until)}.`,
+    `Snapchat friend-request limit reached. Add Friends is paused for 3 hours, until ${formatCooldownTime(until)}.`,
   );
   try {
     await context.onFriendRequestCooldown?.(until, toolName);

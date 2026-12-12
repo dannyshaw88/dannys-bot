@@ -4633,7 +4633,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           : {};
         const incomingTools = body.snapchatTools;
         const mergedTools: Record<string, any> = { ...existingTools, ...incomingTools };
-        for (const toolKey of ["uploadSnap", "uploadVideo", "addFriends", "massSnap", "acceptFriends", "replyUnreadChats", "viewStories", "viewSnaps"]) {
+        for (const toolKey of ["uploadSnap", "uploadVideo", "addFriends", "massSnap", "acceptFriends", "replyUnreadChats", "viewStories", "viewSnaps", "viewDiscover"]) {
           const incomingTool = incomingTools[toolKey];
           if (incomingTool && typeof incomingTool === "object" && !Array.isArray(incomingTool)) {
             const existingTool = existingTools[toolKey] && typeof existingTools[toolKey] === "object"
@@ -8293,6 +8293,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       snapchatUploads: 0,
       snapchatSpotlights: 0,
       snapchatSpotlightLikes: 0,
+      snapchatDiscoveries: 0,
+      snapchatDiscoverLikes: 0,
       snapchatSnaps: 0,
     };
     let _slotUsername = "";       // captured from schema parse for catch-block use
@@ -8335,6 +8337,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const uploads = snapchatMetricCounts.snapchatUploads;
       const spotlights = snapchatMetricCounts.snapchatSpotlights;
       const spotlightLikes = snapchatMetricCounts.snapchatSpotlightLikes;
+      const discoveries = snapchatMetricCounts.snapchatDiscoveries;
+      const discoverLikes = snapchatMetricCounts.snapchatDiscoverLikes;
       const snaps = snapchatMetricCounts.snapchatSnaps;
       if (addFriends) parts.push(`${addFriends} friend${addFriends === 1 ? "" : "s"} added`);
       if (acceptedFriends) parts.push(`${acceptedFriends} friend request${acceptedFriends === 1 ? "" : "s"} accepted`);
@@ -8343,6 +8347,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       if (uploads) parts.push(`${uploads} Snap${uploads === 1 ? "" : "s"} uploaded`);
       if (spotlights) parts.push(`${spotlights} Spotlight${spotlights === 1 ? "" : "s"} viewed`);
       if (spotlightLikes) parts.push(`${spotlightLikes} Spotlight like${spotlightLikes === 1 ? "" : "s"}`);
+      if (discoveries) parts.push(`${discoveries} Discover item${discoveries === 1 ? "" : "s"} viewed`);
+      if (discoverLikes) parts.push(`${discoverLikes} Discover like${discoverLikes === 1 ? "" : "s"}`);
       if (snaps) parts.push(`${snaps} Snap${snaps === 1 ? "" : "s"} viewed`);
       return parts.join(", ") || "No metrics recorded";
     };
@@ -8351,9 +8357,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       ["uploadSnap", "Upload a Snap"],
       ["uploadVideo", "Upload a Video"],
       ["addFriends", "Add Friends"],
-      ["acceptFriends", "Accept Friends"],
       ["replyUnreadChats", "Reply to Unread Chats"],
       ["viewStories", "View Spotlights"],
+      ["viewDiscover", "View Discover"],
       ["viewSnaps", "View Snaps"],
     ] as const;
     const snapchatToolLogState = new Map<string, {
@@ -8423,10 +8429,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         return;
       }
 
-      if (msg.startsWith("Snapchat: Add Friends and Accept Friends are paused by the ")) {
+      if (msg.startsWith("Snapchat: Add Friends is paused by the ")) {
         const reason = msg.replace(/^Snapchat: /, "");
         for (const [key, name] of snapchatToolLogNames) {
-          if (key !== "addFriends" && key !== "acceptFriends") continue;
+          if (key !== "addFriends") continue;
           snapchatToolState(key, name).skippedReason = reason;
           logSnapchatToolEvent({ event: "tool-skipped", toolKey: key, tool: name, reason });
         }
@@ -8937,11 +8943,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 return Number.isFinite(savedUntil) && savedUntil > Date.now() ? savedUntil : null;
               },
               onFriendRequestCooldown: async (until, triggeringTool) => {
-                const detail = `Snapchat friend-request limit reached during ${triggeringTool}. Add Friends and Accept Friends paused for 3 hours, until ${formatCooldownTime(until)}.`;
+                const detail = `Snapchat friend-request limit reached during ${triggeringTool}. Add Friends paused for 3 hours, until ${formatCooldownTime(until)}.`;
                 await storage.setGlobalSetting(`snapchat_friend_request_cooldown_${slotId}`, String(until))
                   .catch(error => {
                     logger.warn({ err: error, serial, slotId }, "[snapchat-cooldown] cooldown persistence failed");
-                    tLog("Warning: could not persist the Snapchat friend-request cooldown; this cycle will still skip both friend tools.");
+                    tLog("Warning: could not persist the Snapchat friend-request cooldown; this cycle will still skip Add Friends.");
                   });
                 // Persist the popup event immediately, rather than waiting for
                 // cycle finalization (which can be aborted or switch accounts).
@@ -8996,6 +9002,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                   snapchat_uploads: "snapchatUploads",
                   snapchat_spotlights: "snapchatSpotlights",
                   snapchat_spotlight_likes: "snapchatSpotlightLikes",
+                  snapchat_discoveries: "snapchatDiscoveries",
+                  snapchat_discover_likes: "snapchatDiscoverLikes",
                   snapchat_snaps: "snapchatSnaps",
                 } as const)[key];
                 snapchatMetricCounts[metricKey] += count;

@@ -182,6 +182,8 @@ const SNAPCHAT_FARM_STAT_LABELS: typeof FARM_STAT_LABELS = [
   { key: "snapchat_uploads", label: "Snaps Uploaded", icon: <ImagePlus className="w-3 h-3" />, color: "text-yellow-500" },
   { key: "snapchat_spotlights", label: "Spotlights", icon: <Eye className="w-3 h-3" />, color: "text-purple-500", showEye: true },
   { key: "snapchat_spotlight_likes", label: "Spotlight Likes", icon: <Heart className="w-3 h-3" />, color: "text-rose-500" },
+  { key: "snapchat_discoveries", label: "Discover Viewed", icon: <Eye className="w-3 h-3" />, color: "text-blue-500", showEye: true },
+  { key: "snapchat_discover_likes", label: "Discover Likes", icon: <Heart className="w-3 h-3" />, color: "text-rose-500" },
   { key: "snapchat_snaps", label: "Snaps Viewed", icon: <BookOpen className="w-3 h-3" />, color: "text-indigo-500", showEye: true },
 ];
 
@@ -215,6 +217,8 @@ const SNAPCHAT_FARM_DEFAULT_COL_WIDTHS: Record<string, number> = {
   snapchat_uploads: 115,
   snapchat_spotlights: 100,
   snapchat_spotlight_likes: 120,
+  snapchat_discoveries: 115,
+  snapchat_discover_likes: 120,
   snapchat_snaps: 105,
 };
 

@@ -2,8 +2,9 @@ import type { AddFriendsSettings } from "@/pages/snapchatSettings/addFriends";
 import { ActionDelayRange } from "./ActionDelayRange";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 import { Input } from "@/components/ui/input";
-import { useRef, useState } from "react";
-import { FileText, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useId, useRef, useState } from "react";
+import { ChevronDown, FileText, Upload } from "lucide-react";
 
 type AddFriendsSettingProps = {
   value: AddFriendsSettings;
@@ -15,6 +16,9 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
   const fileInputRef = useRef<HTMLInputElement>(null);
   const onlyFileInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
+  const [showAdditionalOptions, setShowAdditionalOptions] = useState(false);
+  const additionalOptionsId = useId();
+  const additionalOptionsTestId = additionalOptionsId.replace(/:/g, "");
   const avoidWords = typeof value.avoidUsersContainingWords === "string" ? value.avoidUsersContainingWords : "";
   const fileName = typeof value.avoidUsersContainingFileName === "string" ? value.avoidUsersContainingFileName : "";
   const termCount = avoidWords
@@ -119,11 +123,24 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
               disabled={loading || !value.enabled || !value.maxFollowsEnabled}
               onChange={event => onUpdate({ maxFollowsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
               data-testid="input-max-follows-max" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 text-muted-foreground"
+              aria-label={showAdditionalOptions ? "Collapse Add Friends options" : "Expand Add Friends options"}
+              aria-expanded={showAdditionalOptions}
+              aria-controls={additionalOptionsId}
+              data-testid={`button-toggle-add-friends-options-${additionalOptionsTestId}`}
+              onClick={() => setShowAdditionalOptions(open => !open)}
+            >
+              <ChevronDown className={`h-4 w-4 transition-transform ${showAdditionalOptions ? "rotate-180" : ""}`} />
+            </Button>
           </div>
         </>
       }
       childrenBelow={
-        <div className="ml-[163px] min-w-0">
+        <div id={additionalOptionsId} hidden={!showAdditionalOptions} className="ml-[163px] min-w-0">
           <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
             <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input

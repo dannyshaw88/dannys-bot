@@ -8,6 +8,7 @@ import { uploadSnapSettingsDefault, uploadSnapSettingsSchema } from "./uploadSna
 import { uploadVideoSettingsDefault, uploadVideoSettingsSchema } from "./uploadVideo";
 import { viewSnapsSettingsDefault, viewSnapsSettingsSchema } from "./viewSnaps";
 import { viewStoriesSettingsDefault, viewStoriesSettingsSchema } from "./viewStories";
+import { viewDiscoverSettingsDefault, viewDiscoverSettingsSchema } from "./viewDiscover";
 
 export const snapchatToolsSettingsDefault = {
   shuffleToolOrder: shuffleToolOrderDefault,
@@ -19,6 +20,7 @@ export const snapchatToolsSettingsDefault = {
   replyUnreadChats: replyUnreadChatsSettingsDefault,
   viewStories: viewStoriesSettingsDefault,
   viewSnaps: viewSnapsSettingsDefault,
+  viewDiscover: viewDiscoverSettingsDefault,
 };
 
 export const snapchatToolsSettingsSchema = z.object({
@@ -31,6 +33,7 @@ export const snapchatToolsSettingsSchema = z.object({
   replyUnreadChats: replyUnreadChatsSettingsSchema,
   viewStories: viewStoriesSettingsSchema,
   viewSnaps: viewSnapsSettingsSchema,
+  viewDiscover: viewDiscoverSettingsSchema,
 }).default(snapchatToolsSettingsDefault);
 
 export type SnapchatToolSettings = z.infer<typeof snapchatToolsSettingsSchema>;
@@ -45,4 +48,5 @@ export {
   uploadVideoSettingsSchema,
   viewSnapsSettingsSchema,
   viewStoriesSettingsSchema,
+  viewDiscoverSettingsSchema,
 };

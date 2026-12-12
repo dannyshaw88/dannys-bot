@@ -7,6 +7,7 @@ import { uploadSnapSettingsDefault, type UploadSnapSettings } from "./uploadSnap
 import { uploadVideoSettingsDefault, type UploadVideoSettings } from "./uploadVideo";
 import { viewSnapsSettingsDefault, type ViewSnapsSettings } from "./viewSnaps";
 import { viewStoriesSettingsDefault, type ViewStoriesSettings } from "./viewStories";
+import { viewDiscoverSettingsDefault, type ViewDiscoverSettings } from "./viewDiscover";
 
 export type SnapchatToolSettings = {
   shuffleToolOrder: boolean;
@@ -18,6 +19,7 @@ export type SnapchatToolSettings = {
   replyUnreadChats: ReplyUnreadChatsSettings;
   viewStories: ViewStoriesSettings;
   viewSnaps: ViewSnapsSettings;
+  viewDiscover: ViewDiscoverSettings;
 };
 
 export const snapchatToolSettingsDefaults: SnapchatToolSettings = {
@@ -30,6 +32,7 @@ export const snapchatToolSettingsDefaults: SnapchatToolSettings = {
   replyUnreadChats: replyUnreadChatsSettingsDefault,
   viewStories: viewStoriesSettingsDefault,
   viewSnaps: viewSnapsSettingsDefault,
+  viewDiscover: viewDiscoverSettingsDefault,
 };
 
 export type {
@@ -41,4 +44,5 @@ export type {
   UploadVideoSettings,
   ViewSnapsSettings,
   ViewStoriesSettings,
+  ViewDiscoverSettings,
 };

@@ -19,7 +19,7 @@ export function ActionDelayRange({
 }: ActionDelayRangeProps) {
   return (
     <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-      <Label className="text-[11px] text-muted-foreground">Delay (seconds)</Label>
+      <Label className="text-[11px] text-muted-foreground">Delay (s)</Label>
       <Input
         type="number"
         min={1}

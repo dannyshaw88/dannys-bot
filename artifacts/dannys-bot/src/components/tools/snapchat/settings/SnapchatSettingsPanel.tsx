@@ -1,15 +1,14 @@
 import { snapchatToolSettingsDefaults, type SnapchatToolSettings } from "@/pages/snapchatSettings";
-import { AcceptFriendsSetting } from "./AcceptFriendsSetting";
 import { AddFriendsSetting } from "./AddFriendsSetting";
-import { MassSnapSetting } from "./MassSnapSetting";
 import { ReplyUnreadChatsSetting } from "./ReplyUnreadChatsSetting";
 import { ShuffleToolOrderSetting } from "./ShuffleToolOrderSetting";
 import { UploadSnapSetting } from "./UploadSnapSetting";
 import { UploadVideoSetting } from "./UploadVideoSetting";
 import { ViewSnapsSetting } from "./ViewSnapsSetting";
 import { ViewSpotlightsSetting } from "./ViewSpotlightsSetting";
+import { ViewDiscoverSetting } from "./ViewDiscoverSetting";
 
-export type SnapchatToolKey = Exclude<keyof SnapchatToolSettings, "shuffleToolOrder">;
+export type SnapchatToolKey = Exclude<keyof SnapchatToolSettings, "shuffleToolOrder" | "acceptFriends" | "massSnap">;
 
 type SnapchatSettingsPanelProps = {
   settings: SnapchatToolSettings;
@@ -92,25 +91,20 @@ export function SnapchatSettingsPanel({
         loading={loading}
         onUpdate={patch => onToolUpdate("addFriends", patch as Record<string, unknown>)}
       />
-      <AcceptFriendsSetting
-        value={settings.acceptFriends}
-        loading={loading}
-        onUpdate={patch => onToolUpdate("acceptFriends", patch as Record<string, unknown>)}
-      />
       <ViewSpotlightsSetting
         value={settings.viewStories}
         loading={loading}
         onUpdate={patch => onToolUpdate("viewStories", patch as Record<string, unknown>)}
       />
+      <ViewDiscoverSetting
+        value={settings.viewDiscover}
+        loading={loading}
+        onUpdate={patch => onToolUpdate("viewDiscover", patch as Record<string, unknown>)}
+      />
       <ViewSnapsSetting
         value={settings.viewSnaps}
         loading={loading}
         onUpdate={patch => onToolUpdate("viewSnaps", patch as Record<string, unknown>)}
-      />
-      <MassSnapSetting
-        value={settings.massSnap}
-        loading={loading}
-        onUpdate={patch => onToolUpdate("massSnap", patch as Record<string, unknown>)}
       />
       <ReplyUnreadChatsSetting
         value={replyUnreadChatsSettings}

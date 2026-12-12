@@ -82,6 +82,8 @@ export type SnapchatContext = {
       | "snapchat_uploads"
       | "snapchat_spotlights"
       | "snapchat_spotlight_likes"
+      | "snapchat_discoveries"
+      | "snapchat_discover_likes"
       | "snapchat_snaps",
     count?: number,
   ) => void;

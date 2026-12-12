@@ -168,3 +168,4 @@
 - [Snapchat substring allowlist diagnostics](snapchat-substring-allowlist-diagnostics.md) — log the exact configured substring and live name/username that qualified an Add Friends contact
 - [Mirror first-frame timing](mirror-first-frame-timing.md) — spawn screenrecord before awaiting the display-readiness probe or a sleeping panel delays the first decoded frame by seconds
 - [Covered phones overnight](covered-phones-overnight.md) — darkness itself is not the cause; compare uncovered operation because a physical cover may block sensors, touch the screen, or trap heat
+- [Snapchat Discover grid workflow](snapchat-discover-grid.md) — view random large Discover tiles from Stories, Back once per tile, then scroll the page 1–10 times before selecting another
