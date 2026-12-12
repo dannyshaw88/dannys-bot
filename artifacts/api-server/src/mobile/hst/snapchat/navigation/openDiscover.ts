@@ -10,9 +10,6 @@ export type DiscoverTileTarget = {
 
 export type DiscoverScrollBounds = [number, number, number, number];
 
-const exactLabel = (node: UiNode, label: string) =>
-  [node.text, node.desc].some(value => value.trim().toLowerCase() === label);
-
 function isLargeDiscoverTile(node: UiNode, screenWidth: number, screenHeight: number): boolean {
   if (node.visibleToUser === false ||
       shortResourceId(node) !== "df_large_story" ||
@@ -38,12 +35,6 @@ export function isDiscoverStoriesSurface(
     [node.text, node.desc].some(value => value.trim().toLowerCase() === "stories"),
   );
   if (!storiesTab) return false;
-  const storiesHeader = nodes.some(node =>
-    node.visibleToUser !== false &&
-    exactLabel(node, "stories") &&
-    node.bounds[3] < storiesTab.bounds[1],
-  );
-  if (!storiesHeader) return false;
   const hasLargeTile = nodes.some(node => isLargeDiscoverTile(node, screenWidth, screenHeight));
   const hasTallPageList = nodes.some(node =>
     node.visibleToUser !== false &&
@@ -167,12 +158,20 @@ function hasDiscoverViewerEvidence(
   const largeVisible = (node: UiNode) =>
     node.visibleToUser !== false &&
     (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]) >= minimumMediaArea;
-  if (nodes.some(node =>
+  const resourceLayer = nodes.some(node =>
     largeVisible(node) &&
-    (isMediaClass(node.className) || isMediaLayerId(shortResourceId(node))),
-  )) return true;
-  return /opera_viewer/i.test(xml) &&
+    isMediaLayerId(shortResourceId(node)),
+  );
+  if (resourceLayer) return true;
+  const viewerRoot = /opera_viewer/i.test(xml) &&
     nodes.some(node => shortResourceId(node) === "chrome_title");
+  if (viewerRoot) return true;
+  // Story grid thumbnails can themselves be large ImageViews. Only use generic
+  // media classes as viewer evidence when no live Discover grid remains in the tree.
+  const hasDiscoverGrid = nodes.some(node => shortResourceId(node) === "df_large_story");
+  return !hasDiscoverGrid && nodes.some(node =>
+    largeVisible(node) && isMediaClass(node.className),
+  );
 }
 
 export function isDiscoverContentSurface(

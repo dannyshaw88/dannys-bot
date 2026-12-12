@@ -155,6 +155,11 @@ try {
   const scrolled = scrolledStoriesList();
   assert.equal(isDiscoverStoriesSurface(scrolled.nodes, 1080, 2460), true,
     "the Stories page remains identifiable after its Friends and Discover headings scroll out of view");
+  assert.equal(isDiscoverStoriesSurface([
+    ...scrolled.nodes.filter(item => item.text !== "Stories"),
+    node("", "", [28, 350, 531, 1188], false, "android.widget.ImageView"),
+  ], 1080, 2460), true,
+  "a scrolled Discover grid stays identifiable without a Stories heading even when its tile thumbnail is a large ImageView");
   assert.equal(findDiscoverTiles(scrolled.nodes, 1080, 2460).length, 1);
   assert.equal(isDiscoverStoriesSurface([
     node("Stories", "", [453, 104, 626, 253]),

@@ -20,3 +20,9 @@ Snapchat may retain the Stories grid in the accessibility tree behind an opened 
 **Why:** A real Discover run showed the media open, then later a profile surface appeared while the tool continued selecting tiles. Generic favorite ids can also refer to non-Like controls.
 
 **How to apply:** Make viewer evidence take precedence over background Stories nodes, send exactly one Android keyevent Back from an opened viewer, then verify Stories before any next tile tap. Require live Like text/description and skip ambiguous controls.
+
+After vertical scrolling, Snapchat may omit the Stories header; the Stories bottom tab plus a live `df_large_story` tile and tall scrollable page are sufficient to recognize the page. Generic large thumbnail ImageViews are not viewer evidence when a Discover grid remains present; explicit media-layer IDs and the `opera_viewer` root still take precedence.
+
+**Why:** A real run viewed one tile, returned to Stories, scrolled, then stopped because the post-swipe tree no longer met the Stories heading requirement, despite Snapchat still showing the Discover grid.
+
+**How to apply:** Validate the active page using live grid, scroll container, and navigation evidence rather than a heading that can scroll away. Treat generic image-class evidence cautiously while grid tiles remain in the tree.
