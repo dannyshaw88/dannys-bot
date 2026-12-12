@@ -51,6 +51,7 @@ import {
   shouldIncludeUnreadStatus,
   stripNewFriendStatusFromContactLabel,
 } from "./replyUnreadChatSpamRules";
+import { confirmSnapchatReplySend } from "./replySendConfirmation";
 
 const normalizedText = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
 const comparableMessageText = (value: string) => value
@@ -1895,6 +1896,7 @@ async function runReplyUnreadChatsAttempt(
       list = await dump(context.serial);
       continue;
     }
+    await context.sleep(500, "exact");
     const sentState = await dump(context.serial);
     const afterConversation = visibleConversation(
       sentState.nodes,
@@ -1905,13 +1907,20 @@ async function runReplyUnreadChatsAttempt(
       .map(normalizedText).join(" ");
     const beforeConversation = transcript.map(normalizedText).join(" ");
     const composerAfterSend = findChatComposer(sentState.nodes, screenHeight);
-    const sentTextConfirmed =
-      afterConversation.includes(normalizedText(enteredReply)) &&
-      !beforeConversation.includes(normalizedText(enteredReply)) &&
-      isEmptyComposerValue(composerAfterSend?.text ?? "");
-    if (!sentTextConfirmed) {
+    const sendEvidence = confirmSnapchatReplySend({
+      enteredReply,
+      beforeConversation,
+      afterConversation,
+      composerText: composerAfterSend?.text,
+    });
+    if (sendEvidence === "unconfirmed") {
       context.onLog(
-        `[Reply attempt=${attemptId}] outcome=not-confirmed-sent; reply count, link state, and saved reply were not updated.`,
+        `[Reply attempt=${attemptId}] outcome=not-confirmed-sent; ` +
+        `replyVisibleBefore=${beforeConversation.includes(normalizedText(enteredReply))} ` +
+        `replyVisibleAfter=${afterConversation.includes(normalizedText(enteredReply))} ` +
+        `composerPresent=${Boolean(composerAfterSend)} ` +
+        `composerEmpty=${Boolean(composerAfterSend && isEmptyComposerValue(composerAfterSend.text))}; ` +
+        `reply count, link state, and saved reply were not updated.`,
       );
       recordNotReplied(
         row.displayName,
@@ -1923,6 +1932,9 @@ async function runReplyUnreadChatsAttempt(
       list = await dump(context.serial);
       continue;
     }
+    context.onLog(
+      `[Reply attempt=${attemptId}] send confirmed by ${sendEvidence}; saving the reply and updating the replied count.`,
+    );
     activeContact = null;
     try {
       const record = appendSnapchatReplyHistory({
