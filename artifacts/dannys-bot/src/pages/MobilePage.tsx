@@ -12128,8 +12128,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                   <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                     Username
                     <Button type="button" variant="ghost" size="sm"
-                      title="Type username on the phone keyboard"
-                      aria-label="Type username on the phone keyboard"
+                      title="Type username with the My Device keyboard profile"
+                      aria-label="Type username with the My Device keyboard profile"
                       disabled={typingField !== null || !phone?.serial}
                       onClick={() => void typeAccountField("username", slot.username)}
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
@@ -12150,8 +12150,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                   <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                     Password
                     <Button type="button" variant="ghost" size="sm"
-                      title="Type password on the phone keyboard"
-                      aria-label="Type password on the phone keyboard"
+                      title="Type password with the My Device keyboard profile"
+                      aria-label="Type password with the My Device keyboard profile"
                       disabled={typingField !== null || !phone?.serial}
                       onClick={() => void typeAccountField("password", slot.password)}
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
@@ -12179,8 +12179,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                   <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                     2FA OTP Secret
                     <Button type="button" variant="ghost" size="sm"
-                      title="Type 2FA OTP Secret on the phone keyboard"
-                      aria-label="Type 2FA OTP Secret on the phone keyboard"
+                      title="Type 2FA OTP Secret with the My Device keyboard profile"
+                      aria-label="Type 2FA OTP Secret with the My Device keyboard profile"
                       disabled={typingField !== null || !phone?.serial}
                       onClick={() => void typeGeneratedTotp(i, slot.totpSecret)}
                       className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
@@ -12221,8 +12221,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                    <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                      Email Address
                      <Button type="button" variant="ghost" size="sm"
-                       title="Type email address on the phone keyboard"
-                       aria-label="Type email address on the phone keyboard"
+                        title="Type email address with the My Device keyboard profile"
+                        aria-label="Type email address with the My Device keyboard profile"
                        disabled={typingField !== null || !phone?.serial}
                        onClick={() => void typeAccountField("emailAddress", slot.emailAddress)}
                        className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
@@ -12243,8 +12243,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                    <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                      Email Password
                      <Button type="button" variant="ghost" size="sm"
-                       title="Type email password on the phone keyboard"
-                       aria-label="Type email password on the phone keyboard"
+                        title="Type email password with the My Device keyboard profile"
+                        aria-label="Type email password with the My Device keyboard profile"
                        disabled={typingField !== null || !phone?.serial}
                        onClick={() => void typeAccountField("emailPassword", slot.emailPassword)}
                        className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">
@@ -12272,8 +12272,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
                    <Label className="text-xs text-muted-foreground flex items-center gap-1 text-left">
                      Phone Number
                      <Button type="button" variant="ghost" size="sm"
-                       title="Type phone number on the phone keyboard"
-                       aria-label="Type phone number on the phone keyboard"
+                      title="Type phone number with the My Device keyboard profile"
+                      aria-label="Type phone number with the My Device keyboard profile"
                        disabled={typingField !== null || !phone?.serial}
                        onClick={() => void typeAccountField("phoneNumber", slot.phoneNumber)}
                        className="h-5 w-5 p-0 text-muted-foreground hover:text-primary">

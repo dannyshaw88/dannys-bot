@@ -142,9 +142,79 @@ try {
     "model category=UNCLASSIFIED; reason=SKIP: UNKNOWN — no explanation",
   );
 
+  const priorKylieReply = "hi there nice to meet you too Kylie from Birmingham";
+  const priorConversation = [
+    "Contact: Bonsoir",
+    "Contact: Moi c'est Eric et très enchanté de faire ta connaissance",
+    "Contact: Hey",
+    `Luna: ${priorKylieReply}`,
+  ];
+  const priorKylieHistory = {
+    previousReplyCount: 1,
+    sentReplies: [{
+      replyNumber: 1,
+      capturedMessages: priorConversation.slice(0, 3).map(line => line.replace(/^Contact: /, "")),
+      conversation: priorConversation,
+      sentText: priorKylieReply,
+    }],
+  };
+  const repeatExampleContext = labelConversationForLuna([
+    ...priorConversation,
+    "Contact: I'm from Paris; it's a pleasure to meet you.",
+  ], priorKylieHistory.sentReplies);
+  assert.deepEqual(repeatExampleContext.unansweredIncomingMessages, [
+    "I'm from Paris; it's a pleasure to meet you.",
+  ]);
+
+  const repeatedDraft = "hi eric nice to meet you too Kylie from Birmingham";
+  const retryResponses = [repeatedDraft, "paris sounds lovely eric"];
+  const retryBodies = [];
+  let retryIndex = 0;
+  globalThis.fetch = async (_url, options) => {
+    retryBodies.push(JSON.parse(options.body));
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: retryResponses[retryIndex++] } }] }),
+    };
+  };
+  const correctedReply = await generateSnapchatLunaReplyDetailed(
+    "test-key",
+    "PERSONA: Kylie Bosnan, 21, from Birmingham, UK.",
+    "eric.username",
+    repeatExampleContext.transcript,
+    priorKylieHistory,
+    repeatExampleContext.unansweredIncomingMessages,
+  );
+  assert.deepEqual(correctedReply, { kind: "reply", text: "paris sounds lovely eric" });
+  assert.equal(retryBodies.length, 2);
+  const repeatedDraftContext = JSON.parse(retryBodies[0].messages.find(message => message.role === "user").content);
+  assert.deepEqual(repeatedDraftContext.transcript, repeatExampleContext.transcript);
+  assert.deepEqual(repeatedDraftContext.sentReplies[0].conversation, priorConversation);
+  assert.match(
+    retryBodies[1].messages.find(message => message.role === "system" && /reused wording/.test(message.content)).content,
+    /Kylie from Birmingham/i,
+  );
+
+  retryResponses[1] = repeatedDraft;
+  retryIndex = 0;
+  const repeatedAgain = await generateSnapchatLunaReplyDetailed(
+    "test-key",
+    "PERSONA: Kylie Bosnan, 21, from Birmingham, UK.",
+    "eric.username",
+    repeatExampleContext.transcript,
+    priorKylieHistory,
+    repeatExampleContext.unansweredIncomingMessages,
+  );
+  assert.deepEqual(repeatedAgain, {
+    kind: "skip",
+    reason: "the draft repeated previous Luna wording after one correction",
+  });
+
   console.log("PASS: Luna receives every incoming message after the last confirmed reply, not only the newest one.");
   console.log("PASS: older answered messages are excluded using the last reply boundary and saved conversation snapshot.");
   console.log("PASS: the Luna request explicitly asks for one combined reply covering the full unanswered batch.");
+  console.log("PASS: the full previous transcript and sent replies are included in the model request.");
+  console.log("PASS: a reply reusing a prior multiword phrase is regenerated, and repeated drafts are not sent.");
   console.log("PASS: model skips preserve a structured category and concise explanation in the result.");
   console.log("PASS: the previously opaque OTHER category retains its reason.");
   console.log("PASS: unexpected skip tags remain visible as unclassified log reasons.");

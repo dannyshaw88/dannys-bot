@@ -1794,17 +1794,34 @@ async function runReplyUnreadChatsAttempt(
       break;
     }
     if (activeContact) activeContact.stage = "typing-reply";
-    context.onLog("Reply to Unread Chats: typing Luna's draft into the composer focused by opening the chat.");
+    const typingProfile = context.effectiveTypingProfile(context.serial);
+    if (!typingProfile) {
+      context.onLog("Reply to Unread Chats stopped: no saved My Device typing profile is available; the reply was not sent.");
+      recordNotReplied(
+        row.displayName,
+        "before-typing",
+        "no saved My Device typing profile was available, so the reply was not sent.",
+        transcript,
+        false,
+      );
+      await exitSnapchatConversation(context).catch(() => false);
+      break;
+    }
+    context.onLog(
+      `Reply to Unread Chats: typing with the saved My Device profile ` +
+      `(speed=${typingProfile.minMs}-${typingProfile.maxMs}ms, ` +
+      `hesitation=${typingProfile.hesitationMinMs}-${typingProfile.hesitationMaxMs}ms, ` +
+      `error chance=${typingProfile.errorPercentMin}-${typingProfile.errorPercentMax}%).`,
+    );
     let typed: Awaited<ReturnType<typeof android.typeViaSavedCalibrationMap>> | undefined;
     try {
       typed = await android.typeViaSavedCalibrationMap(
         context.serial,
         reply,
-        context.effectiveTypingProfile(context.serial),
+        typingProfile,
         message => context.onLog(`Reply to Unread Chats: ${message}`),
         {
           debugLabel: "Snapchat reply",
-          disableHumanErrors: true,
           skipMissingKeys: true,
           compactLogs: true,
           onProgress: context.onProgress,

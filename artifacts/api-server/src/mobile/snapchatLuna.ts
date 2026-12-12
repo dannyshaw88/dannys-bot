@@ -83,6 +83,43 @@ function getPriorQuestions(sentReplies: SnapchatLunaHistory["sentReplies"]): str
   });
 }
 
+const REPEAT_PHRASE_STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "but", "do", "for", "from",
+  "i", "im", "in", "is", "it", "me", "my", "of", "on", "or", "the", "this",
+  "to", "we", "you", "your",
+]);
+
+function findRepeatedSentPhrase(
+  reply: string,
+  sentReplies: SnapchatLunaHistory["sentReplies"],
+  incomingMessages: string[],
+): string {
+  const replyWords = normalizeComparableText(reply).split(/\s+/).filter(Boolean);
+  const incomingWords = normalizeComparableText(incomingMessages.join(" ")).split(/\s+/).filter(Boolean);
+  const priorReplies = sentReplies.map(({ sentText }) =>
+    normalizeComparableText(sentText).split(/\s+/).filter(Boolean),
+  );
+  const containsSequence = (words: string[], sequence: string[]) =>
+    words.some((_word, start) =>
+      start + sequence.length <= words.length &&
+      sequence.every((word, offset) => words[start + offset] === word),
+    );
+
+  const longestPriorReply = Math.max(0, ...priorReplies.map(words => words.length));
+  for (let phraseLength = Math.min(8, longestPriorReply); phraseLength >= 3; phraseLength--) {
+    for (const words of priorReplies) {
+      for (let start = 0; start + phraseLength <= words.length; start++) {
+        const phraseWords = words.slice(start, start + phraseLength);
+        if (phraseWords.every(word => REPEAT_PHRASE_STOP_WORDS.has(word))) continue;
+        const phrase = phraseWords.join(" ");
+        if (containsSequence(incomingWords, phraseWords)) continue;
+        if (containsSequence(replyWords, phraseWords)) return phrase;
+      }
+    }
+  }
+  return "";
+}
+
 export type SnapchatLunaReplyResult =
   | { kind: "reply"; text: string }
   | { kind: "skip"; reason: string };
@@ -193,6 +230,7 @@ export async function generateSnapchatLunaReplyDetailed(
     },
   ];
   let rejectedQuestion = "";
+  let rejectedPhrase = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const messages = attempt === 0
       ? baseMessages
@@ -200,7 +238,14 @@ export async function generateSnapchatLunaReplyDetailed(
           baseMessages[0],
           {
             role: "system",
-            content: `The previous draft repeated a question already sent: "${rejectedQuestion}". Write a different reply to the newest incoming message and do not include that question.`,
+            content: [
+              rejectedQuestion
+                ? `The previous draft repeated a question already sent: "${rejectedQuestion}". Do not repeat that question.`
+                : "",
+              rejectedPhrase
+                ? `The previous draft reused wording from an earlier Luna reply: "${rejectedPhrase}". Keep any needed facts, but acknowledge the latest incoming message with different wording. Do not repeat the persona introduction or a previous response unless the contact directly asks for that fact again.`
+                : "",
+            ].filter(Boolean).join(" "),
           },
           ...baseMessages.slice(1),
         ];
@@ -243,11 +288,13 @@ export async function generateSnapchatLunaReplyDetailed(
     const repeatedQuestion = priorQuestions.find(question =>
       normalizedReply.includes(normalizeComparableText(question)),
     );
-    if (!repeatedQuestion) return { kind: "reply", text: reply.slice(0, 500) };
+    const repeatedPhrase = findRepeatedSentPhrase(reply, history.sentReplies, unansweredIncomingMessages);
+    if (!repeatedQuestion && !repeatedPhrase) return { kind: "reply", text: reply.slice(0, 500) };
     if (attempt === 1) {
-      return skippedReply("the draft repeated a previously sent question after one correction");
+      return skippedReply("the draft repeated previous Luna wording after one correction");
     }
-    rejectedQuestion = repeatedQuestion;
+    rejectedQuestion = repeatedQuestion ?? "";
+    rejectedPhrase = repeatedPhrase;
   }
   return skippedReply("the reply could not be drafted from the captured context");
 }

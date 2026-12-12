@@ -17279,7 +17279,7 @@ export async function typeViaCalibrationMap(
   map: KeyCalibrationMap,
   onLog: ((msg: string) => void) | undefined,
   typingProfile: TypingSpeedProfile | undefined,
-  options?: { disableHumanErrors?: boolean; shiftEnterNewlines?: boolean; debugLabel?: string; compactLogs?: boolean; onProgress?: () => void; batchTaps?: boolean; measureTapTimings?: boolean; bestEffortTyping?: boolean },
+  options?: { disableHumanErrors?: boolean; shiftEnterNewlines?: boolean; debugLabel?: string; compactLogs?: boolean; redactKeyLabels?: boolean; onProgress?: () => void; batchTaps?: boolean; measureTapTimings?: boolean; bestEffortTyping?: boolean },
 ): Promise<{
   ok: boolean;
   missing: string[];
@@ -17409,7 +17409,7 @@ export async function typeViaCalibrationMap(
     const dispatched = applySmallTapOffset(pos.x, pos.y);
     if (!options?.compactLogs) logger.info({
       serial,
-      key: description,
+      key: options?.redactKeyLabels ? "[redacted]" : description,
       requestedX: Math.round(pos.x),
       requestedY: Math.round(pos.y),
       x: dispatched.x,
@@ -17421,7 +17421,12 @@ export async function typeViaCalibrationMap(
     const pause = dwellMin + Math.round(Math.random() * (dwellMax - dwellMin));
     const layerControl = label === "abc" || label === "symbols" || label === "moreSymbols";
     if (options?.batchTaps && !layerControl) {
-      pendingTaps.push({ x: dispatched.x, y: dispatched.y, pauseMs: pause, key: description });
+      pendingTaps.push({
+        x: dispatched.x,
+        y: dispatched.y,
+        pauseMs: pause,
+        key: options?.redactKeyLabels ? "[redacted]" : description,
+      });
       if (pendingTaps.length >= MAX_CALIBRATED_TAPS_PER_BATCH) await flushPendingTaps();
       return true;
     }

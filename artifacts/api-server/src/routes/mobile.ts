@@ -11421,17 +11421,59 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     }
   });
 
-  // Manual mirror text entry uses UiAutomator2's text API after the operator
-  // focuses a field in the phone mirror; no keyboard calibration is required.
+  // Account-slot keyboard buttons enter text through the device's saved
+  // keyboard map and My Device typing profile. The operator must focus the
+  // target field on the phone before invoking this route.
   app.post("/api/mobile/devices/:serial/input/type-calibrated", async (req: Request, res: Response) => {
     try {
       const input = inputTextSchema.parse(req.body);
       const serial = p(req, "serial");
+      const map = android.loadKeyCalibrationMap(serial);
+      if (!map) {
+        return void res.status(422).json({
+          ok: false,
+          error: "No saved keyboard calibration map for this device",
+        });
+      }
+      const typingProfile = effectiveTypingProfile(serial);
+      if (!typingProfile) {
+        return void res.status(422).json({
+          ok: false,
+          error: "No My Device typing profile is saved for this device",
+        });
+      }
       const typingStartedAt = performance.now();
-      req.log.info(`[account-slot-typing] starting serial=${serial} characterCount=${input.text.length}`);
-      await android.inputText(serial, input.text);
-      req.log.info(`[account-slot-typing] finished serial=${serial} totalMs=${Math.round(performance.now() - typingStartedAt)} method=uiautomator2`);
-      res.json({ ok: true, method: "uiautomator2" });
+      req.log.info(
+        `[account-slot-typing] starting serial=${serial} characterCount=${input.text.length} ` +
+        `method=calibrated-keyboard profile=${typingProfile.minMs}-${typingProfile.maxMs}ms`,
+      );
+      const result = await android.typeViaCalibrationMap(
+        serial,
+        input.text,
+        map,
+        message => req.log.info({ serial, message }, "[account-slot-typing]"),
+        typingProfile,
+        {
+          batchTaps: true,
+          compactLogs: true,
+          debugLabel: "Account slot field",
+          redactKeyLabels: true,
+        },
+      );
+      if (!result.ok) {
+        return void res.status(422).json({
+          ok: false,
+          error: result.missing.length
+            ? `Saved keyboard calibration is missing: ${result.missing.join(", ")}`
+            : "Calibrated typing could not complete",
+          missing: result.missing,
+          fatal: result.fatal ?? false,
+        });
+      }
+      req.log.info(
+        `[account-slot-typing] finished serial=${serial} totalMs=${Math.round(performance.now() - typingStartedAt)} method=calibrated-keyboard`,
+      );
+      res.json({ ok: true, method: "calibrated-keyboard" });
     } catch (e: any) { res.status(400).json({ error: e?.message }); }
   });
 
