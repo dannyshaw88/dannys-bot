@@ -343,6 +343,12 @@ export async function revealAddFriendsSuggestions(
     }
     const distance = Math.min(requestedDistance, maximumTravel);
     const lane = blankRowLane(current, row, screenWidth, Math.max(8, Math.round(screenWidth * 0.01)));
+    if (lane.fallback) {
+      context.onLog(
+        `Add Friends stopped: no verified blank swipe lane was exposed while positioning ${anchorName}; no swipe was sent.`,
+      );
+      return [];
+    }
     const gesture = fitVerticalGesture(
       center(row).y,
       -distance,
@@ -805,17 +811,11 @@ export async function scrollAddFriendsListOneSlot(
     : blankRowLane(activeNodes, expectedNextRow, screenWidth, minimumLaneWidth);
   if (swipeLane.fallback) {
     context.onLog(
-      `Add Friends: using this row's widest available side gutter ` +
-      `(x=${swipeLane.x}, left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px, ` +
-      `minimum=${minimumLaneWidth}px).`,
+      `Add Friends stopped: no verified blank swipe lane was exposed after ${actionLabel} ${friendName}; ` +
+      `left gutter=${swipeLane.leftWidth}px, right gutter=${swipeLane.rightWidth}px, ` +
+      `minimum=${minimumLaneWidth}px; no swipe was sent.`,
     );
-    if (refuseFallbackSwipe) {
-      context.onLog(
-        `Add Friends: no verified blank swipe lane was exposed after ${actionLabel} ${friendName}; ` +
-        `stopping without risking an All Contacts Add control.`,
-      );
-      return false;
-    }
+    return false;
   }
   const swipeX = swipeLane.x;
   const anchorY = center(expectedNextRow).y - swipeDistance / 2;
@@ -952,18 +952,13 @@ export async function scrollAddFriendsListOneSlot(
       ? { x: correctionPath.x, leftWidth: correctionPath.laneWidth, rightWidth: 0, fallback: false }
       : blankRowLane(currentNodes, currentNextRow, screenWidth, minimumLaneWidth);
     const correctionX = correctionLane.x;
-    if (refuseFallbackSwipe && correctionLane.fallback) {
-      context.onLog(
-        `Add Friends stopped: no verified blank side gutter was exposed for the All Contacts correction; ` +
-        `no swipe was sent.`,
-      );
-      return false;
-    }
     if (correctionLane.fallback) {
       context.onLog(
-        `Add Friends: using the widest available side gutter for alignment ` +
-        `(x=${correctionX}, left=${correctionLane.leftWidth}px, right=${correctionLane.rightWidth}px).`,
+        `Add Friends stopped: no verified blank swipe lane was exposed for the ${refuseFallbackSwipe ? "All Contacts " : ""}` +
+        `correction after ${actionLabel} ${friendName} (left=${correctionLane.leftWidth}px, ` +
+        `right=${correctionLane.rightWidth}px); no swipe was sent.`,
       );
+      return false;
     }
     const correctionAnchorY = center(currentNextRow).y - correctionDistance / 2;
     const correctionFingerDelta = -correctionDistance;
@@ -1130,6 +1125,12 @@ export async function alignAddFriendsContactToTop(
       return false;
     }
     const lane = blankRowLane(currentNodes, target, screenWidth, minimumLaneWidth);
+    if (lane.fallback) {
+      context.onLog(
+        `Add Friends stopped: no verified blank swipe lane was exposed while positioning ${friendName}; no swipe was sent.`,
+      );
+      return false;
+    }
     const fingerDelta = -gestureDistance;
     const gesture = fitVerticalGesture(
       center(target).y,
@@ -1264,9 +1265,9 @@ export async function alignFirstAddFriendsContactToTop(
     const swipeX = swipeLane.x;
     if (swipeLane.fallback) {
       context.onLog(
-        `Add Friends: after ${actionLabel}, using the widest available side gutter ` +
-        `(x=${swipeX}, left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`,
+        `Add Friends stopped: no verified blank swipe lane was exposed after ${actionLabel}; no swipe was sent.`,
       );
+      return false;
     }
     const measuredMovement = previousTop - currentRow.bounds[1];
     const movementRatio = previousGestureDistance > 0 && measuredMovement > 8

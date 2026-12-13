@@ -17,8 +17,16 @@ try {
     outfile: modelPath, bundle: true, platform: "node", format: "esm", logLevel: "silent",
   });
   const model = await import(pathToFileURL(modelPath).href);
-  const contacts = model.prepareScene(await fs.readFile(path.resolve(apiRoot,
-    "../../attached_assets/equinox-inspect-dump-1795563594602_1795563612145.txt"), "utf8"));
+  const withVerifiedSwipeLane = scene => ({
+    ...scene,
+    nodes: scene.nodes.map(node =>
+      /^(?:snapchatter_avatar_thumbnail|avatar)$/.test(node.resourceId.split("/").at(-1) ?? "")
+        ? { ...node, bounds: [80, node.bounds[1], 130, node.bounds[3]] }
+        : node,
+    ),
+  });
+  const contacts = withVerifiedSwipeLane(model.prepareScene(await fs.readFile(path.resolve(apiRoot,
+    "../../attached_assets/equinox-inspect-dump-1795563594602_1795563612145.txt"), "utf8")));
   const findHeadingIndex = contacts.nodes.findIndex(node =>
     model.shortId(node) === "section-title" &&
     [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
@@ -44,8 +52,8 @@ try {
       ...contacts.nodes.slice(findHeadingIndex).map(node => shiftNode(node, 324)),
     ],
   };
-  const mixed = model.prepareScene(await fs.readFile(path.resolve(apiRoot,
-    "../../attached_assets/equinox-inspect-dump-1795563512708_1795563527991.txt"), "utf8"));
+  const mixed = withVerifiedSwipeLane(model.prepareScene(await fs.readFile(path.resolve(apiRoot,
+    "../../attached_assets/equinox-inspect-dump-1795563512708_1795563527991.txt"), "utf8")));
   let run = 0;
   async function execute(scene, friendName, action, extra = {}) {
     const input = path.join(directory, `input-${run++}.json`);
@@ -106,7 +114,7 @@ try {
       requestedCount: 2, delaySeconds: 25,
     });
     assert.deepEqual(done.completedStep, { action, friendName: "Entourage Mike Hunt" });
-    assert.equal(done.nextVisibleContact, "Yes 119");
+    assert.equal(done.nextVisibleContact, "Yes 119", `${action}: ${done.logs.join("\n")}`);
     assert.equal(done.actions.length, action === "skip" ? 0 : 1);
     assert(done.swipes.length >= 1);
     const frames = events.filter(event => event.type === "frame");
@@ -125,6 +133,24 @@ try {
       "Only a completed Add may consume the configured delay, before the next contact is considered.");
     console.log(`PASS: actual runAddFriends ${action} path, streamed inputs and final device position.`);
   }
+  const clickableContactRows = {
+    ...contacts,
+    nodes: contacts.nodes.map(node =>
+      node.resourceId.endsWith("scu_search_friend_cell")
+        ? { ...node, clickable: true }
+        : node,
+    ),
+  };
+  const noSafeDismissLane = await execute(clickableContactRows, "Entourage Mike Hunt", "dismiss", {
+    requestedCount: 2,
+  });
+  assert.deepEqual(noSafeDismissLane.done.actions.map(action => action.action), ["dismiss"]);
+  assert.equal(noSafeDismissLane.done.swipes.length, 0,
+    "A clickable contact row cannot be used as a swipe lane after Dismiss.");
+  assert(noSafeDismissLane.done.logs.some(line =>
+    line.includes("no verified blank swipe lane") && line.includes("no swipe was sent"),
+  ), "No safe row lane must stop alignment instead of selecting a contact profile.");
+  console.log("PASS: Dismiss alignment stops without swiping when the only lane is a clickable contact row.");
   const retainedDismissal = await execute(contacts, "Entourage Mike Hunt", "dismiss", {
     requestedCount: 2, retainDismissedTitle: true,
   });
