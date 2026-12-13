@@ -34,6 +34,36 @@ try {
   assert.equal(store.getSnapchatReplyHistory("@Original.Account", "contact.one").sentReplies.length, 2);
   append("original.account", "other-slot", "other-device", "other.contact");
   assert.equal(store.getSnapchatReplyHistory("original.account", "other.contact").previousReplyCount, 1);
+  store.appendSnapchatReplyHistory({
+    accountUsername: "thread.account",
+    slotId: "thread-slot",
+    serial: "thread-device",
+    username: "thread.contact",
+    displayName: "Thread Contact",
+    capturedMessages: [
+      "Contact: Hello",
+      "Luna: Hey",
+      "Contact: How are you?",
+      "Luna: I'm good",
+      "Contact: Where are you from?",
+    ],
+    sentText: "I'm from Manchester",
+    sentAt: new Date().toISOString(),
+  });
+  const threadHistory = store.getSnapchatReplyHistory("thread.account", "thread.contact");
+  assert.equal(threadHistory.previousReplyCount, 1, "Observed outgoing chat lines must not count as sent automation replies.");
+  assert.deepEqual(threadHistory.sentReplies[0].conversation, [
+    "Contact: Hello",
+    "Luna: Hey",
+    "Contact: How are you?",
+    "Luna: I'm good",
+    "Contact: Where are you from?",
+  ]);
+  const threadExport = store.exportSnapchatReplyHistory("thread-slot");
+  assert(threadExport.includes("SEEN "));
+  assert(threadExport.includes("| Luna: Hey"));
+  assert(threadExport.includes("| Luna: I'm good"));
+  assert(threadExport.includes("MESSAGE 1 |"));
   append(undefined);
   assert.equal(store.getSnapchatReplyHistory("brand.new.account", "contact.one").previousReplyCount, 0);
   assert.equal(store.getSnapchatReplyHistory("", "contact.one").previousReplyCount, 0);

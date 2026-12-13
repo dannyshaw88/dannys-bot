@@ -107,9 +107,9 @@ When scrolling All Contacts, use the live `scrollable=true` RecyclerView and a v
 
 **How to apply:** Read the scrollable list bounds from the fresh UI tree. Start just above the first contact row, choose a clear horizontal corridor across the entire gesture path, and ensure the end remains inside the list and outside system-safe areas. If no clear corridor or sufficient vertical travel exists, stop without a row-level fallback. After one swipe, re-dump and verify the exact next contact at its saved target before continuing. Keep the normal Find Friends route unchanged.
 
-For normal Find Friends header swipes, leave a meaningful gap above the contact row; a 4px gap can still register as a row touch and open that contact's options sheet. If that exact sheet appears after a swipe, press Android Back once, verify the sheet closed, and continue only when the expected next contact is still present in the live list. Never continue scrolling against the overlay or repeat the failed swipe.
+For normal Find Friends header swipes, leave a meaningful gap above the contact row; a 4px gap can still register as a row touch and open that contact's options sheet. Keep swipe durations bounded and do not learn pace from a previous requested duration, since that can reinforce a slow drag until Android treats it like a row hold. If the exact sheet appears after a swipe, press Android Back once, verify the sheet closed, and continue only when the expected next contact is still present in the live list. Never continue scrolling against the overlay or repeat the failed swipe.
 
-**Why:** A real Add Friends run showed the 4px header swipe opening a contact options sheet; the fallback then kept positioning rows behind that overlay.
+**Why:** A real Add Friends run showed 188px/868ms and 585px/2700ms gestures; the 4px header swipe opened a contact options sheet, and the fallback kept positioning rows behind that overlay.
 
 **How to apply:** Use a fresh hierarchy after Back and require both the Find Friends heading and exact expected contact before returning control to row selection.
 

@@ -54,6 +54,7 @@ try {
   let dumpCount = 0;
   let swipeStartY = 0;
   let swipeEndY = 0;
+  let swipeDurationMs = 0;
   const completed = await scrollAddFriendsListOneSlot({
     serial: "TEST-ADD-FRIENDS-SHEET",
     isAborted: () => false,
@@ -61,10 +62,11 @@ try {
     sleep: async () => {},
   }, listNodes, 1080, 2340, "Previous friend", "dismissing", {
     dump: async () => ({ nodes: ++dumpCount === 1 ? actionSheet : listNodes }),
-    swipe: async (_serial, _x1, y1, _x2, y2) => {
+    swipe: async (_serial, _x1, y1, _x2, y2, durationMs) => {
       swipeCount++;
       swipeStartY = y1;
       swipeEndY = y2;
+      swipeDurationMs = durationMs;
     },
   }, "Brookskills", 600, 460);
 
@@ -73,6 +75,7 @@ try {
   assert.equal(globalThis.__backCount, 1, "close the accidental sheet with exactly one Back");
   assert.equal(swipeStartY, 790 - Math.max(12, Math.round(2340 * 0.006)));
   assert(swipeEndY < swipeStartY);
+  assert.equal(swipeDurationMs, 532, "190px swipe should use the bounded base pace, not inherit a slower duration.");
   assert(logs.some(line => line.includes("closed the accidental options sheet")));
 } finally {
   await fs.rm(dir, { recursive: true, force: true });

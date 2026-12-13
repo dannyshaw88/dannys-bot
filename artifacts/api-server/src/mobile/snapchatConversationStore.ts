@@ -205,7 +205,7 @@ function cleanSnapshot(
     let text = rawLine;
     let sender: SnapshotMessage["sender"] = "Contact";
 
-    const directedLine = text.match(/^(?:you|me)\s*(?:sent|said)?\s*:\s*(.+)$/i);
+    const directedLine = text.match(/^(?:luna|you|me)\s*(?:sent|said)?\s*:\s*(.+)$/i);
     if (directedLine) {
       sender = "Luna";
       text = directedLine[1].trim();
@@ -238,7 +238,6 @@ function cleanSnapshot(
     ) {
       return [];
     }
-    if (sender === "Luna") return [];
     return [{ sender, text }];
   });
 }
@@ -299,7 +298,7 @@ function appendSnapshot(
   const fresh = getNewSnapshotMessages(previousSnapshot, snapshot);
   for (const message of fresh) {
     conversation.messages.push({
-      sender: "Contact",
+      sender: message.sender,
       text: message.text,
       timestamp: observedAt,
       timestampKind: "observed",
@@ -570,6 +569,9 @@ function formatConversation(conversation: SnapchatConversation): string {
   const messageLines = messages.flatMap(message => {
     const timestamp = formatHistoryTimestamp(message.timestamp);
     if (message.sender === "Luna") {
+      if (message.timestampKind !== "sent") {
+        return [`SEEN ${timestamp} | Luna: ${message.text}`];
+      }
       return [
         `MESSAGE ${message.replyNumber ?? "?"} | ${timestamp} | Luna`,
         message.text,

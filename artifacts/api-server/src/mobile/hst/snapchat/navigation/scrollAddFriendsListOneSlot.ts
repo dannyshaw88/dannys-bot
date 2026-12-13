@@ -21,7 +21,6 @@ const realReplayIO: AddFriendsScrollReplayIO = {
 };
 
 const observedForwardScrollRatioBySerial = new Map<string, number>();
-const observedForwardSwipeMsPerPixelBySerial = new Map<string, number>();
 
 function forwardScrollRatio(serial: string): number {
   return observedForwardScrollRatioBySerial.get(serial) ?? 1;
@@ -32,12 +31,11 @@ function calibratedForwardDistance(serial: string, desiredContentTravel: number)
   return Math.round(desiredContentTravel / (knownRatio ?? 1));
 }
 
-function calibratedForwardSwipeDuration(serial: string, fingerTravel: number): number {
-  const knownDurationPerPixel = observedForwardSwipeMsPerPixelBySerial.get(serial);
-  if (!knownDurationPerPixel) {
-    return Math.max(300, Math.min(5000, Math.round(fingerTravel * 2.8)));
-  }
-  return Math.max(300, Math.min(5000, Math.round(fingerTravel * knownDurationPerPixel)));
+function calibratedForwardSwipeDuration(_serial: string, fingerTravel: number): number {
+  // Learning from a prior requested duration let one slow/misread swipe teach
+  // every later swipe to be slow too, up to five seconds. Keep movement
+  // duration bounded so a list scroll does not become a contact-row hold.
+  return Math.max(300, Math.min(900, Math.round(fingerTravel * 2.8)));
 }
 
 function recordForwardScrollRatio(
@@ -51,14 +49,6 @@ function recordForwardScrollRatio(
   observedForwardScrollRatioBySerial.set(
     serial,
     Math.max(0.2, Math.min(3, contentTravel / fingerTravel)),
-  );
-}
-
-function recordForwardSwipePace(serial: string, fingerTravel: number, durationMs: number): void {
-  if (fingerTravel <= 0 || durationMs <= 0) return;
-  observedForwardSwipeMsPerPixelBySerial.set(
-    serial,
-    Math.max(0.1, Math.min(20, durationMs / fingerTravel)),
   );
 }
 
@@ -374,9 +364,6 @@ export async function revealAddFriendsSuggestions(
     }
     const measuredContentMovement = previousTop - movedAnchor.bounds[1];
     recordForwardScrollRatio(context.serial, previousTop, movedAnchor.bounds[1], gesture.distance);
-    if (measuredContentMovement > 8) {
-      recordForwardSwipePace(context.serial, gesture.distance, durationMs);
-    }
     context.onLog(
       `Add Friends: ${anchorName} moved ${Math.round(measuredContentMovement)}px ` +
       `for ${gesture.distance}px finger travel; next target residual=${Math.round(movedAnchor.bounds[1] - destination)}px` +
@@ -892,7 +879,6 @@ export async function scrollAddFriendsListOneSlot(
         : `(side gutters left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`),
   );
   await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
-  recordForwardSwipePace(context.serial, gesture.distance, durationMs);
   await context.sleep(750, "exact");
   if (context.isAborted()) return false;
 
@@ -1044,7 +1030,6 @@ export async function scrollAddFriendsListOneSlot(
       correctionDurationMs,
       false,
     );
-    recordForwardSwipePace(context.serial, correctionGesture.distance, correctionDurationMs);
     await context.sleep(750, "exact");
     if (context.isAborted()) return false;
     const afterCorrectionState = await replayIO.dump(context.serial);
@@ -1209,7 +1194,6 @@ export async function alignAddFriendsContactToTop(
       durationMs,
       false,
     );
-    recordForwardSwipePace(context.serial, gesture.distance, durationMs);
     previousTargetTop = target.bounds[1];
     previousGestureDistance = gesture.distance;
     await context.sleep(750, "exact");
@@ -1380,7 +1364,6 @@ export async function alignFirstAddFriendsContactToTop(
       `row top=${currentRow.bounds[1]}, target=${expectedTop}.`,
     );
     await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
-    recordForwardSwipePace(context.serial, gesture.distance, durationMs);
     previousTop = currentRow.bounds[1];
     previousGestureDistance = distance;
     await context.sleep(750, "exact");
