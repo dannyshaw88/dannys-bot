@@ -36,6 +36,13 @@ export type UiNode = {
 
 export type UiState = { xml: string; nodes: UiNode[] };
 
+export type SnapchatAddFriendsCycleState = {
+  totalTarget: number;
+  addedCount: number;
+  processedFriendKeys: Set<string>;
+  nextFriendName?: string;
+};
+
 export type SnapchatContext = {
   serial: string;
   slotId?: string;

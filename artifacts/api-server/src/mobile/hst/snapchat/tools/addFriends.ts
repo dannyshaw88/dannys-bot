@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as android from "../../../androidManager";
-import type { SnapchatContext, UiNode, UiState } from "../context";
+import type { SnapchatAddFriendsCycleState, SnapchatContext, UiNode, UiState } from "../context";
 import { hasSnapchatChatComposer, openAddFriendsForSuggestions } from "../navigation/openAddFriends";
 import { handleFriendRequestLimit } from "../navigation/handleFriendRequestCooldown";
 import {
@@ -225,15 +225,32 @@ function recordAddedFriendName(displayName: string): void {
   appendAddedFriendName(displayName, "Add Friends");
 }
 
-export async function runAddFriends(context: SnapchatContext): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
-  return runAddFriendsFromList(context, () => openAddFriendsForSuggestions(context));
+export async function runAddFriends(
+  context: SnapchatContext,
+  requestedCount?: number,
+  cycleState?: SnapchatAddFriendsCycleState,
+): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
+  return runAddFriendsFromList(
+    context,
+    () => openAddFriendsForSuggestions(context),
+    requestedCount,
+    cycleState,
+  );
 }
 
 async function runAddFriendsFromList(
   context: SnapchatContext,
   openFriendList: () => Promise<boolean>,
+  requestedCount?: number,
+  cycleState?: SnapchatAddFriendsCycleState,
 ): Promise<boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked"> {
-  const requested = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
+  const requestedBase = requestedCount ?? randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
+  const requested = cycleState
+    ? Math.min(
+      Math.max(0, Math.floor(requestedBase)),
+      Math.max(0, cycleState.totalTarget - cycleState.addedCount),
+    )
+    : requestedBase;
   if (!context.tools.addFriends.enabled || requested === 0) return false;
   const onlyUsersContainingEnabled = context.tools.addFriends.onlyUsersContainingEnabled === true;
   const onlyUsersContainingText = typeof context.tools.addFriends.onlyUsersContainingWords === "string"
@@ -272,8 +289,16 @@ async function runAddFriendsFromList(
   const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   let added = 0;
   let noMoreAvailable = false;
+  let resumeBlocked = false;
   let needsSuggestionSectionReveal = true;
-  const attemptedFriends = new Set<string>();
+  const attemptedFriends = new Set<string>(cycleState?.processedFriendKeys ?? []);
+  const markAttempted = (friendKey: string) => {
+    attemptedFriends.add(friendKey);
+    cycleState?.processedFriendKeys.add(friendKey);
+  };
+  const setNextFriend = (friendName?: string) => {
+    if (cycleState) cycleState.nextFriendName = friendName?.trim() || undefined;
+  };
   const recoveryAttempts = new Map<string, number>();
   const skipAdded = context.tools.addFriends.skipAdded === true;
   const dismissNonEnglish = context.tools.addFriends.dismissNonEnglish === true;
@@ -352,6 +377,89 @@ async function runAddFriendsFromList(
     const nextRow = rows[currentIndex + 1];
     return nextRow ? contactNameForRow(nodes, nextRow) || undefined : undefined;
   };
+  const positionSavedNextFriend = async (
+    initialState: UiState,
+  ): Promise<{ state: UiState; selected?: ReturnType<typeof findAddCandidates>["candidates"][number]; blocked: boolean }> => {
+    const savedNextName = cycleState?.nextFriendName?.trim();
+    if (!savedNextName) return { state: initialState, blocked: false };
+    const savedNextKey = normalizeFriendDisplayName(savedNextName);
+    const maxScrolls = Math.min(
+      500,
+      Math.max(4, (cycleState?.processedFriendKeys.size ?? 0) + 3),
+    );
+    let activeState = initialState;
+    for (let scrollCount = 0; scrollCount <= maxScrolls; scrollCount++) {
+      const candidates = findAddCandidates(activeState.nodes).candidates;
+      const exactCandidate = candidates.find(candidate => candidate.friendKey === savedNextKey);
+      if (exactCandidate) {
+        if (attemptedFriends.has(exactCandidate.friendKey)) {
+          context.onLog(
+            `Add Friends: saved next contact ${savedNextName} is already marked processed; ` +
+            `no contact was selected for this split session.`,
+          );
+          return { state: activeState, blocked: true };
+        }
+        return { state: activeState, selected: exactCandidate, blocked: false };
+      }
+
+      const rows = findFriendsRows(activeState.nodes)
+        .map(row => ({ row, name: contactNameForRow(activeState.nodes, row) }))
+        .filter(({ name }) => Boolean(name));
+      if (rows.some(({ name }) => normalizeFriendDisplayName(name) === savedNextKey)) {
+        context.onLog(
+          `Add Friends: saved next contact ${savedNextName} is visible without a live Add control; ` +
+          `no other contact was selected for this split session.`,
+        );
+        return { state: activeState, blocked: true };
+      }
+      if (scrollCount >= maxScrolls) break;
+
+      const headingBottom = suggestionHeadingBottom(activeState.nodes) ?? 0;
+      const safeTop = Math.max(headingBottom, screenHeight * 0.12);
+      const safeBottom = screenHeight * 0.82;
+      const visibleRows = rows.filter(({ row }) =>
+        row.bounds[1] > safeTop && row.bounds[3] < safeBottom,
+      );
+      const first = visibleRows[0];
+      const second = visibleRows[1];
+      if (!first || !second) break;
+      const firstKey = normalizeFriendDisplayName(first.name);
+      const secondKey = normalizeFriendDisplayName(second.name);
+      if (!firstKey || !secondKey || firstKey === secondKey) break;
+
+      const advanced = await scrollAddFriendsListOneSlot(
+        context,
+        activeState.nodes,
+        screenWidth,
+        screenHeight,
+        first.name,
+        "resuming a split Add Friends session",
+        undefined,
+        second.name,
+        first.row.bounds[1],
+        headingBottom,
+      );
+      if (!advanced || context.isAborted()) break;
+      const nextState = await dump(context.serial);
+      const nextRows = findFriendsRows(nextState.nodes)
+        .map(row => ({ row, name: contactNameForRow(nextState.nodes, row) }))
+        .filter(({ name }) => Boolean(name));
+      const nextTopKey = nextRows[0] ? normalizeFriendDisplayName(nextRows[0].name) : "";
+      if (nextTopKey !== secondKey && nextTopKey !== savedNextKey) {
+        context.onLog(
+          `Add Friends: the live list did not advance to the measured next contact while resuming ` +
+          `${savedNextName}; no contact was selected for this split session.`,
+        );
+        return { state: nextState, blocked: true };
+      }
+      activeState = nextState;
+    }
+    context.onLog(
+      `Add Friends: could not safely reach the exact saved next contact ${savedNextName}; ` +
+      `no different contact was selected for this split session.`,
+    );
+    return { state: activeState, blocked: true };
+  };
   const positionFriendForAction = async (
     state: UiState,
     selectedFriend: { friendName: string; friendKey: string },
@@ -412,7 +520,8 @@ async function runAddFriendsFromList(
     matchDescription: string,
     requireDismissControl = false,
   ): Promise<boolean> => {
-    attemptedFriends.add(selectedFriend.friendKey);
+    setNextFriend(nextContactNameAfter(state.nodes, selectedFriend.friendName));
+    markAttempted(selectedFriend.friendKey);
     const positioned = await positionFriendForAction(state, selectedFriend);
     if (!positioned) {
       context.onLog(
@@ -430,6 +539,7 @@ async function runAddFriendsFromList(
     const { friendName, row } = selectedFriend;
     const previousTopY = row.bounds[1];
     const expectedNextName = nextContactNameAfter(state.nodes, friendName);
+    setNextFriend(expectedNextName);
     const priorHeadingBottom = suggestionHeadingBottom(state.nodes);
     const rowBounds = row.bounds;
     const addButtonCenterY = center(selectedFriend.candidate).y;
@@ -588,10 +698,48 @@ async function runAddFriendsFromList(
       ) };
       needsSuggestionSectionReveal = false;
     }
+    if (
+      cycleState &&
+      cycleState.processedFriendKeys.size > 0 &&
+      !cycleState.nextFriendName
+    ) {
+      resumeBlocked = true;
+      context.onLog(
+        "Add Friends: the next contact could not be identified from the last processed row; " +
+        "stopping this session without selecting another contact.",
+      );
+      break;
+    }
     let { addButtons, candidates } = findAddCandidates(state.nodes);
-    let selected = candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
+    let selected = cycleState?.nextFriendName
+      ? candidates.find(({ friendKey }) =>
+        friendKey === normalizeFriendDisplayName(cycleState.nextFriendName!) &&
+        !attemptedFriends.has(friendKey),
+      )
+      : candidates.find(({ friendKey }) => !attemptedFriends.has(friendKey));
+    if (cycleState?.nextFriendName && !selected) {
+      const resumed = await positionSavedNextFriend(state);
+      if (resumed.blocked) {
+        resumeBlocked = true;
+        break;
+      }
+      state = resumed.state;
+      ({ addButtons, candidates } = findAddCandidates(state.nodes));
+      selected = candidates.find(({ friendKey }) =>
+        friendKey === normalizeFriendDisplayName(cycleState.nextFriendName!) &&
+        !attemptedFriends.has(friendKey),
+      );
+    }
     const candidate = selected?.candidate;
     if (!selected || !candidate) {
+      if (cycleState?.nextFriendName) {
+        resumeBlocked = true;
+        context.onLog(
+          `Add Friends: the exact saved next contact ${cycleState.nextFriendName} did not expose a live Add row; ` +
+          `no different contact was selected.`,
+        );
+        break;
+      }
       noMoreAvailable = true;
       context.onLog(addButtons.length
         ? `Add Friends: no unattempted friend-row Add controls remain (${addButtons.length} Add label(s), ${candidates.length} matched contact(s)); continuing to the next tool.`
@@ -634,9 +782,10 @@ async function runAddFriendsFromList(
       continue;
     }
     const { friendName, friendKey } = selected;
+    setNextFriend(nextContactNameAfter(state.nodes, friendName));
     const positioned = await positionFriendForAction(state, selected);
     if (!positioned) {
-      attemptedFriends.add(friendKey);
+      markAttempted(friendKey);
       context.onLog(
         `Add Friends: could not bring ${friendName} to the first contact position; ` +
         `skipping this row without sending an Add tap.`,
@@ -656,6 +805,7 @@ async function runAddFriendsFromList(
     }
     const currentCandidate = selected.candidate;
     const expectedNextName = nextContactNameAfter(state.nodes, selected.friendName);
+    setNextFriend(expectedNextName);
     const expectedTargetTop = selected.row.bounds[1];
     const priorHeadingBottom = suggestionHeadingBottom(state.nodes);
     if (context.isAborted()) break;
@@ -689,8 +839,13 @@ async function runAddFriendsFromList(
     context.onLog(`Add Friends: action for ${friendName} is Add.`);
     if (!await tapNode(context, currentCandidate, `tap Add for ${friendName} under Find Friends`, 0, true)) {
       if (reservationKey !== null) releaseFriendReservation(reservationKey);
+      markAttempted(friendKey);
       break;
     }
+    // A successful input dispatch is cycle-processed immediately. If the
+    // following live check proves it opened a chat instead of adding, the
+    // current-session recovery path can explicitly unmark it below.
+    cycleState?.processedFriendKeys.add(friendKey);
 
     const afterTap = await dump(context.serial);
     const cooldownAfterTap = await handleFriendRequestLimit(context, "Add Friends", afterTap.nodes);
@@ -710,14 +865,19 @@ async function runAddFriendsFromList(
       }
       needsSuggestionSectionReveal = true;
       if (recoveries >= 3) {
-        attemptedFriends.add(friendKey);
+        markAttempted(friendKey);
+        setNextFriend(expectedNextName);
         context.onLog(`Add Friends: skipping ${friendName} after three interrupted attempts and continuing with other available friends.`);
+      } else {
+        cycleState?.processedFriendKeys.delete(friendKey);
+        setNextFriend(friendName);
       }
       continue;
     }
-    attemptedFriends.add(friendKey);
+    markAttempted(friendKey);
     recoveryAttempts.delete(friendKey);
     added++;
+    if (cycleState) cycleState.addedCount++;
     dailyAddFriendsState(context, true);
     context.onMetric?.("snapchat_add_friends");
     try {
@@ -771,10 +931,22 @@ async function runAddFriendsFromList(
     await context.onAddFriendsStepComplete?.({ action: "add", friendName });
   }
   context.onLog(`Add Friends: processed ${added}/${requested} live friend-row Add tap(s).`);
+  if (cycleState) {
+    context.onLog(
+      `Add Friends: split-cycle total is ${cycleState.addedCount}/${cycleState.totalTarget}; ` +
+      `${cycleState.processedFriendKeys.size} contact(s) are already processed in this execution.`,
+    );
+  }
   const result = added === requested
     ? `${added} ${added === 1 ? "friend" : "friends"} added`
     : `${added} ${added === 1 ? "friend" : "friends"} added; ${
-      noMoreAvailable ? "no more available" : context.isAborted() ? "cycle stopped" : `stopped before the target of ${requested}`
+      noMoreAvailable
+        ? "no more available"
+        : resumeBlocked
+          ? "stopped because the exact next contact could not be verified"
+          : context.isAborted()
+            ? "cycle stopped"
+            : `stopped before the target of ${requested}`
     }`;
   logAction(context, result);
   return true;

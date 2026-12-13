@@ -2,6 +2,7 @@ export type AddFriendsSettings = {
   enabled: boolean;
   min: number;
   max: number;
+  splitAdds: boolean;
   delayMinSeconds: number;
   delayMaxSeconds: number;
   skipAdded: boolean;
@@ -23,6 +24,7 @@ export const addFriendsSettingsDefault: AddFriendsSettings = {
   enabled: false,
   min: 1,
   max: 2,
+  splitAdds: false,
   delayMinSeconds: 1,
   delayMaxSeconds: 3,
   skipAdded: false,

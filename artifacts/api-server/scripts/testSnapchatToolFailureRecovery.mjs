@@ -134,7 +134,17 @@ try {
       export async function runAcceptFriends() { globalThis.__snapchatRunnerCalls.push("acceptFriends"); }
     `,
     "./tools/addFriends": `
-      export async function runAddFriends() { globalThis.__snapchatRunnerCalls.push("addFriends"); }
+      export async function runAddFriends(_context, requested, cycleState) {
+        if (requested === undefined) {
+          globalThis.__snapchatRunnerCalls.push("addFriends");
+          return true;
+        }
+        const before = cycleState.addedCount;
+        const actual = Math.min(requested, globalThis.__snapchatAddsPerSession ?? requested);
+        cycleState.addedCount += actual;
+        globalThis.__snapchatRunnerCalls.push({ type: "addFriends", requested, actual, before });
+        return true;
+      }
     `,
     "./tools/replyUnreadChats": `
       export async function runReplyUnreadChats() { globalThis.__snapchatRunnerCalls.push("replyUnreadChats"); }
@@ -159,6 +169,11 @@ try {
     `,
     "./runtime": `
       export async function withSnapchatContext(_context, operation) { return operation(); }
+      export function randomCount(min, max) {
+        const low = Math.max(0, Math.trunc(Math.min(min, max)));
+        const high = Math.max(low, Math.trunc(Math.max(min, max)));
+        return low + Math.floor(Math.random() * (high - low + 1));
+      }
     `,
   };
   await buildIsolated("src/mobile/hst/snapchat/runner.ts", path.join(directory, "runner.mjs"), runnerMocks);
@@ -251,7 +266,83 @@ try {
   assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
   assert.equal(globalThis.__snapchatRunnerCalls.includes("account-switched"), false);
   assert.equal(globalThis.__snapchatRunnerCalls.at(-1), "account-check");
-  console.log("PASS: account verification follows shuffled tool order, a confirmed switch continues remaining tools, an unconfirmed check stops dispatch, and tool failures still recover.");
+
+  // Split Adds keeps one cycle-wide total while placing distinct sessions
+  // between the other scheduled tools and before account verification.
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatAccountMode = "confirm";
+  runnerContext.tools.shuffleToolOrder = false;
+  runnerContext.tools.addFriends = {
+    ...activeTool,
+    min: 25,
+    max: 25,
+    splitAdds: true,
+  };
+  const splitRandom = Math.random;
+  Math.random = () => 0.5;
+  try {
+    await runnerModule.runSnapchatTools(runnerContext);
+  } finally {
+    Math.random = splitRandom;
+  }
+  const splitCalls = globalThis.__snapchatRunnerCalls.filter(
+    call => call && typeof call === "object" && call.type === "addFriends",
+  );
+  assert(splitCalls.length > 1);
+  assert.equal(splitCalls.reduce((sum, call) => sum + call.requested, 0), 25);
+  assert(splitCalls.every(call => call.requested > 0));
+  const splitCallIndexes = globalThis.__snapchatRunnerCalls
+    .map((call, index) => call && typeof call === "object" && call.type === "addFriends" ? index : -1)
+    .filter(index => index >= 0);
+  assert(splitCallIndexes.every((index, position) =>
+    position === 0 || index - splitCallIndexes[position - 1] > 1,
+  ));
+  assert.equal(globalThis.__snapchatRunnerCalls.at(-1), "account-check");
+
+  // If a segment underfills, its remainder moves forward without exceeding
+  // the cycle target.
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatAddsPerSession = 2;
+  const carryRandom = Math.random;
+  Math.random = () => 0.5;
+  try {
+    await runnerModule.runSnapchatTools(runnerContext);
+  } finally {
+    Math.random = carryRandom;
+  }
+  const carryCalls = globalThis.__snapchatRunnerCalls.filter(
+    call => call && typeof call === "object" && call.type === "addFriends",
+  );
+  assert(carryCalls.length > 1);
+  assert(carryCalls.every(call =>
+    call.requested <= 25 - call.before &&
+    call.actual <= call.requested,
+  ));
+  assert(carryCalls.at(-1).actual <= carryCalls.at(-1).requested);
+  delete globalThis.__snapchatAddsPerSession;
+
+  // Shuffle must keep account verification in its randomized position while
+  // all split sessions stay on the same side of that account boundary.
+  globalThis.__snapchatRunnerCalls = [];
+  runnerContext.tools.shuffleToolOrder = true;
+  const shuffledSplitRandom = Math.random;
+  Math.random = () => 0.5;
+  try {
+    await runnerModule.runSnapchatTools(runnerContext);
+  } finally {
+    Math.random = shuffledSplitRandom;
+  }
+  const shuffledSplitIndexes = globalThis.__snapchatRunnerCalls
+    .map((call, index) => call && typeof call === "object" && call.type === "addFriends" ? index : -1)
+    .filter(index => index >= 0);
+  const shuffledAccountIndex = globalThis.__snapchatRunnerCalls.indexOf("account-check");
+  assert(shuffledSplitIndexes.length > 0);
+  assert.notEqual(shuffledAccountIndex, -1);
+  assert(shuffledSplitIndexes.every(index =>
+    (index < shuffledAccountIndex) === (shuffledSplitIndexes[0] < shuffledAccountIndex),
+  ));
+  assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
+  console.log("PASS: split Add Friends sessions share a cycle total, preserve next-contact progress, interleave safely, and remain on one side of the randomized account check.");
 } finally {
   delete globalThis.__snapchatRecoveryStates;
   delete globalThis.__snapchatRecoveryLastState;
@@ -259,5 +350,6 @@ try {
   delete globalThis.__snapchatRunnerCalls;
   delete globalThis.__snapchatRestoreOkay;
   delete globalThis.__snapchatAccountMode;
+  delete globalThis.__snapchatAddsPerSession;
   await fs.rm(directory, { recursive: true, force: true });
 }

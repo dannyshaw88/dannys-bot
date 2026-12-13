@@ -6794,6 +6794,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Count", fields: ["min", "max"] },
+    { key: "splitAdds", label: "Split Adds", fields: ["splitAdds"] },
     { key: "delay", label: "Delay between actions (s)", fields: ["delayMinSeconds", "delayMaxSeconds"] },
     { key: "maxFollows", label: "Max Follows", fields: ["maxFollowsEnabled", "maxFollowsMin", "maxFollowsMax"] },
     { key: "skipAdded", label: "Skip Added", fields: ["skipAdded"] },

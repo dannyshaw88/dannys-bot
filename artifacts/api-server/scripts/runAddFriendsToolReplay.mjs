@@ -112,11 +112,28 @@ try {
       if (completedSteps.length >= stopAfterSteps) throw stop;
     },
   };
+  const cycleState = input.cycleState ? {
+    totalTarget: input.cycleState.totalTarget,
+    addedCount: input.cycleState.addedCount,
+    processedFriendKeys: new Set(input.cycleState.processedFriendKeys ?? []),
+    nextFriendName: input.cycleState.nextFriendName,
+  } : undefined;
   let result;
-  try { result = await model.withSnapchatContext(context, () => model.runAddFriends(context)); }
+  try {
+    result = await model.withSnapchatContext(
+      context,
+      () => model.runAddFriends(context, input.requestedCount, cycleState),
+    );
+  }
   catch (error) { if (error !== stop) throw error; }
   const named = model.contactsFrom(device.nodes).find(card => !card.dismissed && card.top >= model.listTopFor(device.scene()) - 1);
   emit({ type: "done", engine: "runAddFriends", completedStep, returned: result ?? null,
+    cycleState: cycleState ? {
+      totalTarget: cycleState.totalTarget,
+      addedCount: cycleState.addedCount,
+      processedFriendKeys: [...cycleState.processedFriendKeys],
+      nextFriendName: cycleState.nextFriendName ?? null,
+    } : null,
     completedSteps, nodes: device.nodes, actions: device.actions, swipes: device.swipes, logs,
     nextVisibleContact: named?.name ?? null,
     message: completedStep ? `Real tool finished its ${completedStep.action} step for ${completedStep.friendName}.`

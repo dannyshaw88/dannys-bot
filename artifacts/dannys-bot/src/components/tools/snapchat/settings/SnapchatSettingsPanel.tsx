@@ -37,6 +37,7 @@ export function SnapchatSettingsPanel({
   const addFriendsSettings = {
     ...snapchatToolSettingsDefaults.addFriends,
     ...settings.addFriends,
+    splitAdds: settings.addFriends?.splitAdds === true,
     dismissNonEnglish: settings.addFriends?.dismissNonEnglish === true,
     onlyUsersContainingEnabled: settings.addFriends?.onlyUsersContainingEnabled === true,
     onlyUsersContainingWords: typeof settings.addFriends?.onlyUsersContainingWords === "string"

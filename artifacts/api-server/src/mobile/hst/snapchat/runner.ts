@@ -1,4 +1,4 @@
-import type { SnapchatContext, SnapchatRunnableToolKey } from "./context";
+import type { SnapchatAddFriendsCycleState, SnapchatContext, SnapchatRunnableToolKey } from "./context";
 import { timeStartupPhase } from "../../../diagnostics/startupTiming";
 import { closeAddFriendsPanel } from "./navigation/closeAddFriendsPanel";
 import { ensureSnapchatAccount } from "./navigation/ensureSnapchatAccount";
@@ -11,7 +11,7 @@ import { runUploadVideo, type UploadVideoResult } from "./tools/uploadVideo";
 import { runViewSnaps } from "./tools/viewSnaps";
 import { runViewSpotlights } from "./tools/viewSpotlights";
 import { runViewDiscover } from "./tools/viewDiscover";
-import { withSnapchatContext } from "./runtime";
+import { randomCount, withSnapchatContext } from "./runtime";
 
 type SnapchatToolEntry = {
   kind: "tool";
@@ -38,6 +38,112 @@ function formatFriendCooldownTime(timestamp: number): string {
   const date = new Date(timestamp);
   const two = (value: number) => String(value).padStart(2, "0");
   return `${two(date.getHours())}:${two(date.getMinutes())}-${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+function randomPositivePartition(total: number, count: number): number[] {
+  if (count <= 1) return [total];
+  const cutCount = count - 1;
+  const populationSize = total - 1;
+  const selected = new Set<number>();
+  for (let index = populationSize - cutCount; index < populationSize; index++) {
+    const candidate = Math.floor(Math.random() * (index + 1));
+    selected.add(selected.has(candidate) ? index : candidate);
+  }
+  const boundaries = [...selected].map(cut => cut + 1).sort((a, b) => a - b);
+  const points = [0, ...boundaries, total];
+  return points.slice(1).map((point, index) => point - points[index]);
+}
+
+function randomDistinctPositions(positions: number[], count: number): number[] {
+  const shuffled = [...positions];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return shuffled.slice(0, count).sort((a, b) => a - b);
+}
+
+function splitAddFriendsSessions(
+  entries: SnapchatCycleEntry[],
+  context: SnapchatContext,
+): { entries: SnapchatCycleEntry[]; cycleState?: SnapchatAddFriendsCycleState } {
+  if (!context.tools.addFriends.splitAdds) return { entries };
+  const addFriendsIndex = entries.findIndex(entry => entry.kind === "tool" && entry.key === "addFriends");
+  if (addFriendsIndex < 0) return { entries };
+  const totalTarget = randomCount(context.tools.addFriends.min, context.tools.addFriends.max);
+  const addFriendsEntry = entries[addFriendsIndex];
+  if (addFriendsEntry.kind !== "tool") return { entries };
+
+  const remainingEntries = entries.filter((_, index) => index !== addFriendsIndex);
+  const accountCheckIndex = remainingEntries.findIndex(entry => entry.kind === "account-check");
+  const addFriendsWasBeforeAccountCheck = addFriendsIndex < accountCheckIndex;
+  const sideStart = addFriendsWasBeforeAccountCheck ? 0 : accountCheckIndex + 1;
+  const sideEnd = addFriendsWasBeforeAccountCheck ? accountCheckIndex : remainingEntries.length;
+  const otherToolCount = remainingEntries
+    .slice(sideStart, sideEnd)
+    .filter(entry => entry.kind === "tool").length;
+  const maxSessions = Math.min(totalTarget, Math.max(1, otherToolCount));
+  const sessionCount = totalTarget > 0
+    ? 1 + Math.floor(Math.random() * maxSessions)
+    : 0;
+  if (sessionCount === 0) {
+    context.onLog("Snapchat Split Adds: the selected total is 0; no Add Friends sessions were scheduled.");
+    return { entries: remainingEntries };
+  }
+
+  const quotas = randomPositivePartition(totalTarget, sessionCount);
+  const availableGaps = Array.from(
+    { length: sideEnd - sideStart + 1 },
+    (_, index) => sideStart + index,
+  );
+  const sessionPositions = randomDistinctPositions(availableGaps, sessionCount);
+  const cycleState: SnapchatAddFriendsCycleState = {
+    totalTarget,
+    addedCount: 0,
+    processedFriendKeys: new Set<string>(),
+  };
+  let carryOver = 0;
+  const sessionsByPosition = new Map<number, SnapchatToolEntry[]>();
+  sessionPositions.forEach((position, index) => {
+    const quota = quotas[index];
+    const sessionName = `Add Friends session ${index + 1}/${sessionCount} (target ${quota})`;
+    const session: SnapchatToolEntry = {
+      ...addFriendsEntry,
+      name: sessionName,
+      run: async () => {
+        const requested = Math.min(
+          cycleState.totalTarget - cycleState.addedCount,
+          quota + carryOver,
+        );
+        carryOver = 0;
+        const before = cycleState.addedCount;
+        try {
+          return await runAddFriends(context, requested, cycleState);
+        } finally {
+          const actual = cycleState.addedCount - before;
+          carryOver = Math.max(0, requested - actual);
+          context.onLog(
+            `Snapchat Split Adds: ${sessionName} requested ${requested}, added ${actual}; ` +
+            `${cycleState.addedCount}/${cycleState.totalTarget} added this execution.`,
+          );
+        }
+      },
+    };
+    const atPosition = sessionsByPosition.get(position) ?? [];
+    atPosition.push(session);
+    sessionsByPosition.set(position, atPosition);
+  });
+
+  const expandedEntries: SnapchatCycleEntry[] = [];
+  for (let position = 0; position <= remainingEntries.length; position++) {
+    expandedEntries.push(...(sessionsByPosition.get(position) ?? []));
+    if (position < remainingEntries.length) expandedEntries.push(remainingEntries[position]);
+  }
+  context.onLog(
+    `Snapchat Split Adds: ${totalTarget} total Add(s) divided into ${quotas.join(" + ")} across ` +
+    `${sessionCount} session(s), positioned on the same side of account verification.`,
+  );
+  return { entries: expandedEntries, cycleState };
 }
 
 async function restoreCameraBeforeNextTool(
@@ -132,16 +238,21 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
         () => ensureSnapchatAccount(context, startupPopupResult === "tapped"),
       ),
   };
-  const orderedEntries: SnapchatCycleEntry[] = [...orderedTools, accountCheck];
+  let orderedEntries: SnapchatCycleEntry[] = [...orderedTools, accountCheck];
   if (context.tools.shuffleToolOrder) {
     for (let index = orderedEntries.length - 1; index > 0; index--) {
       const swapIndex = Math.floor(Math.random() * (index + 1));
       [orderedEntries[index], orderedEntries[swapIndex]] = [orderedEntries[swapIndex], orderedEntries[index]];
     }
-    context.onLog(`Snapchat tool order shuffled: ${orderedEntries.map(entry => entry.name).join(" → ")}`);
-  } else {
-    context.onLog(`Snapchat tool order: scheduled tools first, account verification last (${orderedEntries.map(entry => entry.name).join(" → ")}).`);
   }
+  const splitAdds = splitAddFriendsSessions(orderedEntries, context);
+  orderedEntries = splitAdds.entries;
+  const splitCycleState = splitAdds.cycleState;
+  context.onLog(context.tools.shuffleToolOrder
+    ? `Snapchat tool order shuffled: ${orderedEntries.map(entry => entry.name).join(" → ")}`
+    : `Snapchat tool order: scheduled tools first, account verification last (${orderedEntries.map(entry => entry.name).join(" → ")}).`);
+  const hasNextToolAfter = (index: number) =>
+    orderedEntries.slice(index + 1).some(entry => entry.kind === "tool");
 
   for (let index = 0; index < orderedEntries.length; index++) {
     const entry = orderedEntries[index];
@@ -171,7 +282,11 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
         continue;
       }
     }
-    if (tool.name === "Add Friends") {
+    if (tool.key === "addFriends") {
+      if (splitCycleState && splitCycleState.addedCount >= splitCycleState.totalTarget) {
+        context.onLog(`Snapchat: ${tool.name} skipped because the Split Adds total was already reached.`);
+        continue;
+      }
       if (friendRequestCooldownTriggered) {
         context.onLog(`Snapchat: ${tool.name} skipped because the 3-hour friend-request cooldown was triggered this cycle.`);
         continue;
@@ -204,11 +319,11 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     if (failureReason) {
       context.onLog(`Snapchat: ${tool.name} failed (${failureReason}).`);
       if (context.isAborted()) return;
-      await restoreCameraOrContinue(context, tool.name, index < orderedTools.length - 1);
+      await restoreCameraOrContinue(context, tool.name, hasNextToolAfter(index));
       continue;
     }
     if (
-      tool.name === "Add Friends" &&
+      tool.key === "addFriends" &&
       result === true &&
       !context.isAborted()
     ) {
@@ -220,19 +335,19 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       }
       if (!panelClosed) {
         context.onLog(`Snapchat: trying to restore Camera after ${tool.name} finished.`);
-        await restoreCameraOrContinue(context, tool.name, index < orderedTools.length - 1);
+        await restoreCameraOrContinue(context, tool.name, hasNextToolAfter(index));
         continue;
       }
     }
     if (
       tool.name === "Reply to Unread Chats" &&
-      index < orderedTools.length - 1 &&
+      hasNextToolAfter(index) &&
       !context.isAborted()
     ) {
       await restoreCameraOrContinue(context, tool.name, true);
     }
     if (
-      index < orderedTools.length - 1 &&
+      hasNextToolAfter(index) &&
       (tool.name === "View Spotlights" || tool.name === "View Discover" || tool.name === "View Snaps")
     ) {
       if (context.isAborted()) return;

@@ -231,6 +231,25 @@ try {
     "Yes 119",
   ]);
   console.log("PASS: consecutive Add actions advance to the measured next contact.");
+  const resumedSplitSession = await execute(contacts, "Yes 119", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 1,
+    cycleState: {
+      totalTarget: 2,
+      addedCount: 1,
+      processedFriendKeys: ["entourage mike hunt"],
+      nextFriendName: "Yes 119",
+    },
+  });
+  assert.deepEqual(
+    resumedSplitSession.done.actions.map(action => action.name),
+    ["Yes 119"],
+    `A later Split Adds session must resume at the saved next contact, not revisit a processed row.\n${resumedSplitSession.done.logs.join("\n")}`,
+  );
+  assert.equal(resumedSplitSession.done.cycleState.addedCount, 2);
+  assert(resumedSplitSession.done.cycleState.processedFriendKeys.includes("entourage mike hunt"));
+  assert(resumedSplitSession.done.cycleState.processedFriendKeys.includes("yes 119"));
+  console.log("PASS: a split Add Friends session resumes at the exact saved next contact.");
   const changedHeadingResource = await execute(contacts, "Entourage Mike Hunt", "add", {
     requestedCount: 2,
     stopAfterSteps: 2,
