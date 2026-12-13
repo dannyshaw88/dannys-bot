@@ -47,20 +47,17 @@ for (const state of ["normal", "maximized", "minimized", "unavailable"]) {
   ).length, 1, "window state is queried from the browser-level CDP session for the exact recipient target");
   assert.equal(browserCalls.filter(([name, args]) =>
     name === "Target.activateTarget" && args.targetId === targetId,
-  ).length, 1, "the selected recipient target is activated even when its window is minimized or unknown");
-  assert.equal(browserCalls.filter(([name, args]) =>
-    name === "Browser.setWindowBounds" &&
-    args.windowId === 17 &&
-    args.bounds.windowState === "minimized",
-  ).length, state === "minimized" ? 1 : 0,
-  "a minimized Chrome window stays minimized after activating its recipient tab");
+  ).length, state === "normal" || state === "maximized" ? 1 : 0,
+  "only a known visible Chrome window has its recipient tab activated");
+  assert.equal(browserCalls.some(([name]) => name === "Browser.setWindowBounds"), false,
+    "tab selection never restores or re-minimizes the Chrome window");
   assert.equal(browserCalls.filter(([name]) => name === "detach").length, 1);
   assert.equal(pageCalls.some(([name]) => name === "detach"), false,
     "the page focus-emulation CDP session stays attached for the page lifetime");
   assert.equal(pageCalls.filter(([name]) => name === "bringToFront").length,
     state === "normal" || state === "maximized" ? 1 : 0);
 }
-console.log("PASS: recipient tabs are activated through browser-level CDP; minimized and unknown windows are not restored.");
+console.log("PASS: minimized and unknown Chrome windows are never activated; visible recipient tabs are selected.");
 
 const chromePath = process.env.CHROME_BIN || "/usr/bin/chromium";
 let chromeAvailable = true;

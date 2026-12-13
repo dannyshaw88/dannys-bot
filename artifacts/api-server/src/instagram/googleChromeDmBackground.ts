@@ -75,42 +75,39 @@ export async function installGoogleChromeDmBackgroundVisibility(page: Page, prof
   await page.evaluate(keepGoogleChromeDmPageVisible);
 }
 
-/** Select the recipient tab without restoring a minimized Windows window. */
+/** Select the recipient tab only when its native Chrome window is known visible. */
 export async function selectGoogleChromeDmTab(page: Page, profileId?: number): Promise<"minimized" | "selected" | "background"> {
   await enableTargetFocus(page, profileId);
   const browserClient = await page.browser().target().createCDPSession();
   const targetId = (page.target() as any)._targetId as string | undefined;
   try {
     if (!targetId) throw new Error("The recipient tab target ID is unavailable.");
-    // Browser window state is a browser-level CDP command; sending it over the
-    // page target session can fail and silently leave the Followers tab selected.
+    // Browser window state is a browser-level CDP command. Never activate a
+    // minimized or unclassified window: on Windows, Target.activateTarget can
+    // restore it briefly before any follow-up minimize takes effect.
     const window = await browserClient.send("Browser.getWindowForTarget", { targetId }).catch(() => null);
-    // Activate the specific target even when its native window is minimized or
-    // its state cannot be read. Target.activateTarget selects the tab without
-    // explicitly restoring the user's Chrome window.
-    await browserClient.send("Target.activateTarget", { targetId });
-    if (!window) return "background";
+    if (!window) {
+      if (profileId !== undefined) {
+        appendGoogleChromeDmDebugLog(
+          profileId,
+          "Chrome window state could not be read; left the recipient tab in the background to avoid raising the window.",
+          "step",
+        );
+      }
+      return "background";
+    }
     if (window.bounds.windowState === "minimized") {
-      // On Windows, activating a CDP target can restore its native Chrome
-      // window even though Page.bringToFront was never called. Reapply the
-      // previously observed minimized state immediately after selecting the
-      // recipient tab; focus emulation keeps its page usable for automation.
-      try {
-        await browserClient.send("Browser.setWindowBounds", {
-          windowId: window.windowId,
-          bounds: { windowState: "minimized" },
-        });
-      } catch (error) {
-        if (profileId !== undefined) {
-          appendGoogleChromeDmDebugLog(
-            profileId,
-            `Could not preserve Chrome's minimized window state after selecting a tab: ${error instanceof Error ? error.message : String(error)}`,
-            "fail",
-          );
-        }
+      if (profileId !== undefined) {
+        appendGoogleChromeDmDebugLog(
+          profileId,
+          "Chrome is minimized; left the recipient tab in the background and kept page focus emulation enabled.",
+          "step",
+        );
       }
       return "minimized";
     }
+
+    await browserClient.send("Target.activateTarget", { targetId });
     await page.bringToFront();
     return "selected";
   } finally {
