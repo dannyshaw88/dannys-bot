@@ -218,6 +218,7 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
         break;
       }
       const beforePosition = discoverPagePositionSignature(beforeScroll.nodes, screenWidth, screenHeight);
+      context.onLog("View Discover: using the calibrated My Device swipe profile within the live Discover page bounds.");
       if (!await swipeByDeviceGesture(context, "View Discover", "Discover page", scrollBounds, "up")) {
         stopReason = "page scroll could not be performed";
         break;

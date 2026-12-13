@@ -17,6 +17,7 @@ globalThis.__snapchatViewDiscoverFixture = {
   statesAfterSwipe: [],
   taps: [],
   swipes: [],
+  deviceSwipes: [],
   backKeys: [],
   scrollRanges: [],
 };
@@ -100,20 +101,11 @@ try {
                  export const openDiscover=async()=>true;`
               : `export const getScreenSizeAsync=async()=>({w:1080,h:2460});
                  export const keyevent=async(_serial,key)=>{const f=globalThis.__snapchatViewDiscoverFixture;f.backKeys.push(key);f.currentState=f.statesAfterBack.shift()};
-                 export const swipe=async()=>{};`,
-          loader: "js",
-        }));
-        builder.onResolve({ filter: /swipeByDeviceGesture$/ }, args => ({
-          path: args.path,
-          namespace: "view-discover-swipe-fixture",
-        }));
-        builder.onLoad({ filter: /.*/, namespace: "view-discover-swipe-fixture" }, () => ({
-          contents: `export const swipeByDeviceGesture=async(_context,toolName,surfaceName,bounds)=>{
-            const f=globalThis.__snapchatViewDiscoverFixture;
-            f.swipes.push({toolName,surfaceName,bounds,fromStories:f.currentState?.nodes.some(n=>n.surface==='stories')});
-            f.currentState=f.statesAfterSwipe.shift();
-            return true;
-          };`,
+                export const swipe=async(serial,x1,y1,x2,y2,durationMs,release)=>{
+                  const f=globalThis.__snapchatViewDiscoverFixture;
+                  f.deviceSwipes.push({serial,x1,y1,x2,y2,durationMs,release});
+                  f.currentState=f.statesAfterSwipe.shift();
+                };`,
           loader: "js",
         }));
       },
@@ -135,6 +127,7 @@ try {
   fixture.statesAfterSwipe = [stories(["Tile A", "Tile C"], "A+C@lower")];
   fixture.taps.length = 0;
   fixture.swipes.length = 0;
+  fixture.deviceSwipes.length = 0;
   fixture.backKeys.length = 0;
   fixture.scrollRanges.length = 0;
 
@@ -173,13 +166,18 @@ try {
   assert.deepEqual(tileTaps.map(entry => entry.node.text), ["Tile B", "Tile C"],
     "selection is random among live large tiles and does not repeat a viewed tile");
   assert.equal(likeTaps.length, 1, "tiles without a Like control are viewed without a Like tap");
-  assert.equal(fixture.swipes.length, 1, "page scrolling occurs between tiles, not inside the viewer");
-  assert.deepEqual(fixture.swipes[0], {
-    toolName: "View Discover",
-    surfaceName: "Discover page",
-    bounds: [0, 269, 1080, 2179],
-    fromStories: true,
-  });
+  assert.equal(fixture.deviceSwipes.length, 1, "page scrolling occurs between tiles, not inside the viewer");
+  assert.deepEqual(fixture.deviceSwipes[0], {
+    serial: "test-phone",
+    x1: 550,
+    y1: 2000,
+    x2: 550,
+    y2: 510,
+    durationMs: 698,
+    release: false,
+  }, "Discover sends the calibrated My Device coordinates and duration through the real shared gesture helper");
+  assert.equal(logs.some(message => message.includes("calibrated My Device swipe profile")), true,
+    "the run log identifies the saved profile as the Discover scroll source");
   assert.deepEqual(fixture.scrollRanges, [[2, 2], [1, 5]],
     "the amount is configured, and between-tile page scroll count is randomized from one to five");
   assert.deepEqual(fixture.backKeys, [4, 4], "one Android Back press returns from each viewer");
@@ -202,6 +200,7 @@ try {
   fixture.statesAfterSwipe = [stories(["Tile A", "Tile C"], "A+C@lower")];
   fixture.taps.length = 0;
   fixture.swipes.length = 0;
+  fixture.deviceSwipes.length = 0;
   fixture.backKeys.length = 0;
   fixture.scrollRanges.length = 0;
   metrics.length = 0;
