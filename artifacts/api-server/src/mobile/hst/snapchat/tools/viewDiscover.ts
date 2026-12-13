@@ -70,7 +70,12 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
 
     const target = candidates[Math.floor(Math.random() * candidates.length)];
     visited.add(target.identity);
-    context.onLog(`View Discover: opening one random large tile (${index + 1} of ${requested}).`);
+    const targetX = Math.round((target.node.bounds[0] + target.node.bounds[2]) / 2);
+    const targetY = Math.round((target.node.bounds[1] + target.node.bounds[3]) / 2);
+    context.onLog(
+      `View Discover: opening tile ${index + 1} of ${requested} (${target.identity}) ` +
+      `from live bounds ${target.node.bounds.join(",")} at (${targetX},${targetY}).`,
+    );
     if (!await tapNode(context, target.node, "open the selected large Discover tile", 0, true)) {
       stopReason = "tile tap was interrupted";
       break;
@@ -158,10 +163,10 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
     if (context.isAborted()) break;
     // A tile whose tap never left the Stories page needs no Back press; pressing one
     // anyway would step the phone out of Stories and end the run.
-    const neverOpened = !viewerConfirmed && isDiscoverStoriesSurface(viewerState.nodes, screenWidth, screenHeight);
-    if (neverOpened) {
+    const stillOnStories = isDiscoverStoriesSurface(viewerState.nodes, screenWidth, screenHeight);
+    if (!viewerConfirmed && stillOnStories) {
       context.onLog("View Discover: the tile never opened, so no Back press is needed before choosing another tile.");
-    } else {
+    } else if (viewerConfirmed) {
       context.onLog("View Discover: pressing Android Back once to return to Stories.");
       try {
         await android.keyevent(context.serial, 4);
@@ -177,6 +182,13 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
         context.onLog("View Discover stopped: one Android Back press did not return to the Stories page.");
         break;
       }
+    } else {
+      stopReason = "tile tap left Snapchat's Stories page without opening a viewer";
+      context.onLog(
+        "View Discover stopped: the selected tile tap left the Stories page without a confirmed viewer; " +
+        "no extra Back or tile tap was sent.",
+      );
+      break;
     }
 
     if (disabledDuringRun || stopReason || context.isAborted() || index >= requested - 1) break;
@@ -205,22 +217,8 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
         context.onLog("View Discover stopped: no live scrollable area containing a large Discover tile was found.");
         break;
       }
-      // Keep both swipe endpoints well inside Snapchat's content area. Device
-      // gesture-navigation zones can be much taller on some Android builds than
-      // the generic swipe clamp; starting near the bottom can send the phone Home.
-      const gestureBounds: [number, number, number, number] = [
-        Math.max(scrollBounds[0] + 1, Math.round(screenWidth * 0.1)),
-        Math.max(scrollBounds[1] + 1, Math.round(screenHeight * 0.18)),
-        Math.min(scrollBounds[2] - 1, Math.round(screenWidth * 0.9)),
-        Math.min(scrollBounds[3] - 1, Math.round(screenHeight * 0.72)),
-      ];
-      if (gestureBounds[2] - gestureBounds[0] < 3 || gestureBounds[3] - gestureBounds[1] < screenHeight * 0.2) {
-        stopReason = "safe Discover swipe area was too small";
-        context.onLog("View Discover stopped: the live Discover list has no safe interior area for scrolling.");
-        break;
-      }
       const beforePosition = discoverPagePositionSignature(beforeScroll.nodes, screenWidth, screenHeight);
-      if (!await swipeByDeviceGesture(context, "View Discover", "Discover page", gestureBounds, "up")) {
+      if (!await swipeByDeviceGesture(context, "View Discover", "Discover page", scrollBounds, "up")) {
         stopReason = "page scroll could not be performed";
         break;
       }

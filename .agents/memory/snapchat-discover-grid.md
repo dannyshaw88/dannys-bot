@@ -23,18 +23,12 @@ Snapchat may retain the Stories grid in the accessibility tree behind an opened 
 
 After vertical scrolling, Snapchat may omit the Stories header; the Stories bottom tab plus a live `df_large_story` tile and tall scrollable page are sufficient to recognize the page. Generic large thumbnail ImageViews are not viewer evidence when a Discover grid remains present; explicit media-layer IDs and the `opera_viewer` root still take precedence.
 
-**Why:** A real run viewed one tile, returned to Stories, scrolled, then stopped because the post-swipe tree no longer met the Stories heading requirement, despite Snapchat still showing the Discover grid.
+**Why:** The user reports that Snapchat remains on the Stories/Discover grid after scrolling; the failure is at the subsequent tile tap, not at the swipe itself.
 
-**How to apply:** Validate the active page using live grid, scroll container, and navigation evidence rather than a heading that can scroll away. Treat generic image-class evidence cautiously while grid tiles remain in the tree.
+**How to apply:** Validate the active page using live tile and scroll-container evidence even when the tab/header nodes are missing. Log the selected tile's live bounds, and fail closed without an extra Back or another tap if an unverified tap leaves Snapchat.
 
 The same media-layer resource IDs can occur on individual Discover tiles. Require media-layer bounds to cover at least 40% of the full device screen before treating them as viewer evidence; keep explicit `opera_viewer` plus `chrome_title` as independent viewer evidence.
 
 **Why:** A later run still stopped on the Stories page after scrolling, indicating a tile-sized layer could be overriding the page detector.
 
 **How to apply:** When the accessibility tree contains tile cards, do not classify a tile-sized image/media layer as the full-screen viewer.
-
-Discover page swipes must stay in a conservative interior of the live scroll container, not merely clamp to the container edge. On devices with larger-than-expected system gesture zones, a lower-edge scroll can leave Snapchat and open Android Home.
-
-**Why:** A real run returned from its first tile, then the one requested upward page swipe landed on Android Home and aborted before another tile.
-
-**How to apply:** Use the detected scrollable container, inset horizontally, and constrain vertical swipe endpoints to the central content band before dispatching the saved My Device gesture.

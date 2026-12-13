@@ -34,17 +34,21 @@ export function isDiscoverStoriesSurface(
     shortResourceId(node) === "ngs_community_icon_container" &&
     [node.text, node.desc].some(value => value.trim().toLowerCase() === "stories"),
   );
-  if (!storiesTab) return false;
   const hasLargeTile = nodes.some(node => isLargeDiscoverTile(node, screenWidth, screenHeight));
+  if (!hasLargeTile) return false;
+  // On some Snapchat builds the tab/header nodes disappear from the tree after a
+  // scroll. The Snapchat-specific large tile plus its live, tall scroll container
+  // is stronger evidence than requiring a nav label that has scrolled away.
+  const contentBottom = storiesTab?.bounds[1] ?? Math.round(screenHeight * 0.9);
   const hasTallPageList = nodes.some(node =>
     node.visibleToUser !== false &&
     node.scrollable === true &&
     node.bounds[2] > node.bounds[0] &&
     node.bounds[3] - node.bounds[1] > node.bounds[2] - node.bounds[0] &&
-    node.bounds[1] < storiesTab.bounds[1] &&
-    node.bounds[3] <= storiesTab.bounds[1],
+    node.bounds[1] < contentBottom &&
+    node.bounds[3] <= contentBottom,
   );
-  return hasLargeTile && hasTallPageList;
+  return hasTallPageList;
 }
 
 function fullyInside(inner: UiNode, outer: UiNode): boolean {

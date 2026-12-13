@@ -177,7 +177,7 @@ try {
   assert.deepEqual(fixture.swipes[0], {
     toolName: "View Discover",
     surfaceName: "Discover page",
-    bounds: [108, 443, 972, 1771],
+    bounds: [0, 269, 1080, 2179],
     fromStories: true,
   });
   assert.deepEqual(fixture.scrollRanges, [[2, 2], [1, 10]],
@@ -237,6 +237,26 @@ try {
   assert.equal(fixture.taps.some(entry => entry.reason.includes("like")), false,
     "a generic favorite control labelled View Profile is never tapped as Like");
   assert.deepEqual(fixture.backKeys, [4], "the viewer exits with one Android Back key event");
+
+  // If a tile tap leaves Snapchat but never confirms a viewer, do not press Back
+  // from the unknown screen or send another tile tap.
+  fixture.currentState = stories(["Tile A"], "A@top");
+  fixture.viewerStates = [{
+    xml: "",
+    nodes: [node("Android Home", "", [0, 0, 1080, 2179])],
+  }];
+  fixture.statesAfterBack = [];
+  fixture.statesAfterSwipe = [];
+  fixture.taps.length = 0;
+  fixture.backKeys.length = 0;
+  metrics.length = 0;
+  logs.length = 0;
+  await runViewDiscover({ ...context, tools: { viewDiscover: { ...context.tools.viewDiscover, min: 1, max: 1 } } });
+  assert.equal(fixture.taps.filter(entry => entry.reason.includes("large Discover tile")).length, 1,
+    "an unknown post-tap screen never receives a second tile tap");
+  assert.deepEqual(fixture.backKeys, [],
+    "Android Back is not sent from an unknown screen after an unverified tile tap");
+  assert.equal(logs.some(message => message.includes("no extra Back or tile tap was sent")), true);
 
   globalThis.__snapchatDiscoverSwipeFixture = { calls: [] };
   const swipeOutfile = path.join(directory, "swipeByDeviceGesture.mjs");

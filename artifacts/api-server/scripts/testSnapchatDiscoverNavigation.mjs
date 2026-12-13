@@ -165,6 +165,10 @@ try {
     node("", "base_image_layer_container", [28, 350, 531, 1188], false, "android.view.View"),
   ], 1080, 2460), true,
   "a tile-sized media layer does not override the live Discover grid");
+  assert.equal(isDiscoverStoriesSurface(scrolled.nodes.filter(item =>
+    item.text !== "Stories" && !item.resourceId.endsWith("/ngs_community_icon_container"),
+  ), 1080, 2460), true,
+  "a live Discover grid remains valid after scroll even when Snapchat omits its Stories heading and navigation node");
   assert.equal(findDiscoverTiles(scrolled.nodes, 1080, 2460).length, 1);
   assert.equal(isDiscoverStoriesSurface([
     node("Stories", "", [453, 104, 626, 253]),
