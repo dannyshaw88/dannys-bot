@@ -605,7 +605,11 @@ function liveListHeaderSwipePath(
   if (!container) return null;
   const safeTop = Math.ceil(screenHeight * 0.12);
   const safeBottom = Math.floor(screenHeight * 0.82);
-  const startY = firstVisibleRow.bounds[1] - 4;
+  // A 4px gap is inside Android's touch slop: the down event can still land
+  // on the clickable contact row and open its profile instead of scrolling.
+  // Keep the complete gesture and its touch slop above the live row.
+  const rowTouchClearance = Math.max(12, Math.round(screenHeight * 0.006));
+  const startY = firstVisibleRow.bounds[1] - rowTouchClearance;
   const endY = startY - Math.round(distance);
   const minimumY = Math.max(container.bounds[1] + 4, safeTop);
   const maximumY = Math.min(container.bounds[3] - 4, safeBottom);
@@ -648,6 +652,52 @@ function liveListHeaderSwipePath(
     distance: startY - endY,
     laneWidth: Math.round(lane.max - lane.min),
   };
+}
+
+async function recoverFromFriendProfileSheet(
+  context: SnapchatContext,
+  nodes: UiNode[],
+  expectedNextName: string,
+  replayIO: AddFriendsScrollReplayIO,
+): Promise<UiNode[] | null> {
+  if (!hasFriendProfileActionSheet(nodes)) return null;
+  context.onLog(
+    "Add Friends: a list swipe opened a contact options sheet; pressing Android Back once before continuing.",
+  );
+  try {
+    await android.keyevent(context.serial, 4);
+  } catch (error) {
+    context.onLog(
+      `Add Friends: could not close the accidental contact options sheet` +
+      `${error instanceof Error ? ` (${error.message})` : ""}.`,
+    );
+    return [];
+  }
+  await context.sleep(500, "exact");
+  if (context.isAborted()) return [];
+  const refreshed = (await replayIO.dump(context.serial)).nodes;
+  if (hasFriendProfileActionSheet(refreshed)) {
+    context.onLog("Add Friends: the contact options sheet remained open after Back; no contact action was sent.");
+    return [];
+  }
+  const heading = findFriendListHeading(refreshed);
+  const nextRow = closestNamedRow(
+    refreshed,
+    findFriendsRows(refreshed),
+    expectedNextName,
+    Number.POSITIVE_INFINITY,
+  );
+  if (!heading || !nextRow) {
+    context.onLog(
+      `Add Friends: the options sheet closed, but the live list did not confirm ${expectedNextName}; ` +
+      "continuing without selecting a different contact.",
+    );
+    return [];
+  }
+  context.onLog(
+    `Add Friends: closed the accidental options sheet and confirmed ${expectedNextName} is still on the live list.`,
+  );
+  return refreshed;
 }
 
 export async function scrollAddFriendsListOneSlot(
@@ -848,11 +898,13 @@ export async function scrollAddFriendsListOneSlot(
 
   let afterSwipeNodes = (await replayIO.dump(context.serial)).nodes;
   if (hasFriendProfileActionSheet(afterSwipeNodes)) {
-    context.onLog(
-      `Add Friends stopped: the swipe opened a contact profile action sheet instead of moving the list; ` +
-      `no profile or Add action will be tapped.`,
+    const recovered = await recoverFromFriendProfileSheet(
+      context,
+      afterSwipeNodes,
+      expectedNextName,
+      replayIO,
     );
-    return false;
+    return Boolean(recovered?.length);
   }
   refreshHeadingTarget(afterSwipeNodes);
   let afterSwipeRows = findFriendsRows(afterSwipeNodes);
@@ -998,11 +1050,13 @@ export async function scrollAddFriendsListOneSlot(
     const afterCorrectionState = await replayIO.dump(context.serial);
     const afterCorrectionNodes = afterCorrectionState.nodes;
     if (hasFriendProfileActionSheet(afterCorrectionNodes)) {
-      context.onLog(
-        `Add Friends stopped: a correction swipe opened a contact profile action sheet; ` +
-        `no profile or Add action will be tapped.`,
+      const recovered = await recoverFromFriendProfileSheet(
+        context,
+        afterCorrectionNodes,
+        expectedNextName,
+        replayIO,
       );
-      return false;
+      return Boolean(recovered?.length);
     }
     refreshHeadingTarget(afterCorrectionNodes);
     const correctedRows = findFriendsRows(afterCorrectionNodes);
