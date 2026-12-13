@@ -90,6 +90,20 @@ The code handles all coordinate differences in software — `rescaleForDevice()`
 
 ---
 
+## Snapchat tool isolation
+
+- Keep Snapchat notification-permission detection and dismissal in
+  `artifacts/api-server/src/mobile/hst/snapchat/navigation/dismissSnapchatNotificationPermission.ts`.
+  Do not change it as collateral while editing another Snapchat tool. Change
+  this behavior only for a direct notification-permission request or a verified
+  regression, and run `test:snapchat-startup-popup`.
+- Keep View Discover's behavior in
+  `artifacts/api-server/src/mobile/hst/snapchat/tools/viewDiscover.ts`.
+  Do not change it as collateral while editing another tool. Changes to shared
+  helpers that Discover uses must preserve and run `test:snapchat-view-discover`.
+
+---
+
 ## Mobile automation rules (non-negotiable)
 
 ### Retries are forbidden

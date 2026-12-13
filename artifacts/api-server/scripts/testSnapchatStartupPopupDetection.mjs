@@ -121,6 +121,73 @@ try {
   assert.equal(fixture.taps.length, 1);
   assert.equal(fixture.taps[0].node.text, "Don't allow");
 
+  const newerAllowAllBanner = {
+    xml: "",
+    nodes: [
+      node("", "Snapchat", "com.snapchat.android"),
+      node("notification_permission_title", "Allow all notifications", "com.snapchat.android"),
+      node("deny_button", "Don't allow", "com.snapchat.android", true),
+      node("allow_button", "Allow all notifications", "com.snapchat.android", true),
+    ],
+  };
+  assert.equal(
+    await tapSnapchatStartupPopupIfPresent(context, newerAllowAllBanner),
+    "tapped",
+    "the newer Allow all notifications banner is recognized even when Android reports Snapchat as the package",
+  );
+  assert.equal(fixture.taps.length, 2);
+  assert.equal(fixture.taps[1].node.text, "Don't allow",
+    "the new banner still taps only the explicit Don't allow control");
+
+  const systemAllowAllBanner = {
+    xml: "",
+    nodes: [
+      node("notification_permission_title", "Allow all notifications", "com.android.permissioncontroller"),
+      node("deny_button", "Don't allow", "com.android.permissioncontroller", true),
+      node("allow_button", "Allow all notifications", "com.android.permissioncontroller", true),
+    ],
+  };
+  assert.equal(
+    await tapSnapchatStartupPopupIfPresent(context, systemAllowAllBanner),
+    "tapped",
+    "the system-owned Allow all notifications prompt is recognized without requiring its title to name Snapchat",
+  );
+  assert.equal(fixture.taps.length, 3);
+  assert.equal(fixture.taps[2].node.text, "Don't allow");
+
+  const appOwnedRequestCopy = {
+    xml: "",
+    nodes: [
+      node("", "Snapchat wants to send you notifications", "com.snapchat.android"),
+      node("deny_button", "Don't allow", "com.snapchat.android", true),
+      node("allow_button", "Allow", "com.snapchat.android", true),
+    ],
+  };
+  assert.equal(
+    await tapSnapchatStartupPopupIfPresent(context, appOwnedRequestCopy),
+    "tapped",
+    "an app-owned request-copy variant is accepted only when both live permission actions are exposed",
+  );
+  assert.equal(fixture.taps.length, 4);
+  assert.equal(fixture.taps[3].node.text, "Don't allow");
+
+  const hiddenDenyAction = {
+    xml: "",
+    nodes: [
+      ...titleOnlyDialog.nodes,
+      {
+        ...node("deny_button", "Don't allow", "com.android.permissioncontroller", true),
+        visibleToUser: false,
+      },
+    ],
+  };
+  assert.equal(
+    await tapSnapchatStartupPopupIfPresent(context, hiddenDenyAction),
+    "button-missing",
+    "a hidden Don't allow node must never be tapped",
+  );
+  assert.equal(fixture.taps.length, 4);
+
   const accountFixture = globalThis.__snapchatAccountGate = {
     states: [],
     lastState: null,

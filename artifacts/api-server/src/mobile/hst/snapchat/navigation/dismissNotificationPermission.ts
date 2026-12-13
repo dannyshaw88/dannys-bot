@@ -1,92 +1,13 @@
-import type { SnapchatContext, UiNode, UiState } from "../context";
+import type { SnapchatContext, UiState } from "../context";
 import * as android from "../../../androidManager";
 import { dump, tapNode } from "../runtime";
-
-function isSnapchatNotificationPermissionDialog(state: UiState): boolean {
-  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
-  const isSystemPermissionPackage = (packageName: string) =>
-    /(?:permissioncontroller|com\.android\.systemui|com\.miui\.securitycenter|com\.lbe\.security\.miui)/i
-      .test(packageName);
-  const systemDialogNodes = visibleNodes.filter(node => isSystemPermissionPackage(node.packageName));
-  const exactAndroidTitle = systemDialogNodes.some(node =>
-    /["“”]?\s*snapchat\s*["“”]?\s+is\s+requesting\s+permission\s+to\s+send\s+you\s+notifications?/i
-      .test(`${node.text} ${node.desc}`),
-  );
-  const hasAndroidNotificationExplanation =
-    /notifications?\s+may\s+include\s+alerts[, ]+sounds[, ]+and\s+badge\s+updates/i.test(
-      systemDialogNodes.map(node => `${node.text} ${node.desc}`).join(" ").toLowerCase(),
-    ) &&
-    /controlled in your device settings/i.test(
-      systemDialogNodes.map(node => `${node.text} ${node.desc}`).join(" ").toLowerCase(),
-    );
-  const labels = systemDialogNodes.flatMap(node => [node.text, node.desc]);
-  const hasBothPermissionActions =
-    labels.some(isNotificationDenyLabel) &&
-    labels.some(label => normalizeNotificationDenyLabel(label) === "allow");
-
-  // Android sometimes omits the dialog title from UIAutomator entirely. In that
-  // case, require the exact system explanation and paired DON'T ALLOW / ALLOW
-  // controls. Generic Snapchat/notification wording, hidden nodes, or app-owned
-  // text must not block account verification.
-  return exactAndroidTitle || (hasAndroidNotificationExplanation && hasBothPermissionActions);
-}
-
-function normalizeNotificationDenyLabel(value: string): string {
-  return value.trim()
-    .replace(/[‘’]/g, "'")
-    .replace(/[-–—]/g, " ")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-}
-
-function notificationDenyLabelPriority(value: string): number {
-  const normalized = normalizeNotificationDenyLabel(value);
-  if (/^(?:don't allow|dont allow)(?: notifications)?$/.test(normalized)) return 0;
-  if (/^deny all(?: notifications?)?$/.test(normalized)) return 1;
-  if (/^deny(?: notifications?)?$/.test(normalized)) return 2;
-  if (/^dismiss(?: notifications?)?$/.test(normalized)) return 3;
-  return Number.POSITIVE_INFINITY;
-}
-
-function isNotificationDenyLabel(value: string): boolean {
-  return Number.isFinite(notificationDenyLabelPriority(value));
-}
-
-function findNotificationDenyButton(nodes: UiNode[]): UiNode | undefined {
-  const matchingLabels = nodes.filter(node =>
-    [node.text, node.desc].some(isNotificationDenyLabel),
-  );
-  const labelPriority = (node: UiNode) =>
-    Math.min(notificationDenyLabelPriority(node.text), notificationDenyLabelPriority(node.desc));
-  const area = (node: UiNode) =>
-    Math.max(0, node.bounds[2] - node.bounds[0]) *
-    Math.max(0, node.bounds[3] - node.bounds[1]);
-  matchingLabels.sort((a, b) =>
-    labelPriority(a) - labelPriority(b) ||
-    Number(b.clickable) - Number(a.clickable) ||
-    area(b) - area(a),
-  );
-  const labelNode = matchingLabels[0];
-  if (!labelNode || labelNode.clickable) return labelNode;
-
-  const [left, top, right, bottom] = labelNode.bounds;
-  const x = Math.round((left + right) / 2);
-  const y = Math.round((top + bottom) / 2);
-  const clickableParent = nodes
-    .filter(node =>
-      node.clickable &&
-      x >= node.bounds[0] && x <= node.bounds[2] &&
-      y >= node.bounds[1] && y <= node.bounds[3],
-    )
-    .sort((a, b) => area(a) - area(b))[0];
-  return clickableParent ?? labelNode;
-}
+import {
+  tapSnapchatNotificationPermissionIfPresent,
+  type SnapchatNotificationPopupTapResult,
+} from "./dismissSnapchatNotificationPermission";
 
 export type SnapchatStartupPopupTapResult =
-  | "not-present"
-  | "tapped"
-  | "button-missing"
-  | "aborted";
+  SnapchatNotificationPopupTapResult;
 
 function isVerifyEmailAccountPopup(state: UiState): boolean {
   const visibleText = state.nodes
@@ -148,22 +69,8 @@ export async function tapSnapchatStartupPopupIfPresent(
 ): Promise<SnapchatStartupPopupTapResult> {
   if (context.isAborted()) return "aborted";
 
-  if (isSnapchatNotificationPermissionDialog(state)) {
-    const denyButton = findNotificationDenyButton(state.nodes);
-    if (!denyButton) return "button-missing";
-
-    const buttonLabel = [denyButton.text, denyButton.desc]
-      .map(value => value.trim())
-      .find(Boolean) ?? "Deny";
-    context.onLog(
-      `Snapchat startup: notification permission dialog found; tapping its "${buttonLabel}" denial button before account and banner checks.`,
-    );
-    if (!await tapNode(context, denyButton, "deny Snapchat notification permission", 0, true)) {
-      return "aborted";
-    }
-    context.onLog(`Snapchat startup: tapped "${buttonLabel}"; continuing.`);
-    return "tapped";
-  }
+  const notificationResult = await tapSnapchatNotificationPermissionIfPresent(context, state);
+  if (notificationResult !== "not-present") return notificationResult;
 
   if (isVerifyEmailAccountPopup(state)) {
     return dismissVerifyEmailAccountPopup(context);
