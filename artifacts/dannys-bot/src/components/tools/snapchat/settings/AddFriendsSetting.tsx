@@ -103,20 +103,6 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
             onChange={onUpdate}
           />
           <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-            <label
-              className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground cursor-pointer select-none"
-              title="Spread this execution's total Add count across multiple sessions between other Snapchat tools."
-            >
-              <input
-                type="checkbox"
-                checked={value.splitAdds === true}
-                onChange={event => onUpdate({ splitAdds: event.target.checked })}
-                disabled={loading || !value.enabled}
-                className="h-3 w-3 accent-primary"
-                data-testid="checkbox-split-adds"
-              />
-              Split Adds
-            </label>
             <label className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground cursor-pointer select-none">
               <input type="checkbox" checked={value.maxFollowsEnabled ?? false}
                 onChange={event => onUpdate({ maxFollowsEnabled: event.target.checked })}
@@ -156,6 +142,20 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
       childrenBelow={
         <div id={additionalOptionsId} hidden={!showAdditionalOptions} className="ml-[163px] min-w-0">
           <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+            <label
+              className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none"
+              title="Spread this execution's total Add count across multiple sessions between other Snapchat tools."
+            >
+              <input
+                type="checkbox"
+                checked={value.splitAdds === true}
+                onChange={event => onUpdate({ splitAdds: event.target.checked })}
+                disabled={loading || !value.enabled}
+                className="h-3 w-3 accent-primary"
+                data-testid="checkbox-split-adds"
+              />
+              Split Adds
+            </label>
             <label className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none">
               <input
                 type="checkbox"
