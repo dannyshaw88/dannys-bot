@@ -79,6 +79,27 @@ let isQuitting = false;
 
 let splashWin: BrowserWindow | null = null;
 let splashIconDataUrl = "";
+type MainLoopSample = {
+  at: string;
+  timerDelayMs: number;
+  rssBytes: number;
+  heapUsedBytes: number;
+};
+const mainLoopSamples: MainLoopSample[] = [];
+let previousMainLoopTick = Date.now();
+const mainLoopSampler = setInterval(() => {
+  const now = Date.now();
+  const memory = process.memoryUsage();
+  mainLoopSamples.push({
+    at: new Date(now).toISOString(),
+    timerDelayMs: Math.max(0, now - previousMainLoopTick - 1_000),
+    rssBytes: memory.rss,
+    heapUsedBytes: memory.heapUsed,
+  });
+  previousMainLoopTick = now;
+  if (mainLoopSamples.length > 300) mainLoopSamples.shift();
+}, 1_000);
+mainLoopSampler.unref();
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -111,6 +132,53 @@ function getUserDataPath(): string {
   const p = app.getPath("userData");
   fs.mkdirSync(p, { recursive: true });
   return p;
+}
+
+function captureApiRuntimeSnapshot(): Promise<Record<string, unknown>> {
+  if (!serverPort || serverExited) {
+    return Promise.resolve({ reachable: false, reason: "API child is not running" });
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    let body = "";
+    const finish = (result: Record<string, unknown>) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const request = http.get({
+      hostname: "127.0.0.1",
+      port: serverPort,
+      path: "/api/diagnostics/snapshot",
+      timeout: 1_500,
+    }, response => {
+      response.setEncoding("utf8");
+      response.on("data", chunk => {
+        body += chunk;
+        if (body.length > 3 * 1024 * 1024) {
+          request.destroy(new Error("API runtime snapshot exceeded 3 MB"));
+        }
+      });
+      response.on("end", () => {
+        if (response.statusCode !== 200) {
+          finish({ reachable: true, statusCode: response.statusCode, reason: "Unexpected API snapshot response" });
+          return;
+        }
+        try {
+          finish({ reachable: true, ...JSON.parse(body) });
+        } catch {
+          finish({ reachable: true, reason: "API snapshot response was not valid JSON" });
+        }
+      });
+    });
+    const timer = setTimeout(() => {
+      request.destroy(new Error("API diagnostics request timed out"));
+      finish({ reachable: false, reason: "API diagnostics request timed out after 1500 ms" });
+    }, 1_600);
+    request.on("timeout", () => request.destroy(new Error("API diagnostics request timed out")));
+    request.on("error", error => finish({ reachable: false, reason: error.message }));
+  });
 }
 
 function getServerEntry(): string {
@@ -1470,9 +1538,50 @@ async function createWindow() {
         return "";
       }
     };
+    const recentMainLoopSamples = mainLoopSamples.slice();
+    const desktopProcesses = (() => {
+      try {
+        return app.getAppMetrics().map(metric => ({
+          pid: metric.pid,
+          name: metric.name ?? null,
+          serviceName: metric.serviceName ?? null,
+          cpu: {
+            percentSinceLastSample: metric.cpu.percentCPUUsage,
+            cumulativeSeconds: metric.cpu.cumulativeCPUUsage ?? null,
+          },
+          memoryMetrics: {
+            workingSetSize: metric.memory.workingSetSize ?? null,
+            peakWorkingSetSize: metric.memory.peakWorkingSetSize ?? null,
+            privateBytes: metric.memory.privateBytes ?? null,
+          },
+        }));
+      } catch (error: any) {
+        return { unavailable: error?.message ?? String(error) };
+      }
+    })();
+    const renderer = (() => {
+      try {
+        if (!win || win.isDestroyed() || win.webContents.isDestroyed()) {
+          return { available: false, reason: "main BrowserWindow is unavailable" };
+        }
+        return {
+          available: true,
+          processId: win.webContents.getOSProcessId(),
+          crashed: win.webContents.isCrashed(),
+          loading: win.webContents.isLoading(),
+          visible: win.isVisible(),
+          focused: win.isFocused(),
+        };
+      } catch (error: any) {
+        return { available: false, reason: error?.message ?? String(error) };
+      }
+    })();
+    const apiRuntime = await captureApiRuntimeSnapshot();
+    const cpuInfo = os.cpus();
     const snapshot = {
       ok: true,
       source: "electron-local",
+      formatVersion: 2,
       capturedAt: timestamp,
       app: {
         version: app.getVersion(),
@@ -1487,6 +1596,25 @@ async function createWindow() {
         uptimeSeconds: process.uptime(),
         memory: process.memoryUsage(),
       },
+      system: {
+        platform: process.platform,
+        release: os.release(),
+        arch: os.arch(),
+        cpuModel: cpuInfo[0]?.model ?? null,
+        logicalCpuCount: cpuInfo.length,
+        totalMemoryBytes: os.totalmem(),
+        freeMemoryBytes: os.freemem(),
+      },
+      desktopRuntime: {
+        mainEventLoopWindowSeconds: Math.round(recentMainLoopSamples.length),
+        mainEventLoopSamples: recentMainLoopSamples,
+        mainEventLoopMaxTimerDelayMs: recentMainLoopSamples.reduce(
+          (max, sample) => Math.max(max, sample.timerDelayMs), 0,
+        ),
+        renderer,
+        processes: desktopProcesses,
+      },
+      apiRuntime,
       paths: {
         userData: app.getPath("userData"),
         logs: _mainLogPath || null,

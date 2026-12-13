@@ -11,8 +11,8 @@ Treat the user's Windows Electron installation as a separate runtime from the Re
 
 **How to apply:** Use the supplied Windows logs for observed behavior. Before attributing that behavior to current source, verify the relevant implementation exists in `artifacts/electron/dist` and the installed app was built from it.
 
-Startup freeze diagnosis must distinguish API event-loop stalls, Electron main-process stalls, and delayed renderer responses. Keep probes single-flight and log slow responses rather than producing continuous heartbeat output. Preserve recent completed startup phases: a synchronous launch can finish before a delayed stall timer finally runs.
+Freeze diagnosis must distinguish Windows host pressure, Electron main-process stalls, renderer health, API event-loop stalls, and active per-device work. The local diagnostic export should preserve a bounded five-minute desktop timer-delay/memory history, point-in-time Electron process CPU/memory metrics, renderer status, API event-loop samples, active device cycles, and hierarchy-capture failure/coalescing counters. Keep probes bounded and avoid continuous high-volume logging.
 
-**Why:** The user reports simultaneous cycle starts freeze the software despite no CPU/RAM overload; ordinary HTTP timings alone cannot identify which process stopped responding.
+**Why:** Simultaneous device cycles can make the UI appear frozen without a process crash; ordinary HTTP timings and current process memory cannot show whether the Windows renderer, Electron main loop, API loop, or device capture workload stalled.
 
-**How to apply:** Correlate device-specific phase start/end durations with desktop and API stall markers in the Windows session logs. Diagnostics must not stagger starts or change automation behaviour merely to hide the issue.
+**How to apply:** Correlate sampled process health and event-loop timing with active cycles and per-device capture counts. Diagnostics must not stagger starts or change automation behaviour merely to hide the issue.

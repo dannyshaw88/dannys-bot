@@ -1295,7 +1295,7 @@ export function SettingsPage() {
               <h3 className="text-base font-semibold">Diagnostics</h3>
             </div>
             <p className="text-sm text-muted-foreground mb-4">
-              Download a runtime snapshot when the app starts lagging. This captures the current process, memory, platform, and runtime state without including credentials or database contents.
+              Capture recent desktop responsiveness, Windows memory, Electron process health, API event-loop samples, active phone cycles, and per-phone screen-capture failures. Credentials and database contents are not included.
             </p>
             <Button variant="outline" disabled={snapshotCreating} onClick={createDiagnosticSnapshot}>
               {snapshotCreating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}

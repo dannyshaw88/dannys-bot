@@ -1737,12 +1737,31 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     res.json({
       ok: true,
       ...getRuntimeSnapshot(),
+      mobile: {
+        activeCycles: [...automationCycleInProgress].map(serial => ({
+          serial,
+          cycleId: automationCycleCurrentId.get(serial) ?? null,
+          slotIndex: automationCycleActiveSlot.get(serial) ?? null,
+        })),
+        uiHierarchy: android.getUiDumpRuntimeSnapshot(),
+      },
     });
   });
   app.post("/api/diagnostics/snapshot", (_req: Request, res: Response) => {
     logger.info("[diagnostics] runtime snapshot download requested");
     const filename = `aura-diagnostic-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    const content = JSON.stringify({ ok: true, ...getRuntimeSnapshot() }, null, 2);
+    const content = JSON.stringify({
+      ok: true,
+      ...getRuntimeSnapshot(),
+      mobile: {
+        activeCycles: [...automationCycleInProgress].map(serial => ({
+          serial,
+          cycleId: automationCycleCurrentId.get(serial) ?? null,
+          slotIndex: automationCycleActiveSlot.get(serial) ?? null,
+        })),
+        uiHierarchy: android.getUiDumpRuntimeSnapshot(),
+      },
+    }, null, 2);
     res
       .status(200)
       .setHeader("Content-Type", "application/json; charset=utf-8")

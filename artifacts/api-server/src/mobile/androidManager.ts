@@ -59,6 +59,44 @@ const whatsappPhonebookCache = new Map<string, {
 const lastUiDumpDriverFallbackAt = new Map<string, number>();
 const uiDumpDriverPreferred = new Set<string>();
 const uiDumpShellKilledUntil = new Map<string, number>();
+type UiDumpDeviceRuntime = {
+  requests: number;
+  coalescedRequests: number;
+  shellCaptures: number;
+  androidKilledCaptures: number;
+  cooldownSkips: number;
+  driverFallbacks: number;
+  active: boolean;
+  lastStartedAt: string | null;
+  lastCompletedAt: string | null;
+  lastDurationMs: number | null;
+  lastResult: "complete" | "empty" | null;
+};
+const uiDumpRuntimeBySerial = new Map<string, UiDumpDeviceRuntime>();
+
+function uiDumpRuntime(serial: string): UiDumpDeviceRuntime {
+  let stats = uiDumpRuntimeBySerial.get(serial);
+  if (!stats) {
+    stats = {
+      requests: 0, coalescedRequests: 0, shellCaptures: 0,
+      androidKilledCaptures: 0, cooldownSkips: 0, driverFallbacks: 0,
+      active: false, lastStartedAt: null, lastCompletedAt: null,
+      lastDurationMs: null, lastResult: null,
+    };
+    uiDumpRuntimeBySerial.set(serial, stats);
+  }
+  return stats;
+}
+
+export function getUiDumpRuntimeSnapshot() {
+  return {
+    processUptimeSeconds: Math.round(process.uptime()),
+    devices: [...uiDumpRuntimeBySerial.entries()].map(([serial, stats]) => ({
+      serial,
+      ...stats,
+    })),
+  };
+}
 // A cycle can reach the same screen through overlapping checks. Each dump
 // writes the same fixed remote and host paths, so parallel requests on one
 // phone both waste device work and race while pulling the XML. Share that
@@ -13650,11 +13688,13 @@ async function _uiDumpOnce(
     ["-s", serial, "shell", `rm -f ${tmpDev}; uiautomator dump ${tmpDev}`],
     9000,
   );
+  uiDumpRuntime(serial).shellCaptures++;
   if (dumpResult.exitCode === 137) {
     // Android has explicitly killed the hierarchy process. Repeating the
     // expensive shell dump immediately only adds load to an already-busy
     // phone; temporarily fail closed and let the driver fallback have a turn.
     uiDumpShellKilledUntil.set(serial, Date.now() + 3_000);
+    uiDumpRuntime(serial).androidKilledCaptures++;
   } else if (dumpResult.ok) {
     uiDumpShellKilledUntil.delete(serial);
   }
@@ -13698,6 +13738,7 @@ async function _uiDumpUnshared(
     : undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (Date.now() < (uiDumpShellKilledUntil.get(serial) ?? 0)) {
+      uiDumpRuntime(serial).cooldownSkips++;
       report?.("Skipping repeated shell hierarchy capture after Android killed the previous dump");
       break;
     }
@@ -13722,10 +13763,12 @@ async function _uiDumpUnshared(
   // shell dump produced nothing at all, so it cannot mask a partial tree.
   const lastFallbackAt = lastUiDumpDriverFallbackAt.get(serial) ?? 0;
   if (Date.now() - lastFallbackAt < 3_000) {
+    uiDumpRuntime(serial).cooldownSkips++;
     report?.("Skipping repeated UiAutomator2 fallback during the device dump cooldown");
     return "";
   }
   lastUiDumpDriverFallbackAt.set(serial, Date.now());
+  uiDumpRuntime(serial).driverFallbacks++;
   const driverXml = await uiautomator2DumpHierarchy(serial);
   if (driverXml.includes("</hierarchy>")) {
     recorder.addDump(serial, driverXml);
@@ -13748,18 +13791,29 @@ async function _uiDump(
   serial: string,
   onDiagnostic?: (message: string) => void,
 ): Promise<string> {
+  const stats = uiDumpRuntime(serial);
+  stats.requests++;
   const key = `${adb}\u0000${serial}`;
   const existing = uiDumpInFlight.get(key);
   if (existing) {
+    stats.coalescedRequests++;
     onDiagnostic?.("Joined an in-progress UI hierarchy capture for this device");
     return existing;
   }
 
+  const startedAt = Date.now();
+  stats.active = true;
+  stats.lastStartedAt = new Date(startedAt).toISOString();
   const current = _uiDumpUnshared(adb, serial, onDiagnostic);
   uiDumpInFlight.set(key, current);
   try {
-    return await current;
+    const xml = await current;
+    stats.lastResult = xml.includes("</hierarchy>") ? "complete" : "empty";
+    return xml;
   } finally {
+    stats.active = false;
+    stats.lastCompletedAt = new Date().toISOString();
+    stats.lastDurationMs = Date.now() - startedAt;
     if (uiDumpInFlight.get(key) === current) uiDumpInFlight.delete(key);
   }
 }
