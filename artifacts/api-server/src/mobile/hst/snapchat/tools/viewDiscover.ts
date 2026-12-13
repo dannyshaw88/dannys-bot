@@ -205,8 +205,22 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
         context.onLog("View Discover stopped: no live scrollable area containing a large Discover tile was found.");
         break;
       }
+      // Keep both swipe endpoints well inside Snapchat's content area. Device
+      // gesture-navigation zones can be much taller on some Android builds than
+      // the generic swipe clamp; starting near the bottom can send the phone Home.
+      const gestureBounds: [number, number, number, number] = [
+        Math.max(scrollBounds[0] + 1, Math.round(screenWidth * 0.1)),
+        Math.max(scrollBounds[1] + 1, Math.round(screenHeight * 0.18)),
+        Math.min(scrollBounds[2] - 1, Math.round(screenWidth * 0.9)),
+        Math.min(scrollBounds[3] - 1, Math.round(screenHeight * 0.72)),
+      ];
+      if (gestureBounds[2] - gestureBounds[0] < 3 || gestureBounds[3] - gestureBounds[1] < screenHeight * 0.2) {
+        stopReason = "safe Discover swipe area was too small";
+        context.onLog("View Discover stopped: the live Discover list has no safe interior area for scrolling.");
+        break;
+      }
       const beforePosition = discoverPagePositionSignature(beforeScroll.nodes, screenWidth, screenHeight);
-      if (!await swipeByDeviceGesture(context, "View Discover", "Discover page", scrollBounds, "up")) {
+      if (!await swipeByDeviceGesture(context, "View Discover", "Discover page", gestureBounds, "up")) {
         stopReason = "page scroll could not be performed";
         break;
       }

@@ -32,3 +32,9 @@ The same media-layer resource IDs can occur on individual Discover tiles. Requir
 **Why:** A later run still stopped on the Stories page after scrolling, indicating a tile-sized layer could be overriding the page detector.
 
 **How to apply:** When the accessibility tree contains tile cards, do not classify a tile-sized image/media layer as the full-screen viewer.
+
+Discover page swipes must stay in a conservative interior of the live scroll container, not merely clamp to the container edge. On devices with larger-than-expected system gesture zones, a lower-edge scroll can leave Snapchat and open Android Home.
+
+**Why:** A real run returned from its first tile, then the one requested upward page swipe landed on Android Home and aborted before another tile.
+
+**How to apply:** Use the detected scrollable container, inset horizontally, and constrain vertical swipe endpoints to the central content band before dispatching the saved My Device gesture.

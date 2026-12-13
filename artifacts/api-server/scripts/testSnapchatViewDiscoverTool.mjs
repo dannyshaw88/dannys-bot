@@ -177,7 +177,7 @@ try {
   assert.deepEqual(fixture.swipes[0], {
     toolName: "View Discover",
     surfaceName: "Discover page",
-    bounds: [0, 269, 1080, 2179],
+    bounds: [108, 443, 972, 1771],
     fromStories: true,
   });
   assert.deepEqual(fixture.scrollRanges, [[2, 2], [1, 10]],

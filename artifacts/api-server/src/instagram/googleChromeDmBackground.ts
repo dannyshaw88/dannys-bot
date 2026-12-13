@@ -78,16 +78,22 @@ export async function installGoogleChromeDmBackgroundVisibility(page: Page, prof
 /** Select the recipient tab without restoring a minimized Windows window. */
 export async function selectGoogleChromeDmTab(page: Page, profileId?: number): Promise<"minimized" | "selected" | "background"> {
   await enableTargetFocus(page, profileId);
-  const client = await page.createCDPSession();
+  const browserClient = await page.browser().target().createCDPSession();
+  const targetId = (page.target() as any)._targetId as string | undefined;
   try {
-    // Query the window belonging to this target, not an arbitrary Chrome window.
-    // If its state cannot be read, do not risk raising it.
-    const window = await client.send("Browser.getWindowForTarget").catch(() => null);
+    if (!targetId) throw new Error("The recipient tab target ID is unavailable.");
+    // Browser window state is a browser-level CDP command; sending it over the
+    // page target session can fail and silently leave the Followers tab selected.
+    const window = await browserClient.send("Browser.getWindowForTarget", { targetId }).catch(() => null);
+    // Activate the specific target even when its native window is minimized or
+    // its state cannot be read. Target.activateTarget selects the tab without
+    // explicitly restoring the user's Chrome window.
+    await browserClient.send("Target.activateTarget", { targetId });
     if (!window) return "background";
     if (window.bounds.windowState === "minimized") return "minimized";
     await page.bringToFront();
     return "selected";
   } finally {
-    await client.detach();
+    await browserClient.detach();
   }
 }
