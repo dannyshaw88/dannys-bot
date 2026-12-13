@@ -509,6 +509,27 @@ const {
   rows = [];
   headings = [];
   buttons = [close];
+  panel.innerText =
+    "Victoria Quinlan Victoria Quinlan You’re not friends on Facebook. Lives in Saint Petersburg, Florida.";
+  delete composer.__auraDmEmptySince;
+  assert.equal(inspect(composer, "Victoria Quinlan"), false,
+    "the non-friend profile intro must remain settled before it is accepted as an empty chat");
+  composer.__auraDmEmptySince = Date.now() - 2500;
+  assert.equal(inspect(composer, "Victoria Quinlan"), "empty",
+    "recognize the group-member chat's repeated recipient profile card and non-friend intro");
+  rows = [row("Earlier message")];
+  assert.equal(inspect(composer, "Victoria Quinlan"), "existing",
+    "a previous message still takes precedence over the non-friend profile intro");
+  rows = [];
+  composer.innerText = "Draft not sent";
+  delete composer.__auraDmEmptySince;
+  assert.equal(inspect(composer, "Victoria Quinlan"), false,
+    "a composer containing a draft must not be classified as an empty thread");
+  delete composer.innerText;
+  console.log("PASS: group-member profile-intro cards identify settled empty chats without overriding history or drafts.");
+  rows = [];
+  headings = [];
+  buttons = [close];
   panel.innerText = "Haven rose 1.3K people follow this Model. When you send a message, Haven rose will see your public info.";
   rows = [row("Previous conversation message")];
   assert.equal(inspect(composer, "Haven rose"), "existing",

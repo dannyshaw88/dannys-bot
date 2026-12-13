@@ -246,6 +246,30 @@ export function inspectGoogleChromeDmHistory(
   const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
     .replace(/\s+/g, " ").trim().toLowerCase();
   const expected = normalize(expectedName);
+  const normalizedPanelText = normalize(text);
+  const escapedExpected = expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const recipientMentions = expected
+    ? (normalizedPanelText.match(new RegExp(`(?:^|\\s)${escapedExpected}(?=$|\\s)`, "g")) ?? []).length
+    : 0;
+  const composerDraft = String(
+    element.value ?? element.innerText ?? element.textContent ?? "",
+  ).replace(/\s+/g, " ").trim();
+  const hasNonFriendProfileIntro =
+    /\byou(?:'|’)re not friends on facebook\b/i.test(text) &&
+    /\blives in\s+[\p{L}\d]/iu.test(text);
+  if (
+    expected &&
+    recipientMentions >= 2 &&
+    hasNonFriendProfileIntro &&
+    !composerDraft
+  ) {
+    // Facebook's compact group-member chat uses a profile intro card instead
+    // of either the public-info notice or the encryption notice. The repeated
+    // exact recipient name ties that card to this verified composer; message
+    // rows and loading state were already checked above.
+    element.__auraDmEmptySince ??= Date.now();
+    return Date.now() - element.__auraDmEmptySince >= 2000 ? "empty" : false;
+  }
   const recipientHeadings = (Array.from(chatPanel.querySelectorAll(
     "h1,h2,h3,h4,h5,h6,[role='heading']",
   )) as any[]).filter((node: any) => visible(node) &&

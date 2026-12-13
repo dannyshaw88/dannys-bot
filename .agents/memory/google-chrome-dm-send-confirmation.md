@@ -14,6 +14,6 @@ description: Durable rules for confirming a sent DM in the standalone Google Chr
 - **Why:** the offline fixture calls these functions in-process, so helper-based versions passed every test while being guaranteed to throw `ReferenceError` inside the real browser frame.
 - **How to apply:** keep browser functions self-contained (inline the helpers), and keep the detached-function guard in the Send DMs test that rebuilds each function with `new Function("return (" + fn.toString() + ")")()` before calling it.
 
-- Facebook's newer profile-launched empty chat uses a second visible recipient heading and a "Learn more about end-to-end encryption" control instead of the older new-message notice; only accept it as empty after settling and when no message rows exist.
-- **Why:** the newer Messenger panel caused valid first-time recipients to remain unclassified, so the safety check skipped before typing.
-- **How to apply:** preserve message-row detection as higher priority, require both exact structural markers in the same chat, and keep all other unknown states fail-closed.
+- Facebook's profile-launched empty chat may use a second recipient heading plus the end-to-end-encryption control, or a compact group-member intro with the recipient named twice, “You're not friends on Facebook,” and “Lives in …”. Accept either only after settling, with no message rows, loading state, or composer draft.
+- **Why:** the compact group-member panel reached the recipient and composer but stayed unclassified, so the safety gate skipped before typing.
+- **How to apply:** keep message-row detection first, match the repeated exact recipient inside that composer's own panel, and require the full profile-intro markers before treating it as empty. Keep other unknown states fail-closed.
