@@ -101,6 +101,11 @@ The code handles all coordinate differences in software — `rescaleForDevice()`
   `artifacts/api-server/src/mobile/hst/snapchat/tools/viewDiscover.ts`.
   Do not change it as collateral while editing another tool. Changes to shared
   helpers that Discover uses must preserve and run `test:snapchat-view-discover`.
+- Keep Snapchat slot-account verification in the runner's scheduled cycle:
+  append it after activated tools when Shuffle is off, and include it in the
+  shuffled entries when Shuffle is on. Run it once per cycle; after a matching
+  account or successful switch, continue remaining tools. Do not restore it as
+  a pre-dispatch gate.
 
 ---
 

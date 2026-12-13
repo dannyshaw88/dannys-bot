@@ -14,6 +14,7 @@ import { runViewDiscover } from "./tools/viewDiscover";
 import { withSnapchatContext } from "./runtime";
 
 type SnapchatToolEntry = {
+  kind: "tool";
   key: SnapchatRunnableToolKey;
   name: string;
   settings: {
@@ -24,6 +25,14 @@ type SnapchatToolEntry = {
   };
   run: () => Promise<void | UploadSnapResult | UploadVideoResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked">;
 };
+
+type SnapchatAccountCheckEntry = {
+  kind: "account-check";
+  name: "Verify Snapchat account";
+  run: () => Promise<boolean>;
+};
+
+type SnapchatCycleEntry = SnapchatToolEntry | SnapchatAccountCheckEntry;
 
 function formatFriendCooldownTime(timestamp: number): string {
   const date = new Date(timestamp);
@@ -70,21 +79,14 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     return;
   }
 
-  const accountConfirmed = await timeStartupPhase(context.serial, "snapchat-account-verification", () => ensureSnapchatAccount(context, startupPopupResult === "tapped"));
-  context.onLog(`Snapchat account verification result: ${accountConfirmed ? "confirmed" : "not-confirmed"}; target=@${context.targetUsername?.trim() || "missing"}.`);
-  if (!accountConfirmed) {
-    context.onLog("Snapchat tool dispatcher skipped because the configured slot account was not confirmed.");
-    return;
-  }
-
   const toolList: SnapchatToolEntry[] = [
-    { key: "uploadSnap", name: "Upload a Snap", settings: context.tools.uploadSnap, run: () => runUploadSnap(context) },
-    { key: "uploadVideo", name: "Upload a Video", settings: context.tools.uploadVideo, run: () => runUploadVideo(context) },
-    { key: "addFriends", name: "Add Friends", settings: context.tools.addFriends, run: () => runAddFriends(context) },
-    { key: "replyUnreadChats", name: "Reply to Unread Chats", settings: context.tools.replyUnreadChats, run: () => runReplyUnreadChats(context) },
-    { key: "viewStories", name: "View Spotlights", settings: context.tools.viewStories, run: () => runViewSpotlights(context) },
-    { key: "viewDiscover", name: "View Discover", settings: context.tools.viewDiscover, run: () => runViewDiscover(context) },
-    { key: "viewSnaps", name: "View Snaps", settings: context.tools.viewSnaps, run: () => runViewSnaps(context) },
+    { kind: "tool", key: "uploadSnap", name: "Upload a Snap", settings: context.tools.uploadSnap, run: () => runUploadSnap(context) },
+    { kind: "tool", key: "uploadVideo", name: "Upload a Video", settings: context.tools.uploadVideo, run: () => runUploadVideo(context) },
+    { kind: "tool", key: "addFriends", name: "Add Friends", settings: context.tools.addFriends, run: () => runAddFriends(context) },
+    { kind: "tool", key: "replyUnreadChats", name: "Reply to Unread Chats", settings: context.tools.replyUnreadChats, run: () => runReplyUnreadChats(context) },
+    { kind: "tool", key: "viewStories", name: "View Spotlights", settings: context.tools.viewStories, run: () => runViewSpotlights(context) },
+    { kind: "tool", key: "viewDiscover", name: "View Discover", settings: context.tools.viewDiscover, run: () => runViewDiscover(context) },
+    { kind: "tool", key: "viewSnaps", name: "View Snaps", settings: context.tools.viewSnaps, run: () => runViewSnaps(context) },
   ];
 
   let friendRequestCooldownTriggered = false;
@@ -120,17 +122,41 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     return activated;
   });
 
+  const accountCheck: SnapchatAccountCheckEntry = {
+    kind: "account-check",
+    name: "Verify Snapchat account",
+    run: () =>
+      timeStartupPhase(
+        context.serial,
+        "snapchat-account-verification",
+        () => ensureSnapchatAccount(context, startupPopupResult === "tapped"),
+      ),
+  };
+  const orderedEntries: SnapchatCycleEntry[] = [...orderedTools, accountCheck];
   if (context.tools.shuffleToolOrder) {
-    for (let index = orderedTools.length - 1; index > 0; index--) {
+    for (let index = orderedEntries.length - 1; index > 0; index--) {
       const swapIndex = Math.floor(Math.random() * (index + 1));
-      [orderedTools[index], orderedTools[swapIndex]] = [orderedTools[swapIndex], orderedTools[index]];
+      [orderedEntries[index], orderedEntries[swapIndex]] = [orderedEntries[swapIndex], orderedEntries[index]];
     }
-    context.onLog(`Snapchat tool order shuffled: ${orderedTools.length ? orderedTools.map(tool => tool.name).join(" → ") : "(no tools activated)"}`);
+    context.onLog(`Snapchat tool order shuffled: ${orderedEntries.map(entry => entry.name).join(" → ")}`);
+  } else {
+    context.onLog(`Snapchat tool order: scheduled tools first, account verification last (${orderedEntries.map(entry => entry.name).join(" → ")}).`);
   }
 
-  for (let index = 0; index < orderedTools.length; index++) {
-    const tool = orderedTools[index];
+  for (let index = 0; index < orderedEntries.length; index++) {
+    const entry = orderedEntries[index];
     if (context.isAborted()) return;
+    if (entry.kind === "account-check") {
+      const accountConfirmed = await entry.run();
+      context.onLog(`Snapchat account verification result: ${accountConfirmed ? "confirmed" : "not-confirmed"}; target=@${context.targetUsername?.trim() || "missing"}.`);
+      if (!accountConfirmed) {
+        context.onLog("Snapchat tool dispatcher stopped because the configured slot account could not be confirmed or switched.");
+        return;
+      }
+      continue;
+    }
+
+    const tool = entry;
     if (context.getToolEnabled) {
       let latestEnabled: boolean | null = null;
       try {

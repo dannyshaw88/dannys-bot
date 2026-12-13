@@ -112,7 +112,14 @@ try {
       export async function closeAddFriendsPanel() { return true; }
     `,
     "./navigation/ensureSnapchatAccount": `
-      export async function ensureSnapchatAccount() { return true; }
+      export async function ensureSnapchatAccount() {
+        globalThis.__snapchatRunnerCalls.push("account-check");
+        if (globalThis.__snapchatAccountMode === "switch") {
+          globalThis.__snapchatRunnerCalls.push("account-switched");
+          return true;
+        }
+        return globalThis.__snapchatAccountMode !== "fail";
+      }
     `,
     "./navigation/dismissNotificationPermission": `
       export async function dismissSnapchatStartupPopup() { return "not-found"; }
@@ -147,6 +154,9 @@ try {
     "./tools/viewSpotlights": `
       export async function runViewSpotlights() { globalThis.__snapchatRunnerCalls.push("viewStories"); }
     `,
+    "./tools/viewDiscover": `
+      export async function runViewDiscover() { globalThis.__snapchatRunnerCalls.push("viewDiscover"); }
+    `,
     "./runtime": `
       export async function withSnapchatContext(_context, operation) { return operation(); }
     `,
@@ -166,6 +176,7 @@ try {
       acceptFriends: activeTool,
       replyUnreadChats: activeTool,
       viewStories: activeTool,
+      viewDiscover: activeTool,
       viewSnaps: activeTool,
       shuffleToolOrder: false,
     },
@@ -179,12 +190,14 @@ try {
     "restore-camera",
     "uploadVideo",
     "addFriends",
-    "acceptFriends",
     "replyUnreadChats",
     "restore-camera",
     "viewStories",
     "restore-camera",
+    "viewDiscover",
+    "restore-camera",
     "viewSnaps",
+    "account-check",
   ];
   await runnerModule.runSnapchatTools(runnerContext);
   assert.deepEqual(globalThis.__snapchatRunnerCalls, expectedToolSequence);
@@ -195,12 +208,56 @@ try {
   await runnerModule.runSnapchatTools(runnerContext);
   assert.deepEqual(globalThis.__snapchatRunnerCalls, expectedToolSequence);
   assert(runnerLogs.some(message => message.includes("continuing with scheduled tools")));
-  console.log("PASS: failed Upload a Snap restores Camera when possible and still dispatches later tools if recovery fails.");
+
+  // With shuffle enabled, put account verification after the first two tools.
+  // A successful switch must not discard the remaining shuffled tools.
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatRestoreOkay = true;
+  globalThis.__snapchatAccountMode = "switch";
+  runnerContext.tools.shuffleToolOrder = true;
+  runnerContext.tools.uploadSnap = { ...activeTool, directoryPath: "/snap-images" };
+  runnerContext.tools.uploadVideo = { ...activeTool, directoryPath: "/snap-videos" };
+  const originalRandom = Math.random;
+  let randomDraw = 0;
+  Math.random = () => {
+    const draw = randomDraw++;
+    if (draw < 14) return 0.5; // activation chances for seven enabled tools
+    if (draw === 14) return 0.25; // move account verification into position 2
+    return 0.999; // preserve the remaining order
+  };
+  try {
+    await runnerModule.runSnapchatTools(runnerContext);
+  } finally {
+    Math.random = originalRandom;
+  }
+  const shuffledExecutions = globalThis.__snapchatRunnerCalls.filter(call => call !== "restore-camera");
+  assert.deepEqual(shuffledExecutions, [
+    "uploadSnap",
+    "uploadVideo",
+    "account-check",
+    "account-switched",
+    "replyUnreadChats",
+    "viewStories",
+    "viewDiscover",
+    "viewSnaps",
+    "addFriends",
+  ]);
+
+  // An unresolved identity check must stop the tools that would otherwise run
+  // under an unconfirmed account.
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatAccountMode = "fail";
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
+  assert.equal(globalThis.__snapchatRunnerCalls.includes("account-switched"), false);
+  assert.equal(globalThis.__snapchatRunnerCalls.at(-1), "account-check");
+  console.log("PASS: account verification follows shuffled tool order, a confirmed switch continues remaining tools, an unconfirmed check stops dispatch, and tool failures still recover.");
 } finally {
   delete globalThis.__snapchatRecoveryStates;
   delete globalThis.__snapchatRecoveryLastState;
   delete globalThis.__snapchatRecoveryTaps;
   delete globalThis.__snapchatRunnerCalls;
   delete globalThis.__snapchatRestoreOkay;
+  delete globalThis.__snapchatAccountMode;
   await fs.rm(directory, { recursive: true, force: true });
 }
