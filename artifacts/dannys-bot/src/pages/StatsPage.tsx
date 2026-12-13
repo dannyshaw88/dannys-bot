@@ -19,10 +19,10 @@ import {
   PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
 import {
-  User, Heart, MessageCircle, Eye, UserPlus, UserMinus, Mail, Activity,
+  User, Heart, MessageCircle, UserPlus, UserMinus, Mail, Activity,
   Settings2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Fingerprint, ImagePlus,
   BarChart2, Zap, Send, Repeat2, ShieldAlert, PhoneOff, Lock, Flag, Shield,
-  Smartphone, Clapperboard, BookOpen, Bookmark,
+  Smartphone, Clapperboard, BookOpen, Bookmark, Compass,
 } from "lucide-react";
 import { FaInstagram, FaSnapchatGhost } from "react-icons/fa";
 import { type Profile, type Tool } from "@shared/schema";
@@ -154,20 +154,20 @@ function ProfileStatsRow({
 
 // ─── Phone Farm tab ───────────────────────────────────────────────────────────
 
-const FARM_STAT_LABELS: { key: string; label: string; icon: React.ReactNode; color: string; showEye?: boolean }[] = [
+const FARM_STAT_LABELS: { key: string; label: string; icon: React.ReactNode; color: string }[] = [
   { key: "session_tool",    label: "Session",  icon: <Fingerprint className="w-3 h-3" />, color: "text-cyan-500" },
   { key: "trustscore",      label: "Trust Score",    icon: <Shield className="w-3 h-3" />,      color: "text-indigo-500" },
   { key: "cycles",          label: "Cycles",         icon: <Activity className="w-3 h-3" />,   color: "text-cyan-500" },
   { key: "likes",           label: "Likes",          icon: <Heart className="w-3 h-3" fill="currentColor" />, color: "text-red-500" },
   { key: "follows",         label: "Follows",        icon: <UserPlus className="w-3 h-3" />,    color: "text-blue-500" },
-  { key: "stories",         label: "Stories",        icon: <BookOpen className="w-3 h-3" />,    color: "text-indigo-500", showEye: true },
+  { key: "stories",         label: "Stories Viewed", icon: <BookOpen className="w-3 h-3" />,   color: "text-indigo-500" },
   { key: "dms",             label: "DMs",            icon: <Mail className="w-3 h-3" />,        color: "text-violet-500" },
   { key: "posts",           label: "Posts",          icon: <ImagePlus className="w-3 h-3" />,  color: "text-fuchsia-500" },
    { key: "feed_shares",     label: "Shares",         icon: <Send className="w-3 h-3" />,        color: "text-amber-500" },
   { key: "saves",           label: "Saves",           icon: <Bookmark className="w-3 h-3 fill-current" />,   color: "text-black" },
-  { key: "reel_scrolls",   label: "Reel",           icon: <Clapperboard className="w-3 h-3" />, color: "text-purple-500", showEye: true },
-  { key: "feed_scrolls",   label: "Feed",           icon: <BarChart2 className="w-3 h-3" />,   color: "text-teal-500",   showEye: true },
-  { key: "explore_scrolls", label: "Explore",        icon: <Activity className="w-3 h-3" />,    color: "text-orange-500", showEye: true },
+  { key: "reel_scrolls",   label: "Reels Viewed",   icon: <Clapperboard className="w-3 h-3" />, color: "text-purple-500" },
+  { key: "feed_scrolls",   label: "Feed Views",     icon: <BarChart2 className="w-3 h-3" />,   color: "text-teal-500" },
+  { key: "explore_scrolls", label: "Explore Views",  icon: <Activity className="w-3 h-3" />,    color: "text-orange-500" },
 ];
 
 const SNAPCHAT_FARM_STAT_LABELS: typeof FARM_STAT_LABELS = [
@@ -180,11 +180,11 @@ const SNAPCHAT_FARM_STAT_LABELS: typeof FARM_STAT_LABELS = [
   { key: "snapchat_replies", label: "Chat Replies", icon: <Mail className="w-3 h-3" />, color: "text-violet-500" },
   { key: "snapchat_links_sent", label: "Links Sent", icon: <Send className="w-3 h-3" />, color: "text-fuchsia-500" },
   { key: "snapchat_uploads", label: "Snaps Uploaded", icon: <ImagePlus className="w-3 h-3" />, color: "text-yellow-500" },
-  { key: "snapchat_spotlights", label: "Spotlights", icon: <Eye className="w-3 h-3" />, color: "text-purple-500", showEye: true },
+  { key: "snapchat_spotlights", label: "Spotlights Viewed", icon: <Clapperboard className="w-3 h-3" />, color: "text-purple-500" },
   { key: "snapchat_spotlight_likes", label: "Spotlight Likes", icon: <Heart className="w-3 h-3" />, color: "text-rose-500" },
-  { key: "snapchat_discoveries", label: "Discover Viewed", icon: <Eye className="w-3 h-3" />, color: "text-blue-500", showEye: true },
+  { key: "snapchat_discoveries", label: "Discover Viewed", icon: <Compass className="w-3 h-3" />, color: "text-blue-500" },
   { key: "snapchat_discover_likes", label: "Discover Likes", icon: <Heart className="w-3 h-3" />, color: "text-rose-500" },
-  { key: "snapchat_snaps", label: "Snaps Viewed", icon: <BookOpen className="w-3 h-3" />, color: "text-indigo-500", showEye: true },
+  { key: "snapchat_snaps", label: "Snaps Viewed", icon: <BookOpen className="w-3 h-3" />, color: "text-indigo-500" },
 ];
 
 const FARM_DEFAULT_COL_WIDTHS: Record<string, number> = {
@@ -1601,7 +1601,6 @@ function PhoneFarmTab({ platform }: { platform: "instagram" | "snapchat" }) {
                     >
                       <span className={`inline-flex items-center gap-1 ${s.color}`}>
                         {s.icon} {s.label}
-                        {s.showEye && <Eye className="w-3 h-3 opacity-70" />}
                       </span>
                     </th>
                   );
