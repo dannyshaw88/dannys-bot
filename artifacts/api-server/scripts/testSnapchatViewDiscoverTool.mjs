@@ -180,8 +180,8 @@ try {
     bounds: [0, 269, 1080, 2179],
     fromStories: true,
   });
-  assert.deepEqual(fixture.scrollRanges, [[2, 2], [1, 10]],
-    "the amount is configured, and between-tile page scroll count is randomized from one to ten");
+  assert.deepEqual(fixture.scrollRanges, [[2, 2], [1, 5]],
+    "the amount is configured, and between-tile page scroll count is randomized from one to five");
   assert.deepEqual(fixture.backKeys, [4, 4], "one Android Back press returns from each viewer");
   assert.deepEqual(metrics, [
     "snapchat_discoveries",
@@ -300,7 +300,7 @@ try {
   assert.equal(swipeCall[4], 270);
   assert.equal(swipeCall[6], false);
 
-  console.log("PASS: View Discover selects large tiles, returns to Stories once per tile, scrolls the live page 1–10 times, and skips unavailable Likes.");
+  console.log("PASS: View Discover selects large tiles, returns to Stories once per tile, scrolls the live page 1–5 times, and skips unavailable Likes.");
   console.log("PASS: Discover page swipes stay inside the live scroll area and always move upward to reveal more tiles.");
 } finally {
   Date.now = realNow;

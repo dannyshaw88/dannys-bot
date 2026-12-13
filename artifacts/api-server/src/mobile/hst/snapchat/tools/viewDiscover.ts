@@ -12,7 +12,7 @@ import { swipeByDeviceGesture } from "../navigation/swipeByDeviceGesture";
 import { dump, logAction, nodeLabel, randomCount, randomPercent, randomSeconds, tapNode } from "../runtime";
 
 const DISCOVER_SCROLL_MIN = 1;
-const DISCOVER_SCROLL_MAX = 10;
+const DISCOVER_SCROLL_MAX = 5;
 /** How long a tapped tile may take to paint its media viewer before it is not counted. */
 const DISCOVER_VIEWER_CONFIRM_MS = 8000;
 
