@@ -169,3 +169,4 @@
 - [Mirror first-frame timing](mirror-first-frame-timing.md) — spawn screenrecord before awaiting the display-readiness probe or a sleeping panel delays the first decoded frame by seconds
 - [Covered phones overnight](covered-phones-overnight.md) — darkness itself is not the cause; compare uncovered operation because a physical cover may block sensors, touch the screen, or trap heat
 - [Snapchat Discover grid workflow](snapchat-discover-grid.md) — view random large Discover tiles from Stories, back out once per tile, scroll 1–10 times between tiles, and verify the viewer by media-layer id with a bounded wait
+- [Per-device UI hierarchy capture](per-device-ui-hierarchy-capture.md) — coalesce overlapping accessibility dumps per phone because captures share fixed remote and host paths

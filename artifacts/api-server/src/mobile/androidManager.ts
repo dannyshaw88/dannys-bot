@@ -58,6 +58,12 @@ const whatsappPhonebookCache = new Map<string, {
 }>();
 const lastUiDumpDriverFallbackAt = new Map<string, number>();
 const uiDumpDriverPreferred = new Set<string>();
+const uiDumpShellKilledUntil = new Map<string, number>();
+// A cycle can reach the same screen through overlapping checks. Each dump
+// writes the same fixed remote and host paths, so parallel requests on one
+// phone both waste device work and race while pulling the XML. Share that
+// in-flight snapshot; later calls after it settles still take a fresh dump.
+const uiDumpInFlight = new Map<string, Promise<string>>();
 
 async function getWhatsAppPhonebook(
   adb: string,
@@ -13644,6 +13650,14 @@ async function _uiDumpOnce(
     ["-s", serial, "shell", `rm -f ${tmpDev}; uiautomator dump ${tmpDev}`],
     9000,
   );
+  if (dumpResult.exitCode === 137) {
+    // Android has explicitly killed the hierarchy process. Repeating the
+    // expensive shell dump immediately only adds load to an already-busy
+    // phone; temporarily fail closed and let the driver fallback have a turn.
+    uiDumpShellKilledUntil.set(serial, Date.now() + 3_000);
+  } else if (dumpResult.ok) {
+    uiDumpShellKilledUntil.delete(serial);
+  }
   // uiautomator exits 0 even when it wrote no document, so its output text is
   // part of the failure test.
   const dumpOutput = `${dumpResult.stdout} ${dumpResult.stderr}`;
@@ -13672,7 +13686,7 @@ async function _uiDumpOnce(
   }
 }
 
-async function _uiDump(
+async function _uiDumpUnshared(
   adb: string,
   serial: string,
   onDiagnostic?: (message: string) => void,
@@ -13683,6 +13697,10 @@ async function _uiDump(
       }
     : undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (Date.now() < (uiDumpShellKilledUntil.get(serial) ?? 0)) {
+      report?.("Skipping repeated shell hierarchy capture after Android killed the previous dump");
+      break;
+    }
     const xml = await _uiDumpOnce(adb, serial, report);
     // A complete dump always closes its root element. A truncated write
     // (killed mid-dump, or a partial pull) is missing this — retry instead
@@ -13694,6 +13712,7 @@ async function _uiDump(
       return xml;
     }
     report?.(`UIAutomator XML was ${xml ? "incomplete" : "empty"} on attempt ${attempt + 1}/3`);
+    if (Date.now() < (uiDumpShellKilledUntil.get(serial) ?? 0)) break;
     if (attempt < 2) await _sleep(400);
   }
   // Last resort: the UiAutomator2 driver reads the same accessibility tree
@@ -13701,6 +13720,12 @@ async function _uiDump(
   // the shell `uiautomator dump` fail on a continuously animating surface
   // (Snapchat's camera preview, a playing video/story). Only used when the
   // shell dump produced nothing at all, so it cannot mask a partial tree.
+  const lastFallbackAt = lastUiDumpDriverFallbackAt.get(serial) ?? 0;
+  if (Date.now() - lastFallbackAt < 3_000) {
+    report?.("Skipping repeated UiAutomator2 fallback during the device dump cooldown");
+    return "";
+  }
+  lastUiDumpDriverFallbackAt.set(serial, Date.now());
   const driverXml = await uiautomator2DumpHierarchy(serial);
   if (driverXml.includes("</hierarchy>")) {
     recorder.addDump(serial, driverXml);
@@ -13716,6 +13741,27 @@ async function _uiDump(
   // the screen at all, so it belongs in the saved device log.
   logger.warn({ serial }, "[mobile-dump] no complete UIAutomator XML after 3 shell attempts and the UiAutomator2 driver");
   return "";
+}
+
+async function _uiDump(
+  adb: string,
+  serial: string,
+  onDiagnostic?: (message: string) => void,
+): Promise<string> {
+  const key = `${adb}\u0000${serial}`;
+  const existing = uiDumpInFlight.get(key);
+  if (existing) {
+    onDiagnostic?.("Joined an in-progress UI hierarchy capture for this device");
+    return existing;
+  }
+
+  const current = _uiDumpUnshared(adb, serial, onDiagnostic);
+  uiDumpInFlight.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (uiDumpInFlight.get(key) === current) uiDumpInFlight.delete(key);
+  }
 }
 
 /**
