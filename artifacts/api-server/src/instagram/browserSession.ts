@@ -2540,7 +2540,6 @@ export async function getOrCreateSession(
     "--new-window",
     "--no-first-run",
     "--no-default-browser-check",
-    "--start-maximized",
     // The Send DMs tool must run whether or not its Chrome window is in front of
     // other windows or restored from the taskbar. Without these, Chrome throttles
     // timers, requestAnimationFrame and the compositor for occluded/minimised

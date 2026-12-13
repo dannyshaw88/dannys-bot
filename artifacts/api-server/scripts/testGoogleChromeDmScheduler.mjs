@@ -81,6 +81,8 @@ for (const event of [
 const browserSource = await readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8");
 assert.match(browserSource, /session\.browser as any\)\.newPage\(\{\s*background:\s*true\s*\}\)/,
   "each recipient tab is created in the background instead of activating Chrome");
+assert.doesNotMatch(browserSource, /"--start-maximized"/,
+  "standalone Chrome is not forced to maximize on launch");
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling/,
   "standalone Chrome disables Windows occlusion and intensive background timer throttling");
 const debugLogSource = await readFile(new URL("../src/instagram/googleChromeDmDebugLog.ts", import.meta.url), "utf8");

@@ -90,7 +90,27 @@ export async function selectGoogleChromeDmTab(page: Page, profileId?: number): P
     // explicitly restoring the user's Chrome window.
     await browserClient.send("Target.activateTarget", { targetId });
     if (!window) return "background";
-    if (window.bounds.windowState === "minimized") return "minimized";
+    if (window.bounds.windowState === "minimized") {
+      // On Windows, activating a CDP target can restore its native Chrome
+      // window even though Page.bringToFront was never called. Reapply the
+      // previously observed minimized state immediately after selecting the
+      // recipient tab; focus emulation keeps its page usable for automation.
+      try {
+        await browserClient.send("Browser.setWindowBounds", {
+          windowId: window.windowId,
+          bounds: { windowState: "minimized" },
+        });
+      } catch (error) {
+        if (profileId !== undefined) {
+          appendGoogleChromeDmDebugLog(
+            profileId,
+            `Could not preserve Chrome's minimized window state after selecting a tab: ${error instanceof Error ? error.message : String(error)}`,
+            "fail",
+          );
+        }
+      }
+      return "minimized";
+    }
     await page.bringToFront();
     return "selected";
   } finally {

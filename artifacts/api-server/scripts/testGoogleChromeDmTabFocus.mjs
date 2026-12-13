@@ -28,7 +28,7 @@ for (const state of ["normal", "maximized", "minimized", "unavailable"]) {
             browserCalls.push([method, args]);
             if (method === "Browser.getWindowForTarget") {
               if (state === "unavailable") throw new Error("no window");
-              return { bounds: { windowState: state } };
+              return { windowId: 17, bounds: { windowState: state } };
             }
           },
           detach: async () => browserCalls.push(["detach"]),
@@ -48,6 +48,12 @@ for (const state of ["normal", "maximized", "minimized", "unavailable"]) {
   assert.equal(browserCalls.filter(([name, args]) =>
     name === "Target.activateTarget" && args.targetId === targetId,
   ).length, 1, "the selected recipient target is activated even when its window is minimized or unknown");
+  assert.equal(browserCalls.filter(([name, args]) =>
+    name === "Browser.setWindowBounds" &&
+    args.windowId === 17 &&
+    args.bounds.windowState === "minimized",
+  ).length, state === "minimized" ? 1 : 0,
+  "a minimized Chrome window stays minimized after activating its recipient tab");
   assert.equal(browserCalls.filter(([name]) => name === "detach").length, 1);
   assert.equal(pageCalls.some(([name]) => name === "detach"), false,
     "the page focus-emulation CDP session stays attached for the page lifetime");

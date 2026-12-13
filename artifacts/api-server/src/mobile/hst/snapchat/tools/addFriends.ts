@@ -535,9 +535,27 @@ async function runAddFriendsFromList(
       previousTopY,
       priorHeadingBottom,
     )) {
+      // Dismiss can leave a feedback card in place, so the measured
+      // post-dismiss corridor may be blocked even though the exact next
+      // suggestion is still visible. Re-enter normal row selection only when
+      // a fresh dump confirms that exact contact and its live Add control.
+      const refreshed = await dump(context.serial);
+      if (context.isAborted()) return false;
+      const expectedNextKey = normalizeFriendDisplayName(expectedNextName);
+      const exactNextCandidate = findAddCandidates(refreshed.nodes).candidates.find(candidate =>
+        normalizeFriendDisplayName(candidate.friendName) === expectedNextKey,
+      );
+      if (findFriendListHeading(refreshed.nodes) && exactNextCandidate) {
+        context.onLog(
+          `Add Friends: post-Dismiss alignment was blocked, but a fresh Find Friends list confirms ` +
+          `${expectedNextName} and its live Add control; returning to the normal per-row position check.`,
+        );
+        await context.onAddFriendsStepComplete?.({ action: "dismiss", friendName });
+        return !context.isAborted();
+      }
       context.onLog(
-        `Add Friends: could not align the first remaining contact after dismissing ${friendName}; ` +
-        `stopping this tool before another row can be selected.`,
+        `Add Friends: post-Dismiss alignment failed and the fresh list did not confirm the exact next contact ` +
+        `${expectedNextName} with a live Add control; no other row was selected.`,
       );
       await context.onAddFriendsStepComplete?.({ action: "dismiss", friendName });
       return false;

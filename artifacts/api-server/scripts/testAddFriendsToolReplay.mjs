@@ -154,6 +154,33 @@ try {
   assert(dismissedWithHeaderSwipe.done.swipes.every(swipe => swipe.y1 < 657 && swipe.y2 < 657),
     "The header swipe must begin and end above the next contact row.");
   console.log("PASS: Dismiss advances the next contact through the measured live list header lane.");
+  const noSafePostDismissLane = {
+    ...contacts,
+    nodes: contacts.nodes
+      .filter(node => model.shortId(node) !== "add_friends_by_username")
+      .map(node =>
+        model.shortId(node) === "scu_search_friend_cell"
+          ? { ...node, clickable: true }
+          : node,
+      ),
+  };
+  const dismissedWithoutLane = await execute(
+    noSafePostDismissLane,
+    "Entourage Mike Hunt",
+    "dismiss",
+    { requestedCount: 2 },
+  );
+  assert.deepEqual(dismissedWithoutLane.done.completedStep, {
+    action: "dismiss",
+    friendName: "Entourage Mike Hunt",
+  });
+  assert.equal(dismissedWithoutLane.done.swipes.length, 0,
+    "When no safe post-Dismiss corridor exists, do not send a fallback swipe.");
+  assert(dismissedWithoutLane.done.logs.some(line =>
+    line.includes("fresh Find Friends list confirms Yes 119 and its live Add control") &&
+    line.includes("normal per-row position check"),
+  ), `A blocked post-Dismiss alignment must continue only after confirming the exact next live row.\n${dismissedWithoutLane.done.logs.join("\n")}`);
+  console.log("PASS: Dismiss continues to the exact verified next row without an unsafe fallback swipe.");
   const retainedDismissal = await execute(contacts, "Entourage Mike Hunt", "dismiss", {
     requestedCount: 2, retainDismissedTitle: true,
   });
