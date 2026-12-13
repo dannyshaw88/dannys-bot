@@ -133,24 +133,27 @@ try {
       "Only a completed Add may consume the configured delay, before the next contact is considered.");
     console.log(`PASS: actual runAddFriends ${action} path, streamed inputs and final device position.`);
   }
-  const clickableContactRows = {
+  const listHeaderScrollScene = {
     ...contacts,
-    nodes: contacts.nodes.map(node =>
-      node.resourceId.endsWith("scu_search_friend_cell")
-        ? { ...node, clickable: true }
-        : node,
-    ),
+    nodes: [
+      ...contacts.nodes,
+      { ...testNode("add_friends_by_username", "", [0, 264, 720, 1640], "android.view.View"), scrollable: true },
+    ],
   };
-  const noSafeDismissLane = await execute(clickableContactRows, "Entourage Mike Hunt", "dismiss", {
-    requestedCount: 2,
-  });
-  assert.deepEqual(noSafeDismissLane.done.actions.map(action => action.action), ["dismiss"]);
-  assert.equal(noSafeDismissLane.done.swipes.length, 0,
-    "A clickable contact row cannot be used as a swipe lane after Dismiss.");
-  assert(noSafeDismissLane.done.logs.some(line =>
-    line.includes("no verified blank swipe lane") && line.includes("no swipe was sent"),
-  ), "No safe row lane must stop alignment instead of selecting a contact profile.");
-  console.log("PASS: Dismiss alignment stops without swiping when the only lane is a clickable contact row.");
+  const dismissedWithHeaderSwipe = await execute(
+    listHeaderScrollScene,
+    "Entourage Mike Hunt",
+    "dismiss",
+    { requestedCount: 2 },
+  );
+  assert(dismissedWithHeaderSwipe.done.logs.some(line =>
+    line.includes("live list's measured clear header lane"),
+  ), `After Dismiss, use the measured header lane before trying a card-side swipe.\n${dismissedWithHeaderSwipe.done.logs.join("\n")}`);
+  assert(dismissedWithHeaderSwipe.done.swipes.length >= 1,
+    "The measured header lane must advance the next contact instead of aborting.");
+  assert(dismissedWithHeaderSwipe.done.swipes.every(swipe => swipe.y1 < 657 && swipe.y2 < 657),
+    "The header swipe must begin and end above the next contact row.");
+  console.log("PASS: Dismiss advances the next contact through the measured live list header lane.");
   const retainedDismissal = await execute(contacts, "Entourage Mike Hunt", "dismiss", {
     requestedCount: 2, retainDismissedTitle: true,
   });

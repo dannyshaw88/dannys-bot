@@ -74,12 +74,32 @@ function buildFixtureNodes() {
     nodes.push({
       text: "", desc: "", resourceId: "com.snapchat.android:id/scu_search_friend_cell",
       className: "android.view.ViewGroup", packageName: "com.snapchat.android",
-      clickable: true, focusable: false, focused: false, selected: false, bounds: [16, top, 704, bottom],
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [16, top, 704, bottom],
+    });
+    nodes.push({
+      text: "", desc: "", resourceId: "com.snapchat.android:id/snapchatter_avatar_thumbnail",
+      className: "android.widget.ImageView", packageName: "com.snapchat.android",
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [30, top + 18, 130, top + 118],
     });
     nodes.push({
       text: name, desc: "", resourceId: "com.snapchat.android:id/result-title",
       className: "android.widget.TextView", packageName: "com.snapchat.android",
-      clickable: false, focusable: false, focused: false, selected: false, bounds: [32, top + 24, 690, top + 55],
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [152, top + 10, 443, top + 54],
+    });
+    nodes.push({
+      text: "IN MY CONTACTS", desc: "", resourceId: "com.snapchat.android:id/result-reason",
+      className: "android.widget.TextView", packageName: "com.snapchat.android",
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [152, top + 54, 443, top + 82],
+    });
+    nodes.push({
+      text: "Add", desc: "Add", resourceId: "com.snapchat.android:id/scu_search_action_button",
+      className: "android.widget.Button", packageName: "com.snapchat.android",
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [455, top + 26, 632, top + 90],
+    });
+    nodes.push({
+      text: "Hide", desc: "Hide", resourceId: "com.snapchat.android:id/friend-cell-dismiss",
+      className: "android.view.View", packageName: "com.snapchat.android",
+      clickable: false, focusable: false, focused: false, selected: false, bounds: [654, top + 48, 686, top + 68],
     });
   }
   return nodes;
@@ -161,6 +181,16 @@ if (options.has("--screen")) {
   screenHeight = Math.max(...nodes.map(node => node.bounds[3]));
 }
 assert(screenWidth > 0 && screenHeight > 0, "Could not determine the phone screen dimensions.");
+if (!nodes.some(node =>
+  node.scrollable === true || node.resourceId.split("/").at(-1) === "add_friends_by_username",
+)) {
+  nodes.push({
+    text: "", desc: "", resourceId: "com.snapchat.android:id/add_friends_by_username",
+    className: "android.view.ViewGroup", packageName: "com.snapchat.android",
+    clickable: false, focusable: false, focused: false, selected: false,
+    scrollable: true, bounds: [0, 0, screenWidth, screenHeight],
+  });
+}
 
 let screenshot;
 const imagePath = options.get("--image");
@@ -438,7 +468,7 @@ const completed = simulatedAction === "dismiss"
 if (options.has("--expect-settle-failure")) {
   assert.equal(completed, false, "The helper must refuse to continue after an overshoot.");
 } else {
-  assert.equal(completed, true, "Scroll helper should complete the fixture replay.");
+  assert.equal(completed, true, `Scroll helper should complete the fixture replay.\n${logs.join("\n")}`);
 }
 if (!options.has("--remove-action-row")) {
   assert(swipes.length >= 1, "The fake device recorded no scroll gesture.");

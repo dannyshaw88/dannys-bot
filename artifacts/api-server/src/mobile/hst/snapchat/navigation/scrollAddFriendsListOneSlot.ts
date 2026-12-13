@@ -584,7 +584,7 @@ function fitVerticalGesture(
   };
 }
 
-function allContactsHeaderSwipePath(
+function liveListHeaderSwipePath(
   nodes: UiNode[],
   firstVisibleRow: UiNode | undefined,
   distance: number,
@@ -592,16 +592,17 @@ function allContactsHeaderSwipePath(
   screenHeight: number,
 ): { x: number; startY: number; endY: number; distance: number; laneWidth: number } | null {
   if (!firstVisibleRow || distance <= 0 || screenWidth <= 0 || screenHeight <= 0) return null;
-  const scrollContainers = nodes.filter(node =>
-    node.scrollable === true &&
+  const container = nodes.filter(node =>
+    (node.scrollable === true || shortResourceId(node) === "add_friends_by_username") &&
     node.bounds[0] <= firstVisibleRow.bounds[0] &&
     node.bounds[1] <= firstVisibleRow.bounds[1] &&
     node.bounds[2] >= firstVisibleRow.bounds[2] &&
     node.bounds[3] >= firstVisibleRow.bounds[3],
-  );
-  if (scrollContainers.length !== 1) return null;
-
-  const container = scrollContainers[0];
+  ).sort((left, right) =>
+    (left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1]) -
+    (right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1]),
+  )[0];
+  if (!container) return null;
   const safeTop = Math.ceil(screenHeight * 0.12);
   const safeBottom = Math.floor(screenHeight * 0.82);
   const startY = firstVisibleRow.bounds[1] - 4;
@@ -787,10 +788,14 @@ export async function scrollAddFriendsListOneSlot(
     return false;
   }
   const minimumLaneWidth = Math.max(8, Math.round(screenWidth * 0.01));
-  const allContactsPath = refuseFallbackSwipe
-    ? allContactsHeaderSwipePath(activeNodes, visibleRows[0], swipeDistance, screenWidth, screenHeight)
-    : null;
-  if (refuseFallbackSwipe && !allContactsPath) {
+  const headerPath = liveListHeaderSwipePath(
+    activeNodes,
+    expectedNextRow,
+    swipeDistance,
+    screenWidth,
+    screenHeight,
+  );
+  if (refuseFallbackSwipe && !headerPath) {
     const firstVisibleTop = visibleRows[0]?.bounds[1];
     const scrollableCount = activeNodes.filter(node => node.scrollable).length;
     context.onLog(
@@ -801,25 +806,24 @@ export async function scrollAddFriendsListOneSlot(
     );
     return false;
   }
-  const swipeLane = allContactsPath
+  const swipeLane = headerPath
     ? {
-      x: allContactsPath.x,
-      leftWidth: allContactsPath.laneWidth,
+      x: headerPath.x,
+      leftWidth: headerPath.laneWidth,
       rightWidth: 0,
       fallback: false,
     }
     : blankRowLane(activeNodes, expectedNextRow, screenWidth, minimumLaneWidth);
   if (swipeLane.fallback) {
     context.onLog(
-      `Add Friends stopped: no verified blank swipe lane was exposed after ${actionLabel} ${friendName}; ` +
-      `left gutter=${swipeLane.leftWidth}px, right gutter=${swipeLane.rightWidth}px, ` +
-      `minimum=${minimumLaneWidth}px; no swipe was sent.`,
+      `Add Friends stopped: the live list did not expose a clear header lane or safe side gutter after ` +
+      `${actionLabel} ${friendName}; no swipe was sent.`,
     );
     return false;
   }
   const swipeX = swipeLane.x;
   const anchorY = center(expectedNextRow).y - swipeDistance / 2;
-  const gesture = allContactsPath ?? fitVerticalGesture(
+  const gesture = headerPath ?? fitVerticalGesture(
     anchorY,
     -swipeDistance,
     Math.max(listTop + 6, safeTop),
@@ -833,8 +837,8 @@ export async function scrollAddFriendsListOneSlot(
       `${Math.round(preSwipeAlignmentError)}px to the prior contact's top ` +
     `(row top=${expectedNextRow.bounds[1]}, target=${expectedNextTop}, row bounds=${expectedNextRow.bounds.join(",")}); ` +
       `sending swipe ${gesture.distance}px/${durationMs}ms at x=${swipeX}, y=${startY}→${endY} ` +
-      (allContactsPath
-        ? `(inside the live scrollable list's clear header lane, ${allContactsPath.laneWidth}px wide; above all contact rows).`
+      (headerPath
+        ? `(inside the live list's measured clear header lane, ${headerPath.laneWidth}px wide; above the exact next contact).`
         : `(side gutters left=${swipeLane.leftWidth}px, right=${swipeLane.rightWidth}px).`),
   );
   await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
@@ -933,15 +937,13 @@ export async function scrollAddFriendsListOneSlot(
       row.bounds[1] > Math.max(listTop, safeTop) &&
       row.bounds[3] < safeBottom,
     ).sort((a, b) => a.bounds[1] - b.bounds[1]);
-    const correctionPath = refuseFallbackSwipe
-      ? allContactsHeaderSwipePath(
-        currentNodes,
-        correctionVisibleRows[0],
-        correctionDistance,
-        screenWidth,
-        screenHeight,
-      )
-      : null;
+    const correctionPath = liveListHeaderSwipePath(
+      currentNodes,
+      currentNextRow,
+      correctionDistance,
+      screenWidth,
+      screenHeight,
+    );
     if (refuseFallbackSwipe && !correctionPath) {
       context.onLog(
         `Add Friends stopped: no clear live header lane remained for the All Contacts correction; no swipe was sent.`,
@@ -954,9 +956,8 @@ export async function scrollAddFriendsListOneSlot(
     const correctionX = correctionLane.x;
     if (correctionLane.fallback) {
       context.onLog(
-        `Add Friends stopped: no verified blank swipe lane was exposed for the ${refuseFallbackSwipe ? "All Contacts " : ""}` +
-        `correction after ${actionLabel} ${friendName} (left=${correctionLane.leftWidth}px, ` +
-        `right=${correctionLane.rightWidth}px); no swipe was sent.`,
+        `Add Friends stopped: the live list did not expose a clear header lane or safe side gutter for the ` +
+        `correction after ${actionLabel} ${friendName}; no swipe was sent.`,
       );
       return false;
     }
@@ -979,7 +980,7 @@ export async function scrollAddFriendsListOneSlot(
       `sending correction ${attempt} of 3 for ${correctionGesture.distance}px/${correctionDurationMs}ms ` +
       `to move ${currentNextName} to the top` +
       (correctionPath
-        ? ` through the live scrollable list's clear header lane at x=${correctionPath.x}.`
+        ? ` through the live list's measured clear header lane at x=${correctionPath.x}.`
         : "."),
     );
     await replayIO.swipe(
@@ -1261,14 +1262,6 @@ export async function alignFirstAddFriendsContactToTop(
       return false;
     }
 
-    const swipeLane = blankRowLane(currentNodes, currentRow, screenWidth, minimumBlankLaneWidth);
-    const swipeX = swipeLane.x;
-    if (swipeLane.fallback) {
-      context.onLog(
-        `Add Friends stopped: no verified blank swipe lane was exposed after ${actionLabel}; no swipe was sent.`,
-      );
-      return false;
-    }
     const measuredMovement = previousTop - currentRow.bounds[1];
     const movementRatio = previousGestureDistance > 0 && measuredMovement > 8
       ? measuredMovement / previousGestureDistance
@@ -1295,7 +1288,25 @@ export async function alignFirstAddFriendsContactToTop(
     }
     const fingerDelta = -distance;
     const anchorY = center(currentRow).y;
-    const gesture = fitVerticalGesture(
+    const headerPath = liveListHeaderSwipePath(
+      currentNodes,
+      currentRow,
+      distance,
+      screenWidth,
+      screenHeight,
+    );
+    const swipeLane = headerPath
+      ? { x: headerPath.x, leftWidth: headerPath.laneWidth, rightWidth: 0, fallback: false }
+      : blankRowLane(currentNodes, currentRow, screenWidth, minimumBlankLaneWidth);
+    if (swipeLane.fallback) {
+      context.onLog(
+        `Add Friends stopped: the live list did not expose a clear header lane or safe side gutter after ` +
+        `${actionLabel}; no swipe was sent.`,
+      );
+      return false;
+    }
+    const swipeX = swipeLane.x;
+    const gesture = headerPath ?? fitVerticalGesture(
       anchorY,
       fingerDelta,
       Math.max(listTop + 6, safeTop),
@@ -1310,7 +1321,8 @@ export async function alignFirstAddFriendsContactToTop(
       : `movement-scaled correction ${swipeNumber} of 3`;
     context.onLog(
       `Add Friends: after ${actionLabel}, ${gestureLabel} for ${nextName}: ` +
-      `${gesture.distance}px/${durationMs}ms in blank lane x=${swipeX}, y=${startY}→${endY}; ` +
+      `${gesture.distance}px/${durationMs}ms in ${headerPath ? "measured list header" : "blank side"} lane ` +
+      `x=${swipeX}, y=${startY}→${endY}; ` +
       `row top=${currentRow.bounds[1]}, target=${expectedTop}.`,
     );
     await replayIO.swipe(context.serial, swipeX, startY, swipeX, endY, durationMs, false);
