@@ -122,7 +122,9 @@ try {
       }
     `,
     "./navigation/dismissNotificationPermission": `
-      export async function dismissSnapchatStartupPopup() { return "not-found"; }
+      export async function dismissSnapchatStartupPopup() {
+        return globalThis.__snapchatPopupResult ?? "not-found";
+      }
     `,
     "./navigation/returnToCamera": `
       export async function returnToCameraBeforeNextTool() {
@@ -198,6 +200,9 @@ try {
     getFriendRequestCooldownUntil: async () => null,
     getToolEnabled: async () => true,
     isAborted: () => false,
+    sleep: async (milliseconds, mode) => {
+      globalThis.__snapchatRunnerCalls.push({ type: "startup-settle", milliseconds, mode });
+    },
     onLog: message => runnerLogs.push(message),
   };
   const expectedToolSequence = [
@@ -216,6 +221,17 @@ try {
   ];
   await runnerModule.runSnapchatTools(runnerContext);
   assert.deepEqual(globalThis.__snapchatRunnerCalls, expectedToolSequence);
+
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatPopupResult = "tapped";
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert.deepEqual(globalThis.__snapchatRunnerCalls[0], {
+    type: "startup-settle",
+    milliseconds: 1_000,
+    mode: "exact",
+  }, "the tool dispatcher must wait for Snapchat navigation after dismissing the startup permission dialog");
+  assert.deepEqual(globalThis.__snapchatRunnerCalls.slice(1), expectedToolSequence);
+  delete globalThis.__snapchatPopupResult;
 
   globalThis.__snapchatRunnerCalls = [];
   globalThis.__snapchatRestoreOkay = false;

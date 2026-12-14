@@ -12,6 +12,7 @@ import { resolveAdbTransportArgs } from "./adbTransportRegistry";
 import * as recorder from "./sessionRecorder";
 import { getDebugScreenshotFolderName } from "./debugScreenshotPaths";
 import { runUiautomator2Input } from "./uiautomator2Input";
+import { captureUiHierarchy } from "./uiHierarchyCaptureCoordinator";
 import { countUsefulAccessibilityNodes } from "./accessibilityTreeQuality";
 import {
   revalidateActiveScreenTimeoutLease,
@@ -62,6 +63,7 @@ const uiDumpShellKilledUntil = new Map<string, number>();
 type UiDumpDeviceRuntime = {
   requests: number;
   coalescedRequests: number;
+  freshnessWaits: number;
   shellCaptures: number;
   androidKilledCaptures: number;
   cooldownSkips: number;
@@ -78,7 +80,7 @@ function uiDumpRuntime(serial: string): UiDumpDeviceRuntime {
   let stats = uiDumpRuntimeBySerial.get(serial);
   if (!stats) {
     stats = {
-      requests: 0, coalescedRequests: 0, shellCaptures: 0,
+      requests: 0, coalescedRequests: 0, freshnessWaits: 0, shellCaptures: 0,
       androidKilledCaptures: 0, cooldownSkips: 0, driverFallbacks: 0,
       active: false, lastStartedAt: null, lastCompletedAt: null,
       lastDurationMs: null, lastResult: null,
@@ -97,11 +99,9 @@ export function getUiDumpRuntimeSnapshot() {
     })),
   };
 }
-// A cycle can reach the same screen through overlapping checks. Each dump
-// writes the same fixed remote and host paths, so parallel requests on one
-// phone both waste device work and race while pulling the XML. Share that
-// in-flight snapshot; later calls after it settles still take a fresh dump.
-const uiDumpInFlight = new Map<string, Promise<string>>();
+// A cycle can reach the same screen through overlapping checks. Share an
+// in-flight capture only until a completed phone input changes that screen;
+// the capture coordinator waits for the old fixed-path dump before a fresh one.
 
 async function getWhatsAppPhonebook(
   adb: string,
@@ -13793,28 +13793,29 @@ async function _uiDump(
 ): Promise<string> {
   const stats = uiDumpRuntime(serial);
   stats.requests++;
-  const key = `${adb}\u0000${serial}`;
-  const existing = uiDumpInFlight.get(key);
-  if (existing) {
-    stats.coalescedRequests++;
-    onDiagnostic?.("Joined an in-progress UI hierarchy capture for this device");
-    return existing;
-  }
-
   const startedAt = Date.now();
   stats.active = true;
   stats.lastStartedAt = new Date(startedAt).toISOString();
-  const current = _uiDumpUnshared(adb, serial, onDiagnostic);
-  uiDumpInFlight.set(key, current);
   try {
-    const xml = await current;
+    const xml = await captureUiHierarchy(
+      serial,
+      () => _uiDumpUnshared(adb, serial, onDiagnostic),
+      disposition => {
+        if (disposition === "shared") {
+          stats.coalescedRequests++;
+          onDiagnostic?.("Joined a UI hierarchy capture from the same unchanged screen state");
+        } else {
+          stats.freshnessWaits++;
+          onDiagnostic?.("Waiting for an older UI capture to finish before reading the changed screen");
+        }
+      },
+    );
     stats.lastResult = xml.includes("</hierarchy>") ? "complete" : "empty";
     return xml;
   } finally {
     stats.active = false;
     stats.lastCompletedAt = new Date().toISOString();
     stats.lastDurationMs = Date.now() - startedAt;
-    if (uiDumpInFlight.get(key) === current) uiDumpInFlight.delete(key);
   }
 }
 

@@ -184,6 +184,11 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     if (!context.isAborted()) context.onLog("Snapchat tool dispatcher skipped because startup popup handling was interrupted.");
     return;
   }
+  if (startupPopupResult === "tapped") {
+    context.onLog("Snapchat startup: waiting for Camera navigation to settle after dismissing the notification prompt.");
+    await context.sleep(1_000, "exact");
+    if (context.isAborted()) return;
+  }
 
   const toolList: SnapchatToolEntry[] = [
     { kind: "tool", key: "uploadSnap", name: "Upload a Snap", settings: context.tools.uploadSnap, run: () => runUploadSnap(context) },

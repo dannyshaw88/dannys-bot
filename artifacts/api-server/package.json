@@ -16,6 +16,7 @@
     "test:snapchat-view-discover": "node scripts/testSnapchatDiscoverNavigation.mjs && node scripts/testSnapchatViewDiscoverTool.mjs",
     "test:google-chrome-dm-tab-focus": "node scripts/testGoogleChromeDmTabFocus.mjs",
     "test:screen-timeout-lease": "node scripts/testScreenTimeoutLeasePolicy.mjs",
+    "test:ui-hierarchy-capture-freshness": "node scripts/testUiHierarchyCaptureFreshness.mjs",
     "test:google-chrome-search-source": "node scripts/testGoogleChromeSearchSource.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"

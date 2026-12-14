@@ -2,12 +2,15 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { markUiStateChanged } from "./uiHierarchyCaptureCoordinator";
 
 type InputAction = Record<string, unknown> & { action: string };
 type PendingRequest = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+  serial: string;
+  changesUi: boolean;
 };
 
 type Worker = {
@@ -117,6 +120,7 @@ function startWorker(): Promise<Worker> {
       if (!pending) return;
       current.pending.delete(String(message.id));
       clearTimeout(pending.timer);
+      if (pending.changesUi) markUiStateChanged(pending.serial);
       if (message.ok === true) pending.resolve(message.result);
       else pending.reject(new Error(String(message.error || "UiAutomator2 input failed.")));
     });
@@ -132,6 +136,7 @@ function startWorker(): Promise<Worker> {
       if (worker === current) worker = null;
       for (const pending of current.pending.values()) {
         clearTimeout(pending.timer);
+        if (pending.changesUi) markUiStateChanged(pending.serial);
         pending.reject(error);
       }
       current.pending.clear();
@@ -193,6 +198,7 @@ export async function runUiautomator2Input(
       if (pending) {
         worker.pending.delete(id);
         clearTimeout(pending.timer);
+        if (pending.changesUi) markUiStateChanged(pending.serial);
         pending.reject(error);
       }
       worker.retire(
@@ -202,7 +208,13 @@ export async function runUiautomator2Input(
         ),
       );
     }, timeoutMs);
-    worker.pending.set(id, { resolve, reject, timer });
+    worker.pending.set(id, {
+      resolve,
+      reject,
+      timer,
+      serial,
+      changesUi: !["dump_hierarchy", "app_current"].includes(action.action),
+    });
     const payload = JSON.stringify({ ...action, id, serial });
     try {
       if (worker.child.stdin.destroyed || !worker.child.stdin.writable) {
