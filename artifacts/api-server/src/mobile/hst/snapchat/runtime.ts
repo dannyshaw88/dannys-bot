@@ -40,19 +40,29 @@ export const center = (node: UiNode) => ({
 
 export function parseNodes(xml: string): UiNode[] {
   const nodes: UiNode[] = [];
-  const nodeRegex = /<node\b([^>]*)\/?>/g;
+  // Shell uiautomator emits <node ...>, while the UiAutomator2 driver can
+  // serialize the same accessibility elements with their class as the tag
+  // name (for example <android.widget.FrameLayout ...>). Read both forms.
+  const nodeRegex = /<([A-Za-z_][\w.:-]*)\b([^>]*)>/g;
   let match: RegExpExecArray | null;
   while ((match = nodeRegex.exec(xml)) !== null) {
-    const attrs = match[1];
-    const get = (key: string) => decodeXmlText((attrs.match(new RegExp(`${key}="([^"]*)"`)) ?? [])[1] ?? "");
-    const boundsMatch = get("bounds").match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/);
-    if (!boundsMatch) continue;
+    const [tagName, attrs] = [match[1], match[2]];
+    if (tagName.toLowerCase() === "hierarchy") continue;
+    const get = (key: string) => {
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const value = attrs.match(
+        new RegExp(`(?:^|\\s)${escapedKey}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`),
+      );
+      return decodeXmlText(value?.[1] ?? value?.[2] ?? "");
+    };
+    const bounds = get("bounds").match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+    if (!bounds || bounds.length < 4 || bounds.slice(0, 4).some(value => !Number.isFinite(value))) continue;
     const visibleToUserAttribute = get("visible-to-user");
     nodes.push({
       text: get("text"),
       desc: get("content-desc"),
       resourceId: get("resource-id"),
-      className: get("class"),
+      className: get("class") || (tagName.toLowerCase() === "node" ? "" : tagName),
       packageName: get("package"),
       clickable: get("clickable") === "true",
       focusable: get("focusable") === "true",
@@ -60,7 +70,12 @@ export function parseNodes(xml: string): UiNode[] {
       selected: get("selected") === "true",
       visibleToUser: visibleToUserAttribute ? visibleToUserAttribute === "true" : undefined,
       scrollable: get("scrollable") === "true",
-      bounds: boundsMatch.slice(1).map(Number) as [number, number, number, number],
+      bounds: [
+        Math.round(bounds[0]),
+        Math.round(bounds[1]),
+        Math.round(bounds[2]),
+        Math.round(bounds[3]),
+      ],
     });
   }
   return nodes;

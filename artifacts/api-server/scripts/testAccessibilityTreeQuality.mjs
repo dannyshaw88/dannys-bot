@@ -37,9 +37,13 @@ const normalSnapchatTree = `<hierarchy>
   <node package="com.snapchat.android" resource-id="neon_header_avatar" text="" content-desc=""/>
   <node package="com.snapchat.android" resource-id="profile-username" text="cpeters99x" content-desc=""/>
 </hierarchy>`;
+const driverTagTree = `<hierarchy>
+  <android.widget.ImageView package="com.snapchat.android" resource-id="com.snapchat.android:id/neon_header_avatar" text="" content-desc="" bounds="[28.5,126][127,225]"/>
+</hierarchy>`;
 
 assert.equal(countUsefulAccessibilityNodes(oldPhoneSystemOnlyTree), 0);
 assert.equal(countUsefulAccessibilityNodes(normalSnapchatTree), 2);
-console.log("PASS: generic app roots and system status nodes trigger fallback; useful Snapchat nodes do not.");
+assert.equal(countUsefulAccessibilityNodes(driverTagTree), 1);
+console.log("PASS: shell and UiAutomator2 element-tag trees are counted; empty app roots and system nodes trigger fallback.");
 
 await fs.rm(directory, { recursive: true, force: true });

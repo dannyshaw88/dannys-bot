@@ -16,8 +16,9 @@ function attribute(attributes: string, name: string): string {
  */
 export function countUsefulAccessibilityNodes(xml: string): number {
   let count = 0;
-  for (const match of xml.matchAll(/<node\b([^>]*)\/?>/g)) {
-    const attributes = match[1] ?? "";
+  for (const match of xml.matchAll(/<([A-Za-z_][\w.:-]*)\b([^>]*)>/g)) {
+    if (match[1]?.toLowerCase() === "hierarchy") continue;
+    const attributes = match[2] ?? "";
     const packageName = attribute(attributes, "package");
     if (/^(?:android|com\.android\.systemui|com\.miui\.)/i.test(packageName)) continue;
 
