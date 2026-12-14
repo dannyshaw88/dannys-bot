@@ -95,6 +95,24 @@ try {
   assert.equal(fixture.taps[0].state.nodes.some(item => /banner|toast|notification/i.test(item.resourceId)), false);
   assert(fixture.logs.some(message => message.includes("Banner three") && message.includes("continuing to wait")));
 
+  const cameraTreeWithoutCameraMarkers = {
+    xml: "",
+    nodes: [
+      node("root", [0, 0, 720, 1600]),
+      node("neon_header_avatar", [28, 126, 127, 225]),
+    ],
+  };
+  fixture.states = [cameraTreeWithoutCameraMarkers, profile];
+  fixture.lastState = null;
+  fixture.taps = [];
+  fixture.sleeps = 0;
+  fixture.logs = [];
+  const markerlessRefresh = await openSnapchatProfile(context(), camera(null), "target");
+  assert.equal(markerlessRefresh, profile,
+    "a fresh Snapchat tree with a live avatar must continue even when Camera resource markers are absent");
+  assert.equal(fixture.taps.length, 1, "use the current live avatar instead of aborting on missing Camera markers");
+  assert(fixture.logs.some(message => message.includes("still exposes Snapchat and its live avatar control")));
+
   fixture.states = Array.from({ length: 10 }, () => camera(banners[0]));
   fixture.lastState = null;
   fixture.taps = [];

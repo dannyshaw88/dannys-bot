@@ -133,8 +133,19 @@ export async function openSnapchatProfile(
   }
   if (isSnapchatProfileSurface(state)) return state;
   if (!isSnapchatCameraSurface(state)) {
-    context.onLog("Snapchat account check: Camera screen changed before the banner check.");
-    return null;
+    const currentAvatar = avatarCandidates(state, screen.w, screen.h)[0];
+    const currentTreeIsSnapchat = state.nodes.some(node =>
+      node.packageName.trim() === "com.snapchat.android",
+    );
+    if (!currentTreeIsSnapchat || !currentAvatar) {
+      context.onLog(
+        `Snapchat account check: fresh tree omitted Camera markers and did not expose a live Snapchat avatar; ${screenSignature(state)}.`,
+      );
+      return null;
+    }
+    context.onLog(
+      "Snapchat account check: fresh tree omitted Camera markers, but still exposes Snapchat and its live avatar control; checking that current control for a banner.",
+    );
   }
 
   let target = avatarCandidates(state, screen.w, screen.h)[0];
