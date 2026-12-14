@@ -1,6 +1,6 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, shortResourceId, tapNode } from "../runtime";
+import { center, describeXmlShape, dump, shortResourceId, tapNode } from "../runtime";
 import {
   avatarCandidates,
   describeTopLeftNodes,
@@ -139,7 +139,7 @@ export async function openSnapchatProfile(
     );
     if (!currentTreeIsSnapchat || !currentAvatar) {
       context.onLog(
-        `Snapchat account check: fresh tree omitted Camera markers and did not expose a live Snapchat avatar; ${screenSignature(state)}.`,
+        `Snapchat account check: fresh tree omitted Camera markers and did not expose a live Snapchat avatar; ${screenSignature(state)}; parser-shape=${describeXmlShape(state.xml)}.`,
       );
       return null;
     }

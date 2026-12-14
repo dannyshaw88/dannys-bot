@@ -33,7 +33,7 @@ try {
     }],
   });
 
-  const { parseNodes } = await import(pathToFileURL(outfile).href);
+  const { describeXmlShape, parseNodes } = await import(pathToFileURL(outfile).href);
   const driverXml = `<hierarchy rotation="0">
     <android.widget.FrameLayout package="com.snapchat.android" class="android.widget.FrameLayout" resource-id="root" bounds="[0,0][720,1600]">
       <android.widget.ImageView package="com.snapchat.android" resource-id="com.snapchat.android:id/neon_header_avatar" class="android.widget.ImageView" clickable="true" bounds="[28.5,126][127,225]"/>
@@ -47,6 +47,11 @@ try {
   assert.equal(nodes[1].className, "android.widget.ImageView");
   assert.deepEqual(nodes[1].bounds, [29, 126, 127, 225]);
   assert.equal(nodes[1].clickable, true);
+  const shape = describeXmlShape(`<hierarchy><node package="com.snapchat.android" bounds="[0,0][1,1]" text="private message"/></hierarchy>`);
+  assert.match(shape, /tags=node:1/);
+  assert.match(shape, /boundsAttrs=1/);
+  assert.match(shape, /hasSnapchatPackage=true/);
+  assert.doesNotMatch(shape, /private message/);
   console.log("PASS: UiAutomator2 class-tag XML is parsed into live Snapchat nodes and bounds.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });

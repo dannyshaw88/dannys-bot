@@ -9,8 +9,8 @@ Never read a UIAutomator dump without first proving the document is fresh.
 
 **How to apply:** every dump route, including Inspect's `--include-ime` path, must `rm -f` the device file as part of the dump command, unlink the host temp file before pulling, treat exit!=0 OR output matching an error pattern as failure, and only then accept XML containing `</hierarchy>`. Never gate those checks on an optional diagnostic callback being present. When the shell dump yields nothing at all, read the hierarchy through the UiAutomator2 driver (`dump_hierarchy`), which does not wait for an idle window and still works on a busy camera/video surface. Report dump failures through the server log as well, because most callers pass no diagnostic sink and a silent dump failure is indistinguishable from an app that is not on screen.
 
-Snapchat consumers must also parse the driver's returned XML dialect, not only shell `<node>` elements: accept class-named elements such as `<android.widget.ImageView>` and flexible numeric bounds. A complete 67 KB driver hierarchy was once accepted by the dump layer but parsed as zero Snapchat nodes, causing account verification to reject the unchanged Camera screen and close the app.
+Do not infer the real UiAutomator2 XML dialect from a synthetic fixture. When a complete driver hierarchy parses to zero nodes, log its tag/attribute shape without text or user values, then fix against that captured shape. A 67 KB length alone does not prove which parser path or build handled the document.
 
 **Why:** a successful raw hierarchy read is not useful if the consumer parser silently discards every element.
 
-**How to apply:** test parsers against both shell and UiAutomator2 driver element forms before treating a complete hierarchy as an empty screen.
+**How to apply:** retain shell/driver fixture coverage, but treat it as baseline only; confirm real-device tree shape and running build before claiming parser changes fixed a device failure.

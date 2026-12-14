@@ -17,6 +17,35 @@ export function withSnapchatContext<T>(
 
 export const shortResourceId = (node: UiNode) => node.resourceId.split("/").pop() ?? node.resourceId;
 
+export function describeXmlShape(xml: string): string {
+  const tags = new Map<string, number>();
+  for (const match of xml.matchAll(/<([A-Za-z_][\w.:-]*)\b/g)) {
+    const tag = match[1];
+    if (tag.toLowerCase() === "hierarchy") continue;
+    tags.set(tag, (tags.get(tag) ?? 0) + 1);
+  }
+  const attributes = new Set<string>();
+  for (const match of xml.matchAll(/(?:^|\s)([A-Za-z_:][\w:.-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g)) {
+    attributes.add(match[1]);
+  }
+  const commonTags = [...tags.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([tag, count]) => `${tag}:${count}`)
+    .join(",");
+  const hasSnapchatPackage = /\bpackage\s*=\s*["']com\.snapchat\.android["']/i.test(xml);
+  return [
+    `xmlChars=${xml.length}`,
+    `complete=${xml.includes("</hierarchy>")}`,
+    `tags=${commonTags || "none"}`,
+    `attributes=${[...attributes].sort().join(",") || "none"}`,
+    `boundsAttrs=${(xml.match(/\bbounds\s*=/g) ?? []).length}`,
+    `packageAttrs=${(xml.match(/\bpackage\s*=/g) ?? []).length}`,
+    `hasSnapchatPackage=${hasSnapchatPackage}`,
+    `escapedMarkup=${/&lt;|&gt;/.test(xml)}`,
+  ].join("; ");
+}
+
 /** Throttles the "tree carried no Snapchat windows" warning so a bad read does not spam the log. */
 let lastAppLessTreeWarningAt = 0;
 
