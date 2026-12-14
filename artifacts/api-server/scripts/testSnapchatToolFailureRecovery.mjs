@@ -158,7 +158,10 @@ try {
       }
     `,
     "./tools/uploadVideo": `
-      export async function runUploadVideo() { globalThis.__snapchatRunnerCalls.push("uploadVideo"); }
+      export async function runUploadVideo() {
+        globalThis.__snapchatRunnerCalls.push("uploadVideo");
+        return "failed";
+      }
     `,
     "./tools/viewSnaps": `
       export async function runViewSnaps() { globalThis.__snapchatRunnerCalls.push("viewSnaps"); }
@@ -209,6 +212,7 @@ try {
     "uploadSnap",
     "restore-camera",
     "uploadVideo",
+    "restore-camera",
     "addFriends",
     "replyUnreadChats",
     "restore-camera",

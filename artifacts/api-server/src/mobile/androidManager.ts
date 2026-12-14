@@ -247,6 +247,27 @@ async function runAdbStrict(adbPath: string, args: string[], timeoutMs = 8000): 
   }
 }
 
+async function runAdbCaptured(
+  adbPath: string,
+  args: string[],
+  timeoutMs = 8000,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  try {
+    const result = await execFileP(adbPath, args, { encoding: "utf8", timeout: timeoutMs } as any);
+    return {
+      stdout: (result.stdout as string) ?? "",
+      stderr: (result.stderr as string) ?? "",
+      exitCode: 0,
+    };
+  } catch (error: any) {
+    return {
+      stdout: (error.stdout as string | undefined) ?? "",
+      stderr: (error.stderr as string | undefined) ?? "",
+      exitCode: typeof error.code === "number" ? error.code : -1,
+    };
+  }
+}
+
 export type ToolStatus = {
   found: boolean;
   path: string | null;
@@ -11533,10 +11554,15 @@ export async function pushFileToDevice(
           report("media-scan-request-accepted", {
             devicePath,
             output: safeAdbOutput(result.output ?? "") || "(no output)",
+            stderr: safeAdbOutput(result.stderr ?? "") || "(no stderr)",
+            exitCode: result.exitCode ?? 0,
           });
         } else {
           report("media-scan-request-failed", {
             devicePath,
+            stdout: safeAdbOutput(result.output ?? "") || "(no output)",
+            stderr: safeAdbOutput(result.stderr ?? "") || "(no stderr)",
+            exitCode: result.exitCode ?? -1,
             error: result.error ?? "unknown error",
           });
         }
@@ -11564,6 +11590,8 @@ export async function pushFileToDevice(
                   checkNumber,
                   checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
                   output: safeAdbOutput(result.output) || "(no output)",
+                  stderr: safeAdbOutput(result.stderr) || "(no stderr)",
+                  exitCode: result.exitCode,
                 });
                 return;
               }
@@ -11574,6 +11602,8 @@ export async function pushFileToDevice(
                 checkAfterMs: Date.now() - mediaIndexDiagnosticStartedAt,
                 queryDurationMs: Date.now() - checkStartedAt,
                 output: safeAdbOutput(result.output) || "(no output)",
+                stderr: safeAdbOutput(result.stderr) || "(no stderr)",
+                exitCode: result.exitCode,
               });
               if (checkNumber === 1) scheduleMediaIndexRecheck(2, 20_000);
             })
@@ -11603,6 +11633,8 @@ export async function pushFileToDevice(
           devicePath,
           uri: result.uri,
           output: safeAdbOutput(result.output) || "(no output)",
+          stderr: safeAdbOutput(result.stderr) || "(no stderr)",
+          exitCode: result.exitCode,
           queryDurationMs: Date.now() - mediaIndexDiagnosticStartedAt,
         });
       } catch (error) {
@@ -11622,10 +11654,14 @@ export async function pushFileToDevice(
       if (!mediaStoreRowFound) {
         report("media-index-repair-started", { devicePath, method: "content-provider-insert" });
         try {
-          const insertOutput = await insertExistingFileIntoMediaStore(serial, devicePath);
-          report("media-index-repair-insert-completed", {
+          const insertResult = await insertExistingFileIntoMediaStore(serial, devicePath);
+          report(insertResult.exitCode === 0
+            ? "media-index-repair-insert-completed"
+            : "media-index-repair-insert-failed", {
             devicePath,
-            output: safeAdbOutput(insertOutput) || "(no output)",
+            stdout: safeAdbOutput(insertResult.stdout) || "(no output)",
+            stderr: safeAdbOutput(insertResult.stderr) || "(no stderr)",
+            exitCode: insertResult.exitCode,
             durationMs: Date.now() - mediaIndexDiagnosticStartedAt,
           });
           const verified = await queryMediaStoreFileOnce(serial, devicePath);
@@ -11633,7 +11669,9 @@ export async function pushFileToDevice(
           report(verified.found ? "media-index-repair-verified" : "media-index-repair-row-not-found", {
             devicePath,
             uri: verified.uri,
-            output: safeAdbOutput(verified.output) || "(no output)",
+            stdout: safeAdbOutput(verified.output) || "(no output)",
+            stderr: safeAdbOutput(verified.stderr) || "(no stderr)",
+            exitCode: verified.exitCode,
             durationMs: Date.now() - mediaIndexDiagnosticStartedAt,
           });
         } catch (error) {
@@ -11712,7 +11750,13 @@ export async function scanMediaFile(
   serial: string,
   devicePath: string,
   strict = false,
-  onDiagnostic?: (result: { ok: boolean; output?: string; error?: string }) => void,
+  onDiagnostic?: (result: {
+    ok: boolean;
+    output?: string;
+    stderr?: string;
+    exitCode?: number;
+    error?: string;
+  }) => void,
 ): Promise<void> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
@@ -11727,40 +11771,44 @@ export async function scanMediaFile(
     // best-effort runner silently converts scanner errors/timeouts to empty
     // output; the later exact MediaStore audit remains the authority on
     // whether Android actually indexed the file.
+    const result = await runAdbCaptured(adb, args, 15000);
     try {
-      const output = await runAdbStrict(adb, args, 15000);
-      try { onDiagnostic?.({ ok: true, output }); } catch { /* diagnostics must not affect transfers */ }
-    } catch (error) {
-      try {
-        onDiagnostic?.({
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      } catch { /* diagnostics must not affect transfers */ }
-      throw error;
+      onDiagnostic?.({
+        ok: result.exitCode === 0,
+        output: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode,
+      });
+    } catch { /* diagnostics must not affect transfers */ }
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || result.stdout.trim() || `media scan broadcast exited ${result.exitCode}`);
     }
   } else if (onDiagnostic) {
     // Preserve best-effort behavior while exposing the scanner's actual result
     // to the manual-transfer log. This never turns a scan failure into a
     // transfer failure.
+    const result = await runAdbCaptured(adb, args, 6000);
     try {
-      const output = await runAdbStrict(adb, args, 6000);
-      try { onDiagnostic({ ok: true, output }); } catch { /* diagnostics must not affect transfers */ }
-    } catch (error) {
-      try {
-        onDiagnostic({
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      } catch { /* diagnostics must not affect transfers */ }
-    }
+      onDiagnostic({
+        ok: result.exitCode === 0,
+        output: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode,
+        ...(result.exitCode !== 0
+          ? { error: result.stderr.trim() || result.stdout.trim() || `media scan broadcast exited ${result.exitCode}` }
+          : {}),
+      });
+    } catch { /* diagnostics must not affect transfers */ }
   } else {
     await runAdb(adb, args, 6000);
   }
 }
 
 /** Best-effort MediaStore registration for a file already copied to shared storage. */
-async function insertExistingFileIntoMediaStore(serial: string, devicePath: string): Promise<string> {
+async function insertExistingFileIntoMediaStore(
+  serial: string,
+  devicePath: string,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
   const extension = path.extname(devicePath).toLowerCase();
@@ -11804,7 +11852,7 @@ async function insertExistingFileIntoMediaStore(serial: string, devicePath: stri
     "content", "insert", "--uri", uri,
     ...bindings.flatMap(binding => ["--bind", binding]),
   ].map(quoteShellArg).join(" ");
-  return runAdbStrict(adb, ["-s", serial, "shell", remoteCommand], 5_000);
+  return runAdbCaptured(adb, ["-s", serial, "shell", remoteCommand], 5_000);
 }
 
 /**
@@ -11814,7 +11862,7 @@ async function insertExistingFileIntoMediaStore(serial: string, devicePath: stri
 async function queryMediaStoreFileOnce(
   serial: string,
   devicePath: string,
-): Promise<{ found: boolean; uri: string; output: string }> {
+): Promise<{ found: boolean; uri: string; output: string; stderr: string; exitCode: number }> {
   const tools = detectToolset();
   const adb = requireTool(tools.adb, "adb");
   const extension = path.extname(devicePath).toLowerCase();
@@ -11836,15 +11884,15 @@ async function queryMediaStoreFileOnce(
     "--where",
     where,
   ].map(quoteShellArg).join(" ");
-  const output = await runAdbStrict(
+  const result = await runAdbCaptured(
     adb,
     ["-s", serial, "shell", remoteCommand],
     3_000,
   );
-  const found = output.split(/\r?\n/).some(line =>
+  const found = result.stdout.split(/\r?\n/).some(line =>
     line.trim().startsWith("Row:") && line.includes(`_display_name=${displayName}`),
   );
-  return { found, uri, output: output.trim() };
+  return { found, uri, output: result.stdout.trim(), stderr: result.stderr.trim(), exitCode: result.exitCode };
 }
 
 /** Checks read-only whether Android's scanner is excluded from the photo path. */
