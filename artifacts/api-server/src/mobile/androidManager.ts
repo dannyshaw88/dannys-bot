@@ -13769,12 +13769,10 @@ async function _uiDumpUnshared(
   // the shell `uiautomator dump` fail on a continuously animating surface
   // (Snapchat's camera preview, a playing video/story). Only used when the
   // shell dump produced nothing at all, so it cannot mask a partial tree.
-  const lastFallbackAt = lastUiDumpDriverFallbackAt.get(serial) ?? 0;
-  if (Date.now() - lastFallbackAt < 3_000) {
-    uiDumpRuntime(serial).cooldownSkips++;
-    report?.("Skipping repeated UiAutomator2 fallback during the device dump cooldown");
-    return "";
-  }
+  // A recent driver fallback is not a substitute for a fresh tree. Callers
+  // often read again immediately after the camera settles or a banner changes;
+  // returning "" here made those reads look like empty screens even though the
+  // UiAutomator2 driver could provide the current hierarchy.
   lastUiDumpDriverFallbackAt.set(serial, Date.now());
   uiDumpRuntime(serial).driverFallbacks++;
   const driverXml = await uiautomator2DumpHierarchy(serial);
