@@ -1352,20 +1352,24 @@ export async function launchSnapchat(serial: string): Promise<void> {
     const tools = detectToolset();
     const adb = requireTool(tools.adb, "adb");
     const result = spawnSync(adb, [
-      "-s", serial, "shell", "monkey",
-      "-p", "com.snapchat.android",
+      "-s", serial, "shell", "am", "start", "-W",
+      "-a", "android.intent.action.MAIN",
       "-c", "android.intent.category.LAUNCHER",
-      "1",
+      "-p", "com.snapchat.android",
+      "--activity-clear-top",
     ], { encoding: "utf8", timeout: 10000 });
     const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
     if (
       result.error ||
       result.status !== 0 ||
-      /no activities found|monkey aborted|(?:error|exception):/i.test(output)
+      /\b(?:Error:|No activity found|unable to resolve|Status:\s*error)\b/i.test(output)
     ) {
       throw new Error(`Could not launch Snapchat${output.trim() ? `: ${output.trim().slice(0, 240)}` : ""}`);
     }
-    logger.info({ serial, output: output.trim().slice(0, 240) }, "[snapchat] launcher intent dispatched");
+    logger.info(
+      { serial, status: result.status, output: output.trim().slice(0, 400) },
+      "[snapchat] am start completed",
+    );
   } catch (error) {
     endStartupPhase(true);
     throw error;
