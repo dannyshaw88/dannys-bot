@@ -2,7 +2,15 @@ import * as android from "../../../androidManager";
 import type { SnapchatContext } from "../context";
 import { openSpotlight, isSpotlightSurface } from "../navigation/openSpotlight";
 import { swipeByDeviceGesture } from "../navigation/swipeByDeviceGesture";
-import { dump, logAction, nodeLabel, randomCount, randomPercent, randomSeconds } from "../runtime";
+import {
+  dump,
+  logAction,
+  nodeLabel,
+  randomCount,
+  randomPercent,
+  randomSeconds,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 
 export async function runViewSpotlights(context: SnapchatContext): Promise<void> {
   const settings = context.tools.viewStories;
@@ -98,6 +106,7 @@ export async function runViewSpotlights(context: SnapchatContext): Promise<void>
       stopReason = "next Spotlight could not be opened";
       break;
     }
+    await waitForSnapchatPageSettle(context, "next Spotlight viewer");
     const afterSwipe = await dump(context.serial);
     if (!isSpotlightSurface(afterSwipe.xml, afterSwipe.nodes)) {
       stopReason = "Spotlight screen ended";

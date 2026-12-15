@@ -42,7 +42,14 @@ export async function waitForUnreadTab(
     const unreadTab = findUnreadTab(state.nodes, screenHeight);
     if (unreadTab) {
       context.onLog("Reply to Unread Chats: Unread tab appeared; tapping it now.");
-      if (!await tapNode(context, unreadTab, "open the Unread chat filter")) {
+      if (!await tapNode(
+        context,
+        unreadTab,
+        "open the Unread chat filter",
+        0,
+        false,
+        "Unread chats list",
+      )) {
         if (onFirstMiss && !tapFailureRecoveryAttempted) {
           tapFailureRecoveryAttempted = true;
           const recovery = await onFirstMiss(state);

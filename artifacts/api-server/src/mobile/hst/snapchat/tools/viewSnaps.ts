@@ -2,7 +2,14 @@ import * as android from "../../../androidManager";
 import type { SnapchatContext } from "../context";
 import { openStoriesList, scanFreshStoryCircles } from "../navigation/openStoriesList";
 import { filterSuggestedFriendStories } from "../navigation/suggestedFriendBadge";
-import { dump, logAction, randomCount, randomSeconds, tapNode } from "../runtime";
+import {
+  dump,
+  logAction,
+  randomCount,
+  randomSeconds,
+  tapNode,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 
 export async function runViewSnaps(context: SnapchatContext): Promise<void> {
   const settings = context.tools.viewSnaps;
@@ -45,12 +52,11 @@ export async function runViewSnaps(context: SnapchatContext): Promise<void> {
     return;
   }
   const story = viewableCircles[Math.floor(Math.random() * viewableCircles.length)];
-  if (!await tapNode(context, story, "open a circular story")) {
+  if (!await tapNode(context, story, "open a circular story", 0, false, "Snap story viewer")) {
     logAction(context, "0 Snaps viewed; the Story did not open");
     return;
   }
 
-  await context.sleep(700, "exact");
   let viewed = 1;
   context.onMetric?.("snapchat_snaps");
   for (let index = 1; index < requested && !context.isAborted(); index++) {
@@ -71,7 +77,7 @@ export async function runViewSnaps(context: SnapchatContext): Promise<void> {
       "automation",
       { exact: true },
     );
-    await context.sleep(700, "exact");
+    await waitForSnapchatPageSettle(context, "next Snap viewer");
     viewed++;
     context.onMetric?.("snapchat_snaps");
   }

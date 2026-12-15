@@ -197,7 +197,14 @@ export async function openSnapchatProfile(
   if (context.isAborted()) return null;
   const tapPoint = center(target.node);
   context.onLog(`Snapchat account check: tapping the top-left avatar control from ${target.why} at (${tapPoint.x}, ${tapPoint.y}).`);
-  if (!await tapNode(context, target.node, "open Snapchat profile for account verification", 5_000, true)) return null;
+  if (!await tapNode(
+    context,
+    target.node,
+    "open Snapchat profile for account verification",
+    0,
+    true,
+    "Snapchat profile before username verification",
+  )) return null;
 
   const profileDeadline = Date.now() + 10_000;
   while (!context.isAborted() && Date.now() < profileDeadline) {

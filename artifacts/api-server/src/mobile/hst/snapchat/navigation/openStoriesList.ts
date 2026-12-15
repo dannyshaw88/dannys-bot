@@ -94,7 +94,7 @@ export function scanFreshStoryCircles(nodes: UiNode[], screenHeight: number): St
   return { circles, replayCount, addFriendCount };
 }
 
-export async function openStoriesList(context: SnapchatContext): Promise<boolean> {
+export async function openStoriesList(context: SnapchatContext, pageName = "Stories list page"): Promise<boolean> {
   let state = await dump(context.serial);
   if (isStoriesListSurface(state.nodes)) return true;
   const storiesButton = state.nodes.find(node =>
@@ -104,7 +104,14 @@ export async function openStoriesList(context: SnapchatContext): Promise<boolean
     context.onLog("View Snaps stopped: Snapchat's Stories tab was not found.");
     return false;
   }
-  if (!await tapNode(context, storiesButton, "open Stories from the bottom navigation")) return false;
+  if (!await tapNode(
+    context,
+    storiesButton,
+    "open Stories from the bottom navigation",
+    0,
+    false,
+    pageName,
+  )) return false;
   state = await dump(context.serial);
   if (!isStoriesListSurface(state.nodes)) {
     context.onLog("View Snaps stopped: the Stories list was not confirmed.");

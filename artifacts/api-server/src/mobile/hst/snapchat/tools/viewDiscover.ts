@@ -9,7 +9,16 @@ import {
   openDiscover,
 } from "../navigation/openDiscover";
 import { swipeByDeviceGesture } from "../navigation/swipeByDeviceGesture";
-import { dump, logAction, nodeLabel, randomCount, randomPercent, randomSeconds, tapNode } from "../runtime";
+import {
+  dump,
+  logAction,
+  nodeLabel,
+  randomCount,
+  randomPercent,
+  randomSeconds,
+  tapNode,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 
 const DISCOVER_SCROLL_MIN = 1;
 const DISCOVER_SCROLL_MAX = 5;
@@ -76,7 +85,14 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
       `View Discover: opening tile ${index + 1} of ${requested} (${target.identity}) ` +
       `from live bounds ${target.node.bounds.join(",")} at (${targetX},${targetY}).`,
     );
-    if (!await tapNode(context, target.node, "open the selected large Discover tile", 0, true)) {
+    if (!await tapNode(
+      context,
+      target.node,
+      "open the selected large Discover tile",
+      0,
+      true,
+      "Discover tile viewer",
+    )) {
       stopReason = "tile tap was interrupted";
       break;
     }
@@ -170,7 +186,7 @@ export async function runViewDiscover(context: SnapchatContext): Promise<void> {
       context.onLog("View Discover: pressing Android Back once to return to Stories.");
       try {
         await android.keyevent(context.serial, 4);
-        await context.sleep(500, "exact");
+        await waitForSnapchatPageSettle(context, "Discover list after returning from a tile");
       } catch {
         stopReason = "Android Back failed";
         context.onLog("View Discover stopped: Android Back failed after viewing the tile.");

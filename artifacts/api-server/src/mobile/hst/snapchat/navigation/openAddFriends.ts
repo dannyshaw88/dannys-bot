@@ -195,8 +195,14 @@ async function openAddFriendsForAction(
   for (let check = 1; check <= 10; check++) {
     if (!findAddFriendsBanner(state.nodes, entry, screenWidth, screenHeight)) {
       context.onLog("Add Friends: tapping the live entry control; proceeding without checking a page marker.");
-      if (!await tapNode(context, entry, "open Add Friends from its live accessibility bounds", 0)) return false;
-      await context.sleep(3_000, "exact");
+      if (!await tapNode(
+        context,
+        entry,
+        "open Add Friends from its live accessibility bounds",
+        0,
+        false,
+        "Add Friends page",
+      )) return false;
       state = await dump(context.serial);
       const suggestions = await handleFriendSuggestionsPrompt(context, state.nodes);
       return suggestions.ok;

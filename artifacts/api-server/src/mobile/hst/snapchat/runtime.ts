@@ -5,6 +5,23 @@ import { dismissIncomingCallIfPresent } from "./navigation/dismissIncomingCall";
 import { decodeXmlText } from "./xmlText";
 
 export const BANNER_RECHECK_MS = 120;
+export const SNAPCHAT_PAGE_SETTLE_MIN_MS = 5_000;
+export const SNAPCHAT_PAGE_SETTLE_MAX_MS = 7_500;
+
+export function randomSnapchatPageSettleMs(): number {
+  return SNAPCHAT_PAGE_SETTLE_MIN_MS +
+    Math.floor(Math.random() * (SNAPCHAT_PAGE_SETTLE_MAX_MS - SNAPCHAT_PAGE_SETTLE_MIN_MS + 1));
+}
+
+export async function waitForSnapchatPageSettle(
+  context: SnapchatContext,
+  pageName: string,
+): Promise<number> {
+  const delayMs = randomSnapchatPageSettleMs();
+  context.onLog(`Snapchat page settle: waiting ${delayMs}ms for ${pageName}.`);
+  await context.sleep(delayMs, "exact");
+  return delayMs;
+}
 
 const snapchatContextStorage = new AsyncLocalStorage<SnapchatContext>();
 
@@ -145,6 +162,7 @@ export async function tapNode(
   reason: string,
   settleMs = 700,
   exact = false,
+  pageToSettle?: string,
 ): Promise<boolean> {
   if (context.isAborted()) return false;
   const { x, y } = center(node);
@@ -157,7 +175,11 @@ export async function tapNode(
     "automation",
     exact ? { exact: true } : undefined,
   );
-  if (settleMs > 0) await context.sleep(settleMs);
+  if (pageToSettle) {
+    await waitForSnapchatPageSettle(context, pageToSettle);
+  } else if (settleMs > 0) {
+    await context.sleep(settleMs);
+  }
   return !context.isAborted();
 }
 
@@ -185,10 +207,15 @@ export function findOccludingBanner(nodes: UiNode[], target: UiNode, screenWidth
   });
 }
 
-export async function tapExact(context: SnapchatContext, labels: string[], reason: string): Promise<boolean> {
+export async function tapExact(
+  context: SnapchatContext,
+  labels: string[],
+  reason: string,
+  pageToSettle?: string,
+): Promise<boolean> {
   const { nodes } = await dump(context.serial);
   const node = exactClickable(nodes, labels);
-  return node ? tapNode(context, node, reason) : false;
+  return node ? tapNode(context, node, reason, 0, false, pageToSettle) : false;
 }
 
 export function randomCount(min: number, max: number): number {

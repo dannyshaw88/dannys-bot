@@ -195,7 +195,7 @@ export function isDiscoverContentSurface(
 }
 
 export async function openDiscover(context: SnapchatContext): Promise<boolean> {
-  if (!await openStoriesList(context)) return false;
+  if (!await openStoriesList(context, "Stories / Discover list page")) return false;
   const state = await dump(context.serial);
   const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   if (!isDiscoverStoriesSurface(state.nodes, screenWidth, screenHeight)) {
