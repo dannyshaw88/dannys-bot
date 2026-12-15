@@ -215,6 +215,8 @@ try {
                export const dump=async()=>{const state=f.states.shift()??f.lastState;f.lastState=state;return state};
                export const shortResourceId=n=>n.resourceId.split('/').pop()??n.resourceId;
                export const center=n=>({x:Math.round((n.bounds[0]+n.bounds[2])/2),y:Math.round((n.bounds[1]+n.bounds[3])/2)});
+                export const describeXmlShape=()=> "test-fixture";
+                export const waitForSnapchatPageSettle=async(context)=>{await context.sleep(5000,'exact');return 5000};
                export const tapNode=async(_context,node,reason)=>{f.taps.push({node,reason});return true};`
             : importPath.endsWith("androidManager")
               ? `export const getScreenSize=()=>({w:720,h:1600});export const pressBack=async()=>{};export const setAirplaneMode=async()=>{};`

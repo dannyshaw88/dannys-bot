@@ -147,3 +147,11 @@ After a confirmed Attach to Snap tap, do not require the accessibility tree to e
 **Why:** Real-device logs showed the URL attached successfully, but the caption routine first stopped at its Send To accessibility check. The user clarified that the caption prompt should open from the top-right T icon, not a general canvas tap.
 
 **How to apply:** For the immediate link-to-caption handoff only, trust the confirmed Attach to Snap transition, skip the pre-tap keyboard check and press the top-right T icon directly, then require the caption keyboard before typing. Do not send Android Back after attaching the link.
+
+## Snapchat page settling
+
+After each Snapchat tool navigation that opens a different page or viewer, wait a fresh random whole-number delay from 5,000 through 7,500 milliseconds before reading or acting on that page. Log the page name and selected delay.
+
+**Why:** The user said connected phones vary in speed and requested a 5–7.5-second random settle delay for each page transition so slower devices can finish loading.
+
+**How to apply:** Use the shared Snapchat page-settle helper at tool-page transitions such as Add Friends, Chat/Unread, Stories, Discover, Spotlight, Memories/Camera Roll, story viewers, account verification, and Camera restoration between tools. Do not add the delay before every action on a page; it belongs after navigation, not after each friend or swipe gesture unless that gesture opens a new viewer.

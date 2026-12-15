@@ -36,7 +36,7 @@ try {
                export const center=n=>({x:Math.round((n.bounds[0]+n.bounds[2])/2),y:Math.round((n.bounds[1]+n.bounds[3])/2)});
                export const shortResourceId=n=>n.resourceId.split('/').pop()??n.resourceId;
                 export const describeXmlShape=()=> "test-fixture";
-                export const tapNode=async(c,n,reason,settleMs)=>{f.taps.push({reason,state:f.lastState,settleMs});return true};`
+                export const tapNode=async(c,n,reason,settleMs,_exact,pageToSettle)=>{f.taps.push({reason,state:f.lastState,settleMs,pageToSettle});return true};`
             : importPath.endsWith("androidManager")
               ? `export const getScreenSize=()=>({w:720,h:1600});`
               : importPath.endsWith("dismissNotificationPermission")
@@ -93,7 +93,8 @@ try {
   assert.equal(result?.nodes.some(item => item.resourceId.endsWith("profile-username")), true);
   assert.equal(fixture.sleeps, 36, "keep waiting beyond eight seconds until the third banner clears");
   assert.equal(fixture.taps.length, 1, "tap the avatar exactly once after the banner queue clears");
-  assert.equal(fixture.taps[0].settleMs, 5_000, "wait five seconds after opening the profile before reading its username");
+  assert.equal(fixture.taps[0].pageToSettle, "Snapchat profile before username verification",
+    "wait for the profile to settle before reading its username");
   assert.equal(fixture.taps[0].state.nodes.some(item => /banner|toast|notification/i.test(item.resourceId)), false);
   assert(fixture.logs.some(message => message.includes("Banner three") && message.includes("continuing to wait")));
 
@@ -113,7 +114,8 @@ try {
   assert.equal(markerlessRefresh, profile,
     "a fresh Snapchat tree with a live avatar must continue even when Camera resource markers are absent");
   assert.equal(fixture.taps.length, 1, "use the current live avatar instead of aborting on missing Camera markers");
-  assert.equal(fixture.taps[0].settleMs, 5_000, "also wait five seconds after a markerless-camera avatar tap");
+  assert.equal(fixture.taps[0].pageToSettle, "Snapchat profile before username verification",
+    "also wait for the profile to settle after a markerless-camera avatar tap");
   assert(fixture.logs.some(message => message.includes("still exposes Snapchat and its live avatar control")));
 
   fixture.states = Array.from({ length: 10 }, () => camera(banners[0]));

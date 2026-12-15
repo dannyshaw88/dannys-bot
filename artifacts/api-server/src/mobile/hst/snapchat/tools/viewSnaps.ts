@@ -85,6 +85,7 @@ export async function runViewSnaps(context: SnapchatContext): Promise<void> {
     context.onLog("View Snaps: pressing Android Back once to exit the Snap viewer.");
     try {
       await android.keyevent(context.serial, 4);
+      await waitForSnapchatPageSettle(context, "Stories list after closing a Snap");
     } catch {
       context.onLog("View Snaps stopped: Android Back failed while exiting the Snap viewer.");
     }

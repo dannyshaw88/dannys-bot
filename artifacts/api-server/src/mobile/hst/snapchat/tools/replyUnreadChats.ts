@@ -29,6 +29,7 @@ import {
   shortResourceId,
   tapExact,
   tapNode,
+  waitForSnapchatPageSettle,
 } from "../runtime";
 import {
   normalizeSnapchatContactLabel,
@@ -291,7 +292,7 @@ async function tapUnreadChatNameArea(
     };
     context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify(details)}`);
     await android.tap(context.serial, x, y, "bot", `Snapchat: open chat-only action attempt=${attemptId} for ${row.displayName}`, "automation", { exact: true });
-    await context.sleep(700);
+    await waitForSnapchatPageSettle(context, "unread conversation");
     if (context.isAborted()) return undefined;
     return {
       x,
@@ -393,7 +394,7 @@ async function tapUnreadChatNameArea(
   };
   context.onLog(`Reply to Unread Chats: [OPEN-DIAG] ${JSON.stringify(details)}`);
   await android.tap(context.serial, x, y, "bot", `Snapchat: open unread chat attempt=${attemptId} for ${row.displayName}`, "automation", { exact: true });
-  await context.sleep(700);
+  await waitForSnapchatPageSettle(context, "unread conversation");
   if (context.isAborted()) return undefined;
   return {
     x,
@@ -1047,7 +1048,7 @@ async function runReplyUnreadChatsAttempt(
   const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   let initialList: UiState | undefined;
   let startInNewFriendMode = false;
-  const chatTabOpened = await tapExact(context, ["Chat"], "open the chat list");
+  const chatTabOpened = await tapExact(context, ["Chat"], "open the chat list", "Snapchat chat list");
   if (!chatTabOpened) {
     if (newFriendMessagingAvailable && !context.isAborted()) {
       const currentState = await dump(context.serial);
@@ -1340,7 +1341,7 @@ async function runReplyUnreadChatsAttempt(
         context.onLog(
           `Reply to Unread Chats: tapping the live All filter once at bounds=${allTab.bounds.join(",")}.`,
         );
-        if (!await tapNode(context, allTab, "open the All chat filter", 500, true)) {
+        if (!await tapNode(context, allTab, "open the All chat filter", 0, true, "All chats list")) {
           noMoreEligible = true;
           context.onLog("Reply to Unread Chats stopped: the All tab tap was aborted; no new-friend message was sent.");
           break;

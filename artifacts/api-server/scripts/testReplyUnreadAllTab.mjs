@@ -45,7 +45,7 @@ try {
   ], 2460)?.text, "All", "a live label fallback should locate the adjacent All filter");
 
   const source = await fs.readFile(path.join(root, "src/mobile/hst/snapchat/tools/replyUnreadChats.ts"), "utf8");
-  assert(source.includes('tapNode(context, allTab, "open the All chat filter", 500, true)'));
+  assert(source.includes('tapNode(context, allTab, "open the All chat filter", 0, true, "All chats list")'));
   assert(!source.includes("Android Back did not restore the all-chats list"));
   console.log("PASS: select the exact live All filter beside Unread and tap it once; no Back navigation.");
 } finally {

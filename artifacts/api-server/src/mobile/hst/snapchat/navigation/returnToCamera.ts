@@ -35,7 +35,14 @@ async function tapCameraTabAndConfirm(
   const cameraButton = findCameraTab(state);
   if (!cameraButton) return false;
   context.onLog("Snapchat: opening Camera from its live tab before the next tool.");
-  if (!await tapNode(context, cameraButton, "return to Camera before the next tool", 0, true)) return false;
+  if (!await tapNode(
+    context,
+    cameraButton,
+    "return to Camera before the next tool",
+    0,
+    true,
+    "Snapchat Camera before the next tool",
+  )) return false;
   const after = await waitForCameraOrTab(context, false);
   if (isSnapchatCameraSurface(after)) return true;
   context.onLog("Snapchat: Camera tab was tapped, but its live camera controls did not appear.");
@@ -53,7 +60,14 @@ export async function returnToCameraBeforeNextTool(context: SnapchatContext): Pr
   const memoriesBack = findMemoriesBack(state);
   if (memoriesBack) {
     context.onLog("Snapchat: leaving the current Memories screen with its live Back arrow before continuing.");
-    if (!await tapNode(context, memoriesBack, "leave Memories before the next tool", 0, true)) return false;
+    if (!await tapNode(
+      context,
+      memoriesBack,
+      "leave Memories before the next tool",
+      0,
+      true,
+      "Snapchat Camera after leaving Memories",
+    )) return false;
     state = await waitForCameraOrTab(context);
     if (isSnapchatCameraSurface(state)) return true;
     if (await tapCameraTabAndConfirm(context, state)) return true;

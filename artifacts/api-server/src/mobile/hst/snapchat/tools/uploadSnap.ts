@@ -1,6 +1,13 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, logAction, shortResourceId, tapNode } from "../runtime";
+import {
+  center,
+  dump,
+  logAction,
+  shortResourceId,
+  tapNode,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 import { applySnapImageCrop } from "../navigation/applySnapImageCrop";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
@@ -56,7 +63,7 @@ async function openSnapCamera(context: SnapchatContext): Promise<UiState | null>
   }
   const point = center(cameraTab);
   context.onLog(`Upload a Snap: Camera controls are not visible; tapping the Camera tab at (${point.x},${point.y}).`);
-  if (!await tapNode(context, cameraTab, "open Camera before Upload a Snap", 0, true)) return null;
+  if (!await tapNode(context, cameraTab, "open Camera before Upload a Snap", 0, true, "Snapchat Camera")) return null;
   for (let attempt = 0; attempt < 10; attempt++) {
     state = await dump(context.serial);
     if (isSnapCameraReady(state)) return state;
@@ -93,7 +100,14 @@ async function openSnapMemories(context: SnapchatContext, nodes: UiNode[]): Prom
   context.onLog(
     `Upload a Snap: tapping Memories at (${target.x},${target.y}), left of the Camera shutter at (${shutterCenter.x},${shutterCenter.y}).`,
   );
-  return tapNode(context, memoriesIcon, "open Memories from its icon left of the Camera shutter", 0, true);
+  return tapNode(
+    context,
+    memoriesIcon,
+    "open Memories from its icon left of the Camera shutter",
+    0,
+    true,
+    "Snapchat Memories",
+  );
 }
 
 function isSnapAddToStoryNotice(state: UiState): boolean {
@@ -325,7 +339,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
 
     state = await dump(context.serial);
     const cameraRollTab = findLabeledControl(state.nodes, "camera roll");
-    if (!cameraRollTab || !await tapNode(context, cameraRollTab, "open the Camera Roll tab")) {
+    if (!cameraRollTab || !await tapNode(context, cameraRollTab, "open the Camera Roll tab", 0, false, "Snapchat Camera Roll")) {
       context.onLog("Upload a Snap stopped: the Camera Roll tab was not available in Memories.");
       return "failed";
     }
@@ -343,7 +357,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     context.onLog(
       `Upload a Snap: tapping the top-left Camera Roll image at (${firstImagePoint.x},${firstImagePoint.y}) from ${firstImage.size} aligned thumbnail(s) in its row; bounds=[${firstImage.node.bounds.join(",")}].`,
     );
-    if (!await tapNode(context, firstImage.node, "select the top-left Camera Roll image", 700, true)) {
+    if (!await tapNode(context, firstImage.node, "select the top-left Camera Roll image", 0, true, "Snap editor")) {
       return "failed";
     }
     if (!await applySnapImageCrop(context)) return "failed";
@@ -355,7 +369,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       state = await dump(context.serial);
       sendToButton = findLabeledControl(state.nodes, "send to");
     }
-    if (!sendToButton || !await tapNode(context, sendToButton, "open Send To from the Snap editor")) {
+    if (!sendToButton || !await tapNode(context, sendToButton, "open Send To from the Snap editor", 0, false, "Snapchat Send To page")) {
       context.onLog("Upload a Snap stopped: the Send To button was not available in the Snap editor.");
       return "failed";
     }
@@ -378,7 +392,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       return "failed";
     }
     if (!publicStory) context.onLog("Upload a Snap: My Story - Public is unavailable; using My Story - Friends Only.");
-    if (!await tapNode(context, audienceControl, `select ${selectedAudience}`)) return "failed";
+    if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
 
     state = await dump(context.serial);
     const addToStoryResult = await dismissSnapAddToStoryNotice(context, state);
@@ -425,7 +439,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       "automation",
       { exact: true },
     );
-    await context.sleep(3_000, "exact");
+    await waitForSnapchatPageSettle(context, "Snap sent confirmation");
     context.onLog(`Upload a Snap: tapped Send for "${fileName}" to ${selectedAudience}.`);
     context.onMetric?.("snapchat_uploads");
     snapSent = true;

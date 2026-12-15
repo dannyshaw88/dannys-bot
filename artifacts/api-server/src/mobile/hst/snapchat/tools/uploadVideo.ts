@@ -1,6 +1,13 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, logAction, randomCount, tapNode } from "../runtime";
+import {
+  center,
+  dump,
+  logAction,
+  randomCount,
+  tapNode,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 import { attachSnapLink } from "../navigation/attachSnapLink";
 import { addSnapCaption } from "../navigation/addSnapCaption";
 
@@ -57,7 +64,7 @@ async function openVideoCamera(context: SnapchatContext): Promise<UiState | null
   }
   const point = center(cameraTab);
   context.onLog(`Upload a Video: Camera controls are not visible; tapping the Camera tab at (${point.x},${point.y}).`);
-  if (!await tapNode(context, cameraTab, "open Camera before Upload a Video", 0, true)) return null;
+  if (!await tapNode(context, cameraTab, "open Camera before Upload a Video", 0, true, "Snapchat Camera")) return null;
   for (let attempt = 0; attempt < 10; attempt++) {
     state = await dump(context.serial);
     if (isVideoCameraReady(state)) return state;
@@ -93,7 +100,14 @@ async function openVideoMemories(context: SnapchatContext, nodes: UiNode[]): Pro
   context.onLog(
     `Upload a Video: tapping Memories at (${target.x},${target.y}), left of the Camera shutter at (${shutterCenter.x},${shutterCenter.y}).`,
   );
-  return tapNode(context, memoriesIcon, "open Memories from its icon left of the Camera shutter", 0, true);
+  return tapNode(
+    context,
+    memoriesIcon,
+    "open Memories from its icon left of the Camera shutter",
+    0,
+    true,
+    "Snapchat Memories",
+  );
 }
 
 function isVideoAddToStoryNotice(state: UiState): boolean {
@@ -218,7 +232,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
 
     state = await dump(context.serial);
     const cameraRollTab = findLabeledControl(state.nodes, "camera roll");
-    if (!cameraRollTab || !await tapNode(context, cameraRollTab, "open the Camera Roll tab")) {
+    if (!cameraRollTab || !await tapNode(context, cameraRollTab, "open the Camera Roll tab", 0, false, "Snapchat Camera Roll")) {
       context.onLog("Upload a Video stopped: the Camera Roll tab was not available in Memories.");
       return "failed";
     }
@@ -242,7 +256,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       "automation",
       { exact: true },
     );
-    await context.sleep(700, "exact");
+    await waitForSnapchatPageSettle(context, "video Snap editor");
 
     if (settings.addLink || settings.caption.trim()) {
       let editorReady = false;
@@ -278,7 +292,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       }
     }
     if (sendToButton) {
-      if (!await tapNode(context, sendToButton, "open Send To from the video Snap editor")) return "failed";
+      if (!await tapNode(context, sendToButton, "open Send To from the video Snap editor", 0, false, "Snapchat Send To page")) return "failed";
     } else {
       const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
       const sendToX = Math.round(screenWidth * 0.92);
@@ -297,7 +311,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
         "automation",
         { exact: true },
       );
-      await context.sleep(700, "exact");
+      await waitForSnapchatPageSettle(context, "Snapchat Send To page");
     }
 
     let publicStory: UiNode | undefined;
@@ -318,7 +332,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       return "failed";
     }
     if (!publicStory) context.onLog("Upload a Video: My Story - Public is unavailable; using My Story - Friends Only.");
-    if (!await tapNode(context, audienceControl, `select ${selectedAudience}`)) return "failed";
+    if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
 
     state = await dump(context.serial);
     const addToStoryResult = await dismissVideoAddToStoryNotice(context, state);
@@ -358,7 +372,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       "automation",
       { exact: true },
     );
-    await context.sleep(3_000, "exact");
+    await waitForSnapchatPageSettle(context, "video Snap sent confirmation");
     context.onLog(`Upload a Video: sent "${fileName}" to ${selectedAudience}.`);
     context.onMetric?.("snapchat_uploads");
     context.onLog("Upload a Video: letting Send settle, then pressing Android Back three times with pauses between presses.");

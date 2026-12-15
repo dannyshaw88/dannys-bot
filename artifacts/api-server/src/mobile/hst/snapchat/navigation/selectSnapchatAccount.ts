@@ -98,7 +98,14 @@ export async function selectSnapchatAccountFromCarousel(
     context.onLog(
       `Snapchat account switch: target username @${expectedUsername} is visible; tapping its username text at (${point.x}, ${point.y}).`,
     );
-    if (!await tapNode(context, node, "tap exact saved-account username", 500, true)) return "failed";
+    if (!await tapNode(
+      context,
+      node,
+      "tap exact saved-account username",
+      0,
+      true,
+      "Snapchat Camera after saved-account selection",
+    )) return "failed";
     context.onLog("Snapchat account switch: waiting for login to finish; checking the Camera screen every 5 seconds.");
     const camera = await waitForCameraAfterAccountTap(context);
     if (!camera) {

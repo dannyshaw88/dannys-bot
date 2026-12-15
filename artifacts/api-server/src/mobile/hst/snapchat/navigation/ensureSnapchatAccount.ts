@@ -1,6 +1,11 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiState } from "../context";
-import { dump, shortResourceId, tapNode } from "../runtime";
+import {
+  dump,
+  shortResourceId,
+  tapNode,
+  waitForSnapchatPageSettle,
+} from "../runtime";
 import { tapSnapchatStartupPopupIfPresent } from "./dismissNotificationPermission";
 import { logoutSnapchatAccount } from "./logoutSnapchatAccount";
 import {
@@ -176,6 +181,7 @@ export async function ensureSnapchatAccount(
     if (normalizeUsername(reading.value) === normalizeUsername(expectedUsername)) {
       context.onLog(`Snapchat account check: @${reading.value} already matches this slot; no logout needed.`);
       await android.pressBack(context.serial);
+      await waitForSnapchatPageSettle(context, "Snapchat Camera after account verification");
       const camera = await waitForKnownSurface(context, 10_000, undefined, false, true);
       if (camera && isSnapchatCameraSurface(camera)) {
         context.onLog("Snapchat account check: Camera is ready for this slot's tools.");

@@ -91,6 +91,7 @@ try {
                export const randomCount=(min,max)=>{f.scrollRanges.push([min,max]);return min};
                export const randomPercent=min=>min;
                export const randomSeconds=min=>min;
+                export const waitForSnapchatPageSettle=async(c,page)=>{const ms=5000+Math.floor(Math.random()*2501);c.onLog('Snapchat page settle: waiting '+ms+'ms for '+page+'.');await c.sleep(ms,'exact');return ms};
                export const tapNode=async(_context,node,reason)=>{f.taps.push({node,reason});if(reason.includes('like'))f.currentState=f.viewerStates.shift();else f.currentState=f.viewerStates.shift();return true};`
             : importPath.endsWith("openDiscover")
               ? `export const discoverPagePositionSignature=nodes=>nodes.find(n=>n.surface==='stories')?.position||nodes.map(n=>n.text).join('|');

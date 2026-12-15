@@ -1,5 +1,6 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiState } from "../context";
+import { waitForSnapchatPageSettle } from "../runtime";
 
 export function hasNotAddedFriendNotice(state: UiState): boolean {
   const visibleText = state.nodes
@@ -23,5 +24,6 @@ export async function exitSnapchatConversation(context: SnapchatContext): Promis
     if (press === 1) await context.sleep(500, "exact");
   }
 
+  await waitForSnapchatPageSettle(context, "chat list after leaving a conversation");
   return true;
 }
