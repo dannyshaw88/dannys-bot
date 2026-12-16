@@ -72,6 +72,7 @@ try {
                 typedTexts: [],
                 taps: [],
                 nodeTaps: [],
+                keyboardKeys: [],
                 settleCount: 0,
                 setLinkEditor: null,
                 setPreview: null,
@@ -81,6 +82,7 @@ try {
                   this.typedTexts.length = 0;
                   this.taps.length = 0;
                   this.nodeTaps.length = 0;
+                  this.keyboardKeys.length = 0;
                   this.settleCount = 0;
                   this.resetEditor();
                 },
@@ -94,7 +96,8 @@ try {
                 globalThis.__uploadSnapLinkTest.typedTexts.push(text);
                 return { available: true, ok: true, fatal: false, missing: [] };
               };
-              export const tapCalibratedKeyboardKey = async () => {
+              export const tapCalibratedKeyboardKey = async (_serial, keyName, _onLog, options) => {
+                globalThis.__uploadSnapLinkTest.keyboardKeys.push({ keyName, options });
                 globalThis.__uploadSnapLinkTest.setPreview();
                 return true;
               };
@@ -122,6 +125,8 @@ try {
   assert.deepEqual(state.navigationIds, ["snapchatClickPaperclip"],
     "Upload a Snap uses the existing Paperclip calibration, not an Attach Link calibration");
   assert.deepEqual(state.typedTexts, ["https://example.com/story"]);
+  assert.deepEqual(state.keyboardKeys, [{ keyName: "search", options: undefined }],
+    "Upload a Snap must press the Search action, not the generic Enter calibration");
   assert.deepEqual(state.taps, [{ x: 540, y: 2170 }],
     "Attach to Snap uses the same bottom-center preview action as Upload a Video");
   assert.deepEqual(state.nodeTaps, [],
@@ -135,6 +140,8 @@ try {
   const androidManagerSource = await fs.readFile(path.join(apiRoot, "src/mobile/androidManager.ts"), "utf8");
   const mobilePageSource = await fs.readFile(path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"), "utf8");
   const uploadSnapSource = await fs.readFile(path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"), "utf8");
+  const uploadSnapLinkSource = await fs.readFile(path.join(apiRoot, "src/mobile/hst/snapchat/navigation/attachImageSnapLink.ts"), "utf8");
+  const uploadVideoLinkSource = await fs.readFile(path.join(apiRoot, "src/mobile/hst/snapchat/navigation/attachSnapLink.ts"), "utf8");
   for (const obsoleteId of ["snapchatUploadSnapAttachLink", "snapchatUploadSnapSendTo"]) {
     assert(!androidManagerSource.includes(`"${obsoleteId}"`), `${obsoleteId} is removed from device calibrations`);
     assert(!mobilePageSource.includes(`id: "${obsoleteId}"`), `${obsoleteId} is removed from Mirror Controls`);
@@ -142,6 +149,10 @@ try {
   }
   assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story public")'));
   assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story friends only")'));
+  assert.match(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
+  assert.match(uploadVideoLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
+  assert.doesNotMatch(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"enter"/);
+  assert.doesNotMatch(uploadVideoLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"enter"/);
 
   console.log("PASS: Upload a Snap goes directly from Crop to Paperclip and uses Video's preview/send controls.");
 } finally {

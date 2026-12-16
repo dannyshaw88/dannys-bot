@@ -202,14 +202,13 @@ export async function attachSnapLink(context: SnapchatContext, rawUrl: string): 
   }
   context.onLog("Upload a Video: link text entered using the device's saved keyboard calibration.");
 
-  context.onLog("Upload a Video: pressing the saved Enter/Search calibration directly to load the link preview.");
+  context.onLog("Upload a Video: pressing the keyboard Search action to load the link preview.");
   if (!await android.tapCalibratedKeyboardKey(
     context.serial,
-    "enter",
+    "search",
     message => context.onLog(`Upload a Video: ${message}`),
-    { directSavedCalibration: true },
   )) {
-    context.onLog("Upload a Video stopped: the calibrated keyboard Enter/Search key could not be tapped.");
+    context.onLog("Upload a Video stopped: the keyboard Search action could not be tapped.");
     return false;
   }
 

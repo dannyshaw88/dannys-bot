@@ -195,6 +195,37 @@ async function dismissVideoAddToStoryNotice(
   return "not-present";
 }
 
+async function confirmVideoPublicStoryShare(
+  context: SnapchatContext,
+  state: UiState,
+): Promise<"not-present" | "shared" | "failed" | "aborted"> {
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+  const dialogVisible = state.nodes.some(node =>
+    [node.text, node.desc].some(value => normalize(value) === "share to public story?"),
+  );
+  if (!dialogVisible) return "not-present";
+
+  const share = findLabeledControl(state.nodes, "share");
+  const cancel = findLabeledControl(state.nodes, "cancel");
+  if (!share || !cancel) {
+    context.onLog("Upload a Video stopped: Share to Public Story is open, but its Share and Cancel controls were not both available.");
+    return "failed";
+  }
+
+  const point = center(share);
+  context.onLog(`Upload a Video: Share to Public Story confirmation is open; tapping its Share button at (${point.x},${point.y}).`);
+  try {
+    if (!await tapNode(context, share, "confirm Share to Public Story", 0, true, "Public Story share confirmation")) {
+      return context.isAborted() ? "aborted" : "failed";
+    }
+  } catch (error) {
+    context.onLog(`Upload a Video stopped: could not tap Share on the Public Story confirmation (${error instanceof Error ? error.message : String(error)}).`);
+    return "failed";
+  }
+  context.onLog("Upload a Video: confirmed Share to Public Story.");
+  return "shared";
+}
+
 async function uploadOneVideo(context: SnapchatContext, fileName: string): Promise<UploadVideoResult> {
   const settings = context.tools.uploadVideo;
   const localFilePath = context.path.join(settings.directoryPath, fileName);
@@ -339,41 +370,54 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
     const addToStoryResult = await dismissVideoAddToStoryNotice(context, state);
     if (addToStoryResult === "failed" || addToStoryResult === "aborted") return "failed";
     state = await dump(context.serial);
-    const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
-      node.text.trim().toLowerCase() === "introducing your public story" ||
-      node.desc.trim().toLowerCase() === "introducing your public story",
-    );
-    if (publicStoryNoticeVisible) {
+    let publicStoryShared = false;
+    let publicShareResult = await confirmVideoPublicStoryShare(context, state);
+    if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
+    publicStoryShared = publicShareResult === "shared";
+
+    if (!publicStoryShared) {
+      const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
+        node.text.trim().toLowerCase() === "introducing your public story" ||
+        node.desc.trim().toLowerCase() === "introducing your public story",
+      );
+      if (publicStoryNoticeVisible) {
+        const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+        const okayX = Math.round(screenWidth * 0.5);
+        const okayY = Math.round(screenHeight * 0.82);
+        context.onLog(`Upload a Video: Public Story notice is visible; tapping Okay at (${okayX},${okayY}).`);
+        await android.tap(
+          context.serial,
+          okayX,
+          okayY,
+          "bot",
+          "Snapchat: dismiss Introducing Your Public Story with Okay",
+          "automation",
+          { exact: true },
+        );
+        await context.sleep(800, "exact");
+        state = await dump(context.serial);
+        publicShareResult = await confirmVideoPublicStoryShare(context, state);
+        if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
+        publicStoryShared = publicShareResult === "shared";
+      }
+    }
+
+    if (!publicStoryShared) {
       const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-      const okayX = Math.round(screenWidth * 0.5);
-      const okayY = Math.round(screenHeight * 0.82);
-      context.onLog(`Upload a Video: Public Story notice is visible; tapping Okay at (${okayX},${okayY}).`);
+      const sendX = Math.round(screenWidth * 0.92);
+      const sendY = Math.round(screenHeight * 0.9);
+      context.onLog(`Upload a Video: tapping Send at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`);
       await android.tap(
         context.serial,
-        okayX,
-        okayY,
+        sendX,
+        sendY,
         "bot",
-        "Snapchat: dismiss Introducing Your Public Story with Okay",
+        `Snapchat: send video to ${selectedAudience} with the bottom-right chevron`,
         "automation",
         { exact: true },
       );
-      await context.sleep(800, "exact");
+      await waitForSnapchatPageSettle(context, "video Snap sent confirmation");
     }
-
-    const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-    const sendX = Math.round(screenWidth * 0.92);
-    const sendY = Math.round(screenHeight * 0.9);
-    context.onLog(`Upload a Video: tapping Send at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`);
-    await android.tap(
-      context.serial,
-      sendX,
-      sendY,
-      "bot",
-      `Snapchat: send video to ${selectedAudience} with the bottom-right chevron`,
-      "automation",
-      { exact: true },
-    );
-    await waitForSnapchatPageSettle(context, "video Snap sent confirmation");
     context.onLog(`Upload a Video: sent "${fileName}" to ${selectedAudience}.`);
     const dailyState = dailyUploadVideoState(context, true);
     if (settings.maxUploadsEnabled) {
