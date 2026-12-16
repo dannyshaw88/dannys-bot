@@ -201,7 +201,7 @@ async function confirmVideoPublicStoryShare(
 ): Promise<"not-present" | "shared" | "failed" | "aborted"> {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
   const dialogVisible = state.nodes.some(node =>
-    [node.text, node.desc].some(value => normalize(value) === "share to public story?"),
+    [node.text, node.desc].some(value => normalize(value).replace(/[?!.]+$/, "") === "share to public story"),
   );
   if (!dialogVisible) return "not-present";
 
@@ -418,7 +418,11 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       );
       await waitForSnapchatPageSettle(context, "video Snap sent confirmation");
     }
-    context.onLog(`Upload a Video: sent "${fileName}" to ${selectedAudience}.`);
+    context.onLog(
+      publicStoryShared
+        ? `Upload a Video: shared "${fileName}" to ${selectedAudience}.`
+        : `Upload a Video: sent "${fileName}" to ${selectedAudience}.`,
+    );
     const dailyState = dailyUploadVideoState(context, true);
     if (settings.maxUploadsEnabled) {
       context.onLog(`Upload a Video: daily uploads now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`);

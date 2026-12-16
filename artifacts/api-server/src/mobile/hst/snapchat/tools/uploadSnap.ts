@@ -203,7 +203,7 @@ async function confirmSnapPublicStoryShare(
 ): Promise<"not-present" | "shared" | "failed" | "aborted"> {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
   const dialogVisible = state.nodes.some(node =>
-    [node.text, node.desc].some(value => normalize(value) === "share to public story?"),
+    [node.text, node.desc].some(value => normalize(value).replace(/[?!.]+$/, "") === "share to public story"),
   );
   if (!dialogVisible) return "not-present";
 
@@ -539,7 +539,11 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       );
       await waitForSnapchatPageSettle(context, "Snap sent confirmation");
     }
-    context.onLog(`Upload a Snap: tapped Send for "${fileName}" to ${selectedAudience}.`);
+    context.onLog(
+      publicStoryShared
+        ? `Upload a Snap: shared "${fileName}" to ${selectedAudience}.`
+        : `Upload a Snap: tapped Send for "${fileName}" to ${selectedAudience}.`,
+    );
     const dailyState = dailyUploadSnapState(context, true);
     if (settings.maxUploadsEnabled) {
       context.onLog(`Upload a Snap: daily uploads now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`);

@@ -233,6 +233,24 @@ try {
     path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"),
     "utf8",
   );
+  const snapUploadSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"),
+    "utf8",
+  );
+  const videoUploadSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadVideo.ts"),
+    "utf8",
+  );
+  for (const [tool, source] of [["Upload a Snap", snapUploadSource], ["Upload a Video", videoUploadSource]]) {
+    assert(source.includes('replace(/[?!.]+$/, "") === "share to public story"'),
+      `${tool} recognizes the Share to Public Story confirmation`);
+    assert(source.includes('findLabeledControl(state.nodes, "share")'),
+      `${tool} targets the live Share button`);
+    assert(source.includes('findLabeledControl(state.nodes, "cancel")'),
+      `${tool} confirms the Share dialog is open`);
+    assert.match(source, /if \(!publicStoryShared\) \{\s*const \{ w: screenWidth, h: screenHeight \}/,
+      `${tool} skips the Send chevron after confirming Public Story share`);
+  }
   for (const controlId of [
     "snapchatUploadSnapClickText",
   ]) {
@@ -240,7 +258,7 @@ try {
     assert(mobilePageSource.includes(`id: "${controlId}"`), `${controlId} is available in Mirror Controls`);
   }
 
-  console.log("PASS: daily caps persist and block at the limit; Upload a Snap link/caption defaults and device calibrations are registered.");
+  console.log("PASS: daily caps persist, link/caption defaults and calibrations remain registered, and Snap/Video handle the Public Story Share confirmation.");
 } finally {
   Math.random = originalRandom;
   if (previousDataDir === undefined) delete process.env.EQUINOX_DATA_DIR;
