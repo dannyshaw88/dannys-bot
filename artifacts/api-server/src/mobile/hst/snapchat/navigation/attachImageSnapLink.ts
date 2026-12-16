@@ -157,6 +157,19 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   }
 
   await waitForSnapchatPageSettle(context, "Upload a Snap link preview");
+  const [keyboardStillShown, foregroundPackage] = await Promise.all([
+    android.isKeyboardShown(context.serial).catch(() => false),
+    android.getForegroundPackage(context.serial).catch(() => null),
+  ]);
+  if (keyboardStillShown) {
+    context.onLog("Upload a Snap stopped: the keyboard is still visible after Enter/Search; not tapping Attach to Snap because the link preview did not take over.");
+    return false;
+  }
+  if (foregroundPackage && foregroundPackage !== "com.snapchat.android") {
+    context.onLog(`Upload a Snap stopped: Enter/Search left Snapchat in the background (foreground=${foregroundPackage}); not tapping Attach to Snap.`);
+    return false;
+  }
+  context.onLog(`Upload a Snap: Enter/Search settled with the keyboard closed and Snapchat foreground${foregroundPackage ? ` (${foregroundPackage})` : " (package unavailable)"}.`);
   state = await dump(context.serial);
   const screenRoot = state.nodes[0];
   if (!screenRoot) {
