@@ -6396,10 +6396,17 @@ export async function runGoogleChromeDm(
         return dmWorkTab;
       }
       try {
-        // Puppeteer defaults newPage() to a foreground tab. Create this profile
-        // tab in the background so Windows does not raise Chrome over the user's
-        // current application while the automation moves between profiles.
-        const workTab = await (session.browser as any).newPage({ background: true }) as Page;
+        // Preserve the current native window state: a visible Chrome window gets
+        // a foreground recipient tab, while minimized or unreadable windows keep
+        // the tab in the background so automation never restores Chrome.
+        const sourceSelection = await selectGoogleChromeDmTab(followersTab, profileId);
+        const background = sourceSelection !== "selected";
+        log(
+          `[googleChromeDm:${profileId}] Creating the recipient tab ${background ? "in the background" : "in the visible foreground"} ` +
+          `(source window state=${sourceSelection})`,
+          "browser",
+        );
+        const workTab = await (session.browser as any).newPage({ background }) as Page;
         await installGoogleChromeDmBackgroundVisibility(workTab, profileId);
         const tabMeta = buildUAMetadata(session.userAgent);
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));

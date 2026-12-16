@@ -1385,6 +1385,7 @@ const page = {
 };
 // A profile tab: its own URL and closed state, the same handlers as the Followers tab.
 let workTabClosed = false;
+const workTabBackgroundOptions = [];
 const makeWorkTab = () => {
   workTabClosed = false;
   return {
@@ -1399,7 +1400,12 @@ const makeWorkTab = () => {
     close: async () => { workTabClosed = true; },
   };
 };
-const browser = { newPage: async () => makeWorkTab() };
+const browser = {
+  newPage: async options => {
+    workTabBackgroundOptions.push(options);
+    return makeWorkTab();
+  },
+};
 const dispatcherScreenshotModule = {
   ...screenshotModule,
   recognizeGoogleChromeDmScreenshot: async image => {
@@ -1494,7 +1500,9 @@ globalThis.__chromeDmFixture = {
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
   composerUnavailable: false, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
+  workTabBackgroundOptions,
   autoStopAtEnd: true,
+  windowSelection: "selected",
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
     if (!stopped()) checkpointWaits.push(seconds);
@@ -1532,7 +1540,7 @@ const installGoogleChromeDmBackgroundVisibility = async page => {
   await page.evaluateOnNewDocument(() => {});
   await page.evaluate(() => {});
 };
-const selectGoogleChromeDmTab = async () => "selected";
+const selectGoogleChromeDmTab = async () => globalThis.__chromeDmFixture.windowSelection;
 const installGoogleChromePageInspector = async () => {};
 const buildUAMetadata = () => undefined;
 const pendingFileChoosers = new Map();
@@ -1597,6 +1605,8 @@ assert(followersTabNavigations.every(url => url.includes("sk=followers")),
   "the Followers tab is only ever sent to the configured Followers URL");
 assert(profileTabNavigations.some(url => url.includes("id=123")),
   "open the selected profile in its own tab instead of the Followers tab");
+assert.equal(workTabBackgroundOptions[0]?.background, false,
+  "create the recipient tab in the foreground when Chrome is known visible");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
@@ -1618,6 +1628,8 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   ];
   profileNavigationRedirects.set(firstUrl, "https://www.facebook.com/profile.php?id=999");
   profileTabNavigations.length = 0;
+  workTabBackgroundOptions.length = 0;
+  globalThis.__chromeDmFixture.windowSelection = "minimized";
   globalThis.__chromeDmFixture.browserLogs.length = 0;
   const redirected = await runGoogleChromeDm(10_000_000, {
     url: "https://www.facebook.com/profile.php?id=999&sk=followers",
@@ -1628,10 +1640,13 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.match(redirected.notice, /stopped because Facebook opened a different profile/i);
   assert.deepEqual(profileTabNavigations, [firstUrl],
     "stop immediately on the first identity mismatch instead of rapidly opening later recipients");
+  assert.equal(workTabBackgroundOptions[0]?.background, true,
+    "keep the recipient tab in the background when Chrome is minimized");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes("expected=id:780, recipientTab=id:999")),
   "record the selected and actual recipient identities for the mismatch");
   profileNavigationRedirects.clear();
+  globalThis.__chromeDmFixture.windowSelection = "selected";
   console.log("PASS: stop after a recipient-tab identity mismatch and do not open more profiles.");
 }
 {
