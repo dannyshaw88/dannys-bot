@@ -25,7 +25,9 @@ For Upload a Snap links, reuse the existing Snapchat Click Paperclip calibration
 
 **Why:** The user clarified on 2026-12-16 that Upload a Video and Upload a Snap both use the Paperclip control, while Send To audience choice already has Public-first fallback logic.
 
-**How to apply:** Keep only Upload a Snap's dedicated Text calibration. For the link-preview Attach to Snap action and Send To handoff, follow the established Upload a Video screen-relative actions while retaining independent Upload a Snap helpers.
+**How to apply:** Keep only Upload a Snap's dedicated Text calibration. Crop already expands the More toolbar, so after confirming Crop tap the Paperclip calibration directly without checking or tapping More again. For the link-preview Attach to Snap action and Send To handoff, follow the established Upload a Video screen-relative actions while retaining independent Upload a Snap helpers.
+
+**Why:** The user confirmed on 2026-12-16 that the logged More-chevron tap occurs before Crop; a second More check after the crop confirmation was redundant and stopped the link flow.
 
 For Add Friends and Accept Friends, do not gate the operation on exact Add Friends page/resource markers. Use live friend-row action controls directly; preserve row-to-button targeting so unrelated controls are never tapped.
 

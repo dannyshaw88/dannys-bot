@@ -1,58 +1,9 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode } from "../context";
-import { center, dump, shortResourceId, tapNode, waitForSnapchatPageSettle } from "../runtime";
+import { center, dump, tapNode, waitForSnapchatPageSettle } from "../runtime";
 
 function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/[·•–—-]/g, " ").replace(/\s+/g, " ");
-}
-
-function findEditorMoreChevron(nodes: UiNode[]): UiNode | undefined {
-  const root = nodes[0];
-  if (!root) return undefined;
-  const [rootLeft, rootTop, rootRight, rootBottom] = root.bounds;
-  const screenWidth = rootRight - rootLeft;
-  const screenHeight = rootBottom - rootTop;
-  if (screenWidth <= 0 || screenHeight <= 0) return undefined;
-
-  const isRightToolbarNode = (node: UiNode) => {
-    const [left, top, right, bottom] = node.bounds;
-    const point = center(node);
-    return point.x >= rootLeft + screenWidth * 0.68 &&
-      point.y >= rootTop + screenHeight * 0.06 &&
-      point.y <= rootTop + screenHeight * 0.86 &&
-      right - left <= screenWidth * 0.2 &&
-      bottom - top <= screenHeight * 0.12;
-  };
-  const labels = new Set(["more", "more tools", "show more tools", "expand tools"]);
-  const labelNode = nodes.find(node =>
-    isRightToolbarNode(node) &&
-    (shortResourceId(node) === "more" ||
-      labels.has(normalize(node.text)) ||
-      labels.has(normalize(node.desc))),
-  );
-  if (!labelNode || labelNode.clickable) return labelNode;
-
-  const point = center(labelNode);
-  return nodes
-    .filter(node => {
-      const [left, top, right, bottom] = node.bounds;
-      return node.clickable &&
-        isRightToolbarNode(node) &&
-        point.x >= left &&
-        point.x <= right &&
-        point.y >= top &&
-        point.y <= bottom;
-    })
-    .sort((a, b) =>
-      (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
-      (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
-    )[0] ?? labelNode;
-}
-
-function paperclipIsExposed(nodes: UiNode[]): boolean {
-  return nodes.some(node =>
-    /paper.?clip|attach link/i.test(`${node.text} ${node.desc} ${node.resourceId}`),
-  );
 }
 
 function findLabeledControl(nodes: UiNode[], labels: string[]): UiNode | undefined {
@@ -116,20 +67,7 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     return false;
   }
 
-  if (!paperclipIsExposed(state.nodes)) {
-    const moreChevron = findEditorMoreChevron(state.nodes);
-    if (moreChevron) {
-      const morePoint = center(moreChevron);
-      context.onLog(`Upload a Snap: tapping the live More chevron at (${morePoint.x},${morePoint.y}) to expose the Paperclip.`);
-      if (!await tapNode(context, moreChevron, "expand the image Snap editor toolbar with its More chevron", 2_500, true)) return false;
-    } else {
-      context.onLog("Upload a Snap: More and Paperclip are not labeled in the live tree; using this device's existing Click Paperclip calibration once.");
-    }
-  } else {
-    context.onLog("Upload a Snap: the live tree already exposes the Paperclip, so the toolbar is not toggled again.");
-  }
-
-  context.onLog("Upload a Snap: tapping this device's calibrated Click Paperclip point.");
+  context.onLog("Upload a Snap: the editor More chevron was already tapped before Crop; tapping the existing calibrated Click Paperclip point directly.");
   try {
     const point = await android.tapCalibratedNavigationControl(
       context.serial,

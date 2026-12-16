@@ -33,13 +33,20 @@ try {
           contents: importPath === "runtime"
             ? `
               const root = { text: "", desc: "", clickable: false, bounds: [0, 0, 1080, 2400], resourceId: "", className: "Root" };
-              let currentNodes = [root, { ...root, text: "Send To", clickable: true }];
+              let currentNodes = [
+                root,
+                { ...root, text: "Send To", clickable: true },
+                { ...root, text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
+              ];
               export const center = node => ({
                 x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
                 y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
               });
               export const dump = async () => ({ nodes: currentNodes });
-              export const tapNode = async () => true;
+              export const tapNode = async (_context, node, action) => {
+                globalThis.__uploadSnapLinkTest.nodeTaps.push({ label: node.text, action });
+                return true;
+              };
               export const shortResourceId = node => node.resourceId.split("/").pop();
               export const waitForSnapchatPageSettle = async () => {
                 globalThis.__uploadSnapLinkTest.settleCount++;
@@ -60,6 +67,7 @@ try {
                 navigationIds: [],
                 typedTexts: [],
                 taps: [],
+                nodeTaps: [],
                 settleCount: 0,
                 setLinkEditor: null,
                 setPreview: null,
@@ -103,10 +111,12 @@ try {
   assert.deepEqual(state.typedTexts, ["https://example.com/story"]);
   assert.deepEqual(state.taps, [{ x: 540, y: 2170 }],
     "Attach to Snap uses the same bottom-center preview action as Upload a Video");
+  assert.deepEqual(state.nodeTaps, [],
+    "Upload a Snap must not tap More again after Crop already expanded the toolbar");
   assert.equal(state.settleCount, 3);
-  assert(logs.some(message => message.includes("More and Paperclip are not labeled") &&
-    message.includes("Click Paperclip calibration")),
-  "a missing More node must not abort before the calibrated Paperclip action");
+  assert(logs.some(message => message.includes("More chevron was already tapped before Crop") &&
+    message.includes("Click Paperclip point directly")),
+  "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
   assert(logs.some(message => message.includes("tapping Attach to Snap at the bottom-center preview button")));
 
   const androidManagerSource = await fs.readFile(path.join(apiRoot, "src/mobile/androidManager.ts"), "utf8");
@@ -120,7 +130,7 @@ try {
   assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story public")'));
   assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story friends only")'));
 
-  console.log("PASS: Upload a Snap continues to Paperclip without a More node, uses Video's preview/send controls, and keeps audience fallback.");
+  console.log("PASS: Upload a Snap goes directly from Crop to Paperclip and uses Video's preview/send controls.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }
