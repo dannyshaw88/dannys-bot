@@ -62,6 +62,7 @@
 - [Mobile Search tab detector](mobile-search-tab-detector.md) — validate unlabeled bottom-nav nodes from the live accessibility row; never derive a tap coordinate from screen dimensions
 - [Follow flow notes](additional-memory-pointers.md) — search field lookup, readiness handoff, miss gate, exact-target gate, and one-back navigation pointers grouped there
 - [Story exit confirmation](stories-exit-before-next-tool.md) — verify the Story viewer closed before starting another phone tool; Back once, then fail closed
+- [Direct HST tool requests](snapchat-tool-isolation.md) — implement explicit mobile tool changes in their owning modules without asking; keep unrelated browser work untouched
 - [Instagram Home tab icon detector](home-tab-icon-detector.md) — use the live house-icon screenshot with polarity-invariant matching; no Home accessibility or coordinate fallback
 - [Home icon packaging](home-icon-packaging.md) — packaged Windows builds must bundle a self-contained Home reference; never depend on workspace attached_assets
 - [Actions source validation](actions-source-validation.md) — CI checks must inspect active assignments, not raw text, because comments documenting disabled settings can trigger false failures

@@ -6,6 +6,9 @@ export const uploadSnapSettingsDefault = {
   max: 1,
   activatePctMin: 100,
   activatePctMax: 100,
+  maxUploadsEnabled: false,
+  maxUploadsMin: 1,
+  maxUploadsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
 };
@@ -16,6 +19,9 @@ export const uploadSnapSettingsSchema = z.object({
   max: z.number().int().min(1).default(1),
   activatePctMin: z.number().int().min(0).max(100).default(100),
   activatePctMax: z.number().int().min(0).max(100).default(100),
+  maxUploadsEnabled: z.boolean().default(false),
+  maxUploadsMin: z.number().int().min(0).default(1),
+  maxUploadsMax: z.number().int().min(0).default(2),
   directoryPath: z.string().max(4096).default(""),
   selectAtRandom: z.boolean().default(false),
 }).default(uploadSnapSettingsDefault);

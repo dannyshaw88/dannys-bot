@@ -1,5 +1,6 @@
 import { FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { UploadSnapSettings } from "@/pages/snapchatSettings/uploadSnap";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 
@@ -66,6 +67,42 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
           />
           Select at random
         </label>
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={value.maxUploadsEnabled}
+              onChange={event => onUpdate({ maxUploadsEnabled: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 accent-primary"
+              data-testid="checkbox-upload-snap-max-per-day"
+            />
+            Max/day
+          </label>
+          <Input
+            type="number"
+            min={0}
+            aria-label="Upload a Snap minimum daily maximum"
+            title="Minimum daily Snap uploads"
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            value={value.maxUploadsMin}
+            disabled={loading || !value.enabled || !value.maxUploadsEnabled}
+            onChange={event => onUpdate({ maxUploadsMin: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
+            data-testid="input-upload-snap-max-per-day-min"
+          />
+          <span className="text-xs text-muted-foreground">–</span>
+          <Input
+            type="number"
+            min={0}
+            aria-label="Upload a Snap maximum daily maximum"
+            title="Maximum daily Snap uploads"
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            value={value.maxUploadsMax}
+            disabled={loading || !value.enabled || !value.maxUploadsEnabled}
+            onChange={event => onUpdate({ maxUploadsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
+            data-testid="input-upload-snap-max-per-day-max"
+          />
+        </div>
       </div>
     </ToolSettingFrame>
   );

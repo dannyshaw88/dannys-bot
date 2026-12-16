@@ -4,6 +4,9 @@ export type UploadSnapSettings = {
   max: number;
   activatePctMin: number;
   activatePctMax: number;
+  maxUploadsEnabled: boolean;
+  maxUploadsMin: number;
+  maxUploadsMax: number;
   directoryPath: string;
   selectAtRandom: boolean;
 };
@@ -14,6 +17,9 @@ export const uploadSnapSettingsDefault: UploadSnapSettings = {
   max: 1,
   activatePctMin: 100,
   activatePctMax: 100,
+  maxUploadsEnabled: false,
+  maxUploadsMin: 1,
+  maxUploadsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
 };

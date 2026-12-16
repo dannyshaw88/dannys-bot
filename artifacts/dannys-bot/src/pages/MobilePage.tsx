@@ -5295,6 +5295,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         snapchatTools: {
           ...AUTOMATION_DEFAULTS.snapchatTools,
           ...incomingSnapchatTools,
+          uploadSnap: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.uploadSnap,
+            ...(incomingSnapchatTools.uploadSnap ?? {}),
+          },
           uploadVideo: {
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadVideo,
             ...(incomingSnapchatTools.uploadVideo ?? {}),
@@ -6779,6 +6783,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
     { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
+    { key: "maxUploads", label: "Max Uploads / Day", fields: ["maxUploadsEnabled", "maxUploadsMin", "maxUploadsMax"] },
   ] },
   { key: "uploadVideo", label: "Upload a Video", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
@@ -6786,6 +6791,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
     { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
+    { key: "maxUploads", label: "Max Uploads / Day", fields: ["maxUploadsEnabled", "maxUploadsMin", "maxUploadsMax"] },
     { key: "addLink", label: "Add a link", fields: ["addLink"] },
     { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
     { key: "caption", label: "Caption", fields: ["caption"] },

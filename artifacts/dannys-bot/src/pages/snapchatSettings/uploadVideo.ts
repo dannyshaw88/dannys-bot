@@ -4,6 +4,9 @@ export type UploadVideoSettings = {
   max: number;
   activatePctMin: number;
   activatePctMax: number;
+  maxUploadsEnabled: boolean;
+  maxUploadsMin: number;
+  maxUploadsMax: number;
   directoryPath: string;
   selectAtRandom: boolean;
   addLink: boolean;
@@ -17,6 +20,9 @@ export const uploadVideoSettingsDefault: UploadVideoSettings = {
   max: 1,
   activatePctMin: 100,
   activatePctMax: 100,
+  maxUploadsEnabled: false,
+  maxUploadsMin: 1,
+  maxUploadsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
   addLink: false,

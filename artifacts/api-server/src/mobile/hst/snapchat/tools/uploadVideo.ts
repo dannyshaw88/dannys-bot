@@ -10,6 +10,7 @@ import {
 } from "../runtime";
 import { attachSnapLink } from "../navigation/attachSnapLink";
 import { addSnapCaption } from "../navigation/addSnapCaption";
+import { dailyUploadVideoState } from "./uploadVideoDailyLimit";
 
 export type UploadVideoResult = "not-started" | "completed" | "failed";
 
@@ -374,6 +375,10 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
     );
     await waitForSnapchatPageSettle(context, "video Snap sent confirmation");
     context.onLog(`Upload a Video: sent "${fileName}" to ${selectedAudience}.`);
+    const dailyState = dailyUploadVideoState(context, true);
+    if (settings.maxUploadsEnabled) {
+      context.onLog(`Upload a Video: daily uploads now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`);
+    }
     context.onMetric?.("snapchat_uploads");
     context.onLog("Upload a Video: letting Send settle, then pressing Android Back three times with pauses between presses.");
     for (let press = 1; press <= 3; press++) {
@@ -409,6 +414,16 @@ export async function runUploadVideo(context: SnapchatContext): Promise<UploadVi
     return "not-started";
   }
 
+  const dailyLimitReached = () => {
+    if (!settings.maxUploadsEnabled) return false;
+    const day = dailyUploadVideoState(context);
+    context.onLog(`Upload a Video: Max Uploads/Day ${day.count}/${day.limit} for ${day.date}.`);
+    if (day.limit === null || day.count < day.limit) return false;
+    logAction(context, `Upload a Video stopped at the daily maximum (${day.count}/${day.limit}); resumes next day.`);
+    return true;
+  };
+  if (dailyLimitReached()) return "not-started";
+
   const requestedAmount = randomCount(settings.min, settings.max);
   if (requestedAmount < 1) {
     context.onLog("Upload a Video skipped: the selected amount is zero.");
@@ -421,6 +436,10 @@ export async function runUploadVideo(context: SnapchatContext): Promise<UploadVi
   for (let index = 0; index < requestedAmount; index++) {
     if (context.isAborted()) {
       logAction(context, `${completed} of ${requestedAmount} videos uploaded; cycle stopped`);
+      return completed > 0 ? "completed" : "not-started";
+    }
+    if (dailyLimitReached()) {
+      context.onLog(`Upload a Video: completed ${completed} of ${requestedAmount}; the daily maximum was reached.`);
       return completed > 0 ? "completed" : "not-started";
     }
     const fileName = await context.pickLocalFolderVideo(context.serial, {

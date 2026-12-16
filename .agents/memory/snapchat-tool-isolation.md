@@ -155,3 +155,9 @@ After each Snapchat tool navigation that opens a different page or viewer, wait 
 **Why:** The user said connected phones vary in speed and requested a 5–7.5-second random settle delay for each page transition so slower devices can finish loading.
 
 **How to apply:** Use the shared Snapchat page-settle helper at tool-page transitions such as Add Friends, Chat/Unread, Stories, Discover, Spotlight, Memories/Camera Roll, story viewers, account verification, and Camera restoration between tools. Do not add the delay before every action on a page; it belongs after navigation, not after each friend or swipe gesture unless that gesture opens a new viewer.
+
+When the user explicitly requests a mobile/HST tool change, implement it in the owning tool and settings modules without asking for extra approval merely because those files are outside the usual entry-point files. Keep unrelated browser work out of scope unless the user names it.
+
+**Why:** The user clarified that an explicit tool-change request is authorization to implement it and is separate from an unrelated Google Chrome fix.
+
+**How to apply:** Trace the requested tool through its mobile settings and dispatcher path, change only the needed owning modules, and leave the frozen profile/browser implementation untouched.

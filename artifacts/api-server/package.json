@@ -13,6 +13,7 @@
     "test:add-friends-friends-on-snapchat": "node scripts/testAddFriendsFriendsOnSnapchatRows.mjs",
     "test:snapchat-startup-popup": "node scripts/testSnapchatStartupPopupDetection.mjs",
     "test:snapchat-tool-order": "node scripts/testSnapchatToolFailureRecovery.mjs",
+    "test:snapchat-upload-daily-limit": "node scripts/testSnapchatUploadDailyLimit.mjs",
     "test:snapchat-page-settle": "node scripts/testSnapchatPageSettle.mjs",
     "test:snapchat-hierarchy-parser": "node scripts/testSnapchatHierarchyParser.mjs",
     "test:snapchat-view-discover": "node scripts/testSnapchatDiscoverNavigation.mjs && node scripts/testSnapchatViewDiscoverTool.mjs",

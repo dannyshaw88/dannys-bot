@@ -9,6 +9,7 @@ import {
   waitForSnapchatPageSettle,
 } from "../runtime";
 import { applySnapImageCrop } from "../navigation/applySnapImageCrop";
+import { dailyUploadSnapState } from "./uploadSnapDailyLimit";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
 
@@ -286,6 +287,14 @@ function describeMemoriesScreen(state: UiState, limit = 12): string {
 export async function runUploadSnap(context: SnapchatContext): Promise<UploadSnapResult> {
   const settings = context.tools.uploadSnap;
   if (!settings.enabled || !settings.directoryPath.trim()) return "not-started";
+  if (settings.maxUploadsEnabled) {
+    const day = dailyUploadSnapState(context);
+    context.onLog(`Upload a Snap: Max Uploads/Day ${day.count}/${day.limit} for ${day.date}.`);
+    if (day.limit !== null && day.count >= day.limit) {
+      logAction(context, `Upload a Snap skipped: daily maximum reached (${day.count}/${day.limit}); resumes next day.`);
+      return "not-started";
+    }
+  }
 
   logAction(context, "Upload 1 Snap");
   const fileName = await context.pickLocalFolderImage(context.serial, {
@@ -441,6 +450,10 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     );
     await waitForSnapchatPageSettle(context, "Snap sent confirmation");
     context.onLog(`Upload a Snap: tapped Send for "${fileName}" to ${selectedAudience}.`);
+    const dailyState = dailyUploadSnapState(context, true);
+    if (settings.maxUploadsEnabled) {
+      context.onLog(`Upload a Snap: daily uploads now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`);
+    }
     context.onMetric?.("snapchat_uploads");
     snapSent = true;
     context.onLog("Upload a Snap: allowing Send to settle, then pressing Android Back three times with pauses between presses.");
