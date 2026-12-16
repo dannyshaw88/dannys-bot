@@ -11,6 +11,9 @@ export const uploadSnapSettingsDefault = {
   maxUploadsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
+  addLink: false,
+  linkUrl: "",
+  caption: "",
 };
 
 export const uploadSnapSettingsSchema = z.object({
@@ -24,4 +27,7 @@ export const uploadSnapSettingsSchema = z.object({
   maxUploadsMax: z.number().int().min(0).default(2),
   directoryPath: z.string().max(4096).default(""),
   selectAtRandom: z.boolean().default(false),
+  addLink: z.boolean().default(false),
+  linkUrl: z.string().max(2048).default(""),
+  caption: z.string().default(""),
 }).default(uploadSnapSettingsDefault);

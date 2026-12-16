@@ -1,6 +1,8 @@
-import { FolderOpen } from "lucide-react";
+import { useId, useState } from "react";
+import { ChevronDown, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import type { UploadSnapSettings } from "@/pages/snapchatSettings/uploadSnap";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 
@@ -13,6 +15,9 @@ type UploadSnapSettingProps = {
 };
 
 export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpdate }: UploadSnapSettingProps) {
+  const captionFieldId = `upload-snap-caption-${slotIdx ?? 0}`;
+  const advancedOptionsId = useId();
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   return (
     <ToolSettingFrame
       title="Upload a Snap"
@@ -21,6 +26,46 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
       value={value}
       loading={loading}
       onUpdate={onUpdate}
+      childrenBelow={
+        <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-1">
+            <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={value.addLink}
+                onChange={event => onUpdate({ addLink: event.target.checked })}
+                disabled={loading || !value.enabled}
+                className="h-4 w-4 accent-primary"
+              />
+              Add a link
+            </label>
+            <Input
+              type="url"
+              value={value.linkUrl}
+              onChange={event => onUpdate({ linkUrl: event.target.value })}
+              placeholder="https://example.com"
+              maxLength={2048}
+              className="h-8 min-w-[220px] max-w-[420px] flex-1 text-xs"
+              disabled={loading || !value.enabled || !value.addLink}
+              aria-label="Link to add to the image Snap"
+            />
+          </div>
+          <div className="grid w-full gap-1">
+            <label htmlFor={captionFieldId} className="text-xs text-muted-foreground">
+              Caption
+            </label>
+            <Textarea
+              id={captionFieldId}
+              value={value.caption}
+              onChange={event => onUpdate({ caption: event.target.value })}
+              placeholder="Leave blank for no caption"
+              rows={2}
+              className="min-h-[56px] resize-y text-xs"
+              disabled={loading || !value.enabled}
+            />
+          </div>
+        </div>
+      }
     >
       <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
         <Button
@@ -105,6 +150,18 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
             data-testid="input-upload-snap-max-per-day-max"
           />
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 text-muted-foreground"
+          aria-label={showAdvancedOptions ? "Collapse Snap link and caption options" : "Expand Snap link and caption options"}
+          aria-expanded={showAdvancedOptions}
+          aria-controls={advancedOptionsId}
+          onClick={() => setShowAdvancedOptions(open => !open)}
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${showAdvancedOptions ? "rotate-180" : ""}`} />
+        </Button>
       </div>
     </ToolSettingFrame>
   );

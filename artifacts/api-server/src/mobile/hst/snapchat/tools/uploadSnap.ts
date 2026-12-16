@@ -10,6 +10,8 @@ import {
 } from "../runtime";
 import { applySnapImageCrop } from "../navigation/applySnapImageCrop";
 import { dailyUploadSnapState } from "./uploadSnapDailyLimit";
+import { attachImageSnapLink } from "../navigation/attachImageSnapLink";
+import { addImageSnapCaption } from "../navigation/addImageSnapCaption";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
 
@@ -287,6 +289,10 @@ function describeMemoriesScreen(state: UiState, limit = 12): string {
 export async function runUploadSnap(context: SnapchatContext): Promise<UploadSnapResult> {
   const settings = context.tools.uploadSnap;
   if (!settings.enabled || !settings.directoryPath.trim()) return "not-started";
+  if (settings.addLink && !settings.linkUrl.trim()) {
+    context.onLog("Upload a Snap skipped: Add a link is enabled but the link field is empty.");
+    return "not-started";
+  }
   if (settings.maxUploadsEnabled) {
     const day = dailyUploadSnapState(context);
     context.onLog(`Upload a Snap: Max Uploads/Day ${day.count}/${day.limit} for ${day.date}.`);
@@ -370,15 +376,56 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       return "failed";
     }
     if (!await applySnapImageCrop(context)) return "failed";
+    await waitForSnapchatPageSettle(context, "Upload a Snap editor after cropping");
     state = await dump(context.serial);
 
-    let sendToButton = findLabeledControl(state.nodes, "send to");
-    for (let attempt = 0; !sendToButton && attempt < 10; attempt++) {
-      if (attempt > 0) await context.sleep(500, "exact");
-      state = await dump(context.serial);
-      sendToButton = findLabeledControl(state.nodes, "send to");
+    const linkOrCaptionWasAdded = settings.addLink || Boolean(settings.caption.trim());
+    if (linkOrCaptionWasAdded) {
+      if (!findLabeledControl(state.nodes, "send to")) {
+        context.onLog("Upload a Snap stopped: Snapchat did not finish opening the image Snap editor after cropping.");
+        return "failed";
+      }
+
+      let linkWasJustAttached = false;
+      if (settings.addLink) {
+        if (!await attachImageSnapLink(context, settings.linkUrl)) return "failed";
+        linkWasJustAttached = true;
+      }
+      if (settings.caption.trim() &&
+          !await addImageSnapCaption(context, settings.caption, linkWasJustAttached)) {
+        return "failed";
+      }
     }
-    if (!sendToButton || !await tapNode(context, sendToButton, "open Send To from the Snap editor", 0, false, "Snapchat Send To page")) {
+
+    state = await dump(context.serial);
+    let sendToButton = findLabeledControl(state.nodes, "send to");
+    if (!linkOrCaptionWasAdded) {
+      for (let attempt = 0; !sendToButton && attempt < 10; attempt++) {
+        if (attempt > 0) await context.sleep(500, "exact");
+        state = await dump(context.serial);
+        sendToButton = findLabeledControl(state.nodes, "send to");
+      }
+    }
+    if (sendToButton) {
+      if (!await tapNode(context, sendToButton, "open Send To from the Snap editor", 0, false, "Snapchat Send To page")) return "failed";
+    } else if (linkOrCaptionWasAdded) {
+      context.onLog("Upload a Snap: link/caption entry completed; tapping this device's calibrated Send To point.");
+      try {
+        const point = await android.tapCalibratedNavigationControl(
+          context.serial,
+          "snapchatUploadSnapSendTo",
+          message => context.onLog(`Upload a Snap: ${message}`),
+          "Snapchat: open Send To from the image Snap editor",
+        );
+        context.onLog(`Upload a Snap: calibrated Send To tap sent at (${point.x},${point.y}).`);
+      } catch (error) {
+        context.onLog(
+          `Upload a Snap stopped: Upload a Snap Send To is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
+        );
+        return "failed";
+      }
+      await waitForSnapchatPageSettle(context, "Snapchat Send To page");
+    } else {
       context.onLog("Upload a Snap stopped: the Send To button was not available in the Snap editor.");
       return "failed";
     }

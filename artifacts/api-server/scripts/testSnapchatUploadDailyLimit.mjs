@@ -28,7 +28,7 @@ async function bundle(entry, outfile, fixtureName) {
         }));
         if (fixtureName === "upload-tool-fixtures") {
           builder.onResolve(
-            { filter: /androidManager|\/runtime$|\/navigation\/(?:applySnapImageCrop|attachSnapLink|addSnapCaption)$/ },
+            { filter: /androidManager|\/runtime$|\/navigation\/(?:applySnapImageCrop|attachSnapLink|addSnapCaption|attachImageSnapLink|addImageSnapCaption)$/ },
             args => ({ path: args.path, namespace: fixtureName }),
           );
         }
@@ -70,6 +70,8 @@ async function bundle(entry, outfile, fixtureName) {
               export const applySnapImageCrop = async () => true;
               export const attachSnapLink = async () => true;
               export const addSnapCaption = async () => true;
+              export const attachImageSnapLink = async () => true;
+              export const addImageSnapCaption = async () => true;
             `,
             loader: "js",
           };
@@ -218,8 +220,29 @@ try {
     assert.equal(parsed.maxUploadsMin, 1);
     assert.equal(parsed.maxUploadsMax, 2);
   }
+  const snapSettings = snapSchema.uploadSnapSettingsSchema.parse({});
+  assert.equal(snapSettings.addLink, false);
+  assert.equal(snapSettings.linkUrl, "");
+  assert.equal(snapSettings.caption, "");
 
-  console.log("PASS: randomized daily caps persist per slot/account/tool, reset at local midnight, count disabled-period uploads, and block selection when reached.");
+  const androidManagerSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/androidManager.ts"),
+    "utf8",
+  );
+  const mobilePageSource = await fs.readFile(
+    path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"),
+    "utf8",
+  );
+  for (const controlId of [
+    "snapchatUploadSnapClickText",
+    "snapchatUploadSnapAttachLink",
+    "snapchatUploadSnapSendTo",
+  ]) {
+    assert(androidManagerSource.includes(`"${controlId}"`), `${controlId} is accepted by the device calibration map`);
+    assert(mobilePageSource.includes(`id: "${controlId}"`), `${controlId} is available in Mirror Controls`);
+  }
+
+  console.log("PASS: daily caps persist and block at the limit; Upload a Snap link/caption defaults and device calibrations are registered.");
 } finally {
   Math.random = originalRandom;
   if (previousDataDir === undefined) delete process.env.EQUINOX_DATA_DIR;

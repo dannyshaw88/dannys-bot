@@ -16352,6 +16352,9 @@ function _calibrationPath(serial: string): string {
 export const NAVIGATION_CONTROL_IDS = [
   "snapchatClickPaperclip",
   "snapchatClickText",
+  "snapchatUploadSnapClickText",
+  "snapchatUploadSnapAttachLink",
+  "snapchatUploadSnapSendTo",
   "snapchatFriendSuggestionDismissX",
   "home",
   "reels",

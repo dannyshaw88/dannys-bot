@@ -9,6 +9,9 @@ export type UploadSnapSettings = {
   maxUploadsMax: number;
   directoryPath: string;
   selectAtRandom: boolean;
+  addLink: boolean;
+  linkUrl: string;
+  caption: string;
 };
 
 export const uploadSnapSettingsDefault: UploadSnapSettings = {
@@ -22,4 +25,7 @@ export const uploadSnapSettingsDefault: UploadSnapSettings = {
   maxUploadsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
+  addLink: false,
+  linkUrl: "",
+  caption: "",
 };

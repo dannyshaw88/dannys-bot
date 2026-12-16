@@ -3167,7 +3167,8 @@ function CalibrationDialog({
 }
 
 type NavigationControlId =
-  | "snapchatClickPaperclip" | "snapchatClickText" | "snapchatFriendSuggestionDismissX"
+  | "snapchatClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText"
+  | "snapchatUploadSnapAttachLink" | "snapchatUploadSnapSendTo" | "snapchatFriendSuggestionDismissX"
   | "home" | "reels" | "directMessages" | "search" | "profile"
   | "createPost" | "makePostCropToFit" | "makePostFilters" | "makePostMostRightFilter" | "makePostFinishFilterSelection"
   | "makePostFirstNext" | "makePostSecondNext" | "makePostShare" | "userSearch" | "notifications" | "settingsBack" | "whatsappFirstMediaGallery";
@@ -3189,8 +3190,11 @@ type NavigationMap = {
 
 const NAVIGATION_APP_ORDER: NavigationApp[] = ["Snapchat", "Instagram", "WhatsApp"];
 const NAVIGATION_CONTROLS: NavigationControl[] = [
-  { id: "snapchatClickPaperclip", app: "Snapchat", label: "Click Paperclip", instruction: "Open Snapchat's video Snap editor, tap the down chevron to expose the paperclip, then capture and tap the paperclip on the physical phone." },
-  { id: "snapchatClickText", app: "Snapchat", label: "Click Text", instruction: "Open Snapchat's video Snap editor with the top-right T visible, then capture and tap the T on the physical phone." },
+  { id: "snapchatClickPaperclip", app: "Snapchat", label: "Click Paperclip", instruction: "Open either Snapchat upload editor, expose Paperclip with More if needed, then capture and tap Paperclip on the physical phone." },
+  { id: "snapchatClickText", app: "Snapchat", label: "Upload a Video Click Text", instruction: "Open Snapchat's video Snap editor with the top-right T visible, then capture and tap the T on the physical phone." },
+  { id: "snapchatUploadSnapClickText", app: "Snapchat", label: "Upload a Snap Click Text", instruction: "Open Upload a Snap's image editor after Crop, with the top-right T visible, then capture and tap the T on the physical phone." },
+  { id: "snapchatUploadSnapAttachLink", app: "Snapchat", label: "Upload a Snap Attach Link", instruction: "Open Upload a Snap's link-preview screen after entering its URL, then capture and tap Attach to Snap on the physical phone." },
+  { id: "snapchatUploadSnapSendTo", app: "Snapchat", label: "Upload a Snap Send To", instruction: "Open Upload a Snap's image editor after Crop, then capture and tap Send To on the physical phone." },
   { id: "home", app: "Instagram", label: "Home", instruction: "Show the Instagram home feed, then tap the Home tab on the physical phone." },
   { id: "reels", app: "Instagram", label: "Reels", instruction: "Show Instagram's bottom navigation, then tap the Reels tab on the physical phone." },
   { id: "directMessages", app: "Instagram", label: "Direct Messages", instruction: "Show the Instagram home header, then tap the Direct Messages icon on the physical phone." },
@@ -6784,6 +6788,9 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
     { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
     { key: "maxUploads", label: "Max Uploads / Day", fields: ["maxUploadsEnabled", "maxUploadsMin", "maxUploadsMax"] },
+    { key: "addLink", label: "Add a link", fields: ["addLink"] },
+    { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
+    { key: "caption", label: "Caption", fields: ["caption"] },
   ] },
   { key: "uploadVideo", label: "Upload a Video", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
