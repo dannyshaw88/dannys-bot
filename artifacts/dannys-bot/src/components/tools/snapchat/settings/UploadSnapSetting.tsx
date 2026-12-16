@@ -26,7 +26,10 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="icon"
+          className="h-7 w-7"
+          aria-label="Choose Upload a Snap folder"
+          title="Choose upload folder"
           disabled={loading || !(window as any).electronAPI?.openFolderDialog}
           onClick={async () => {
             const api = (window as any).electronAPI;
@@ -54,8 +57,7 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
             }
           }}
         >
-          <FolderOpen className="mr-2 h-4 w-4" />
-          Directory
+          <FolderOpen className="h-4 w-4" />
         </Button>
         <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
           <input
