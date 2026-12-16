@@ -408,26 +408,25 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     }
     if (sendToButton) {
       if (!await tapNode(context, sendToButton, "open Send To from the Snap editor", 0, false, "Snapchat Send To page")) return "failed";
-    } else if (linkOrCaptionWasAdded) {
-      context.onLog("Upload a Snap: link/caption entry completed; tapping this device's calibrated Send To point.");
-      try {
-        const point = await android.tapCalibratedNavigationControl(
-          context.serial,
-          "snapchatUploadSnapSendTo",
-          message => context.onLog(`Upload a Snap: ${message}`),
-          "Snapchat: open Send To from the image Snap editor",
-        );
-        context.onLog(`Upload a Snap: calibrated Send To tap sent at (${point.x},${point.y}).`);
-      } catch (error) {
-        context.onLog(
-          `Upload a Snap stopped: Upload a Snap Send To is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
-        );
-        return "failed";
-      }
-      await waitForSnapchatPageSettle(context, "Snapchat Send To page");
     } else {
-      context.onLog("Upload a Snap stopped: the Send To button was not available in the Snap editor.");
-      return "failed";
+      const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+      const sendToX = Math.round(screenWidth * 0.92);
+      const sendToY = Math.round(screenHeight * 0.9);
+      context.onLog(
+        linkOrCaptionWasAdded
+          ? `Upload a Snap: link/caption entry completed; tapping Send To at (${sendToX},${sendToY}) on ${screenWidth}×${screenHeight}.`
+          : `Upload a Snap: Send To is visible but not exposed in the accessibility tree; tapping its bottom-right button at (${sendToX},${sendToY}) on ${screenWidth}×${screenHeight}.`,
+      );
+      await android.tap(
+        context.serial,
+        sendToX,
+        sendToY,
+        "bot",
+        "Snapchat: open Send To from the image Snap editor",
+        "automation",
+        { exact: true },
+      );
+      await waitForSnapchatPageSettle(context, "Snapchat Send To page");
     }
 
     let publicStory: UiNode | undefined;

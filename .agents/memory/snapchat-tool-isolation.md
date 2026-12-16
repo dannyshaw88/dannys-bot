@@ -21,6 +21,12 @@ For Upload a Snap, do not abort solely because a resource-ID check fails when th
 
 After selecting a Camera Roll image, expand the editor's More tools, identify the Crop control by its crop-corners shape when it has no useful label, tap Zoom to fill, and confirm with Finish before opening Send To. Prefer My Story - Public; if it is unavailable, select My Story - Friends Only.
 
+For Upload a Snap links, reuse the existing Snapchat Click Paperclip calibration. Do not add separate Attach Link or Send To calibration controls; keep the built-in Public Story first, Friends Only fallback audience selection.
+
+**Why:** The user clarified on 2026-12-16 that Upload a Video and Upload a Snap both use the Paperclip control, while Send To audience choice already has Public-first fallback logic.
+
+**How to apply:** Keep only Upload a Snap's dedicated Text calibration. For the link-preview Attach to Snap action and Send To handoff, follow the established Upload a Video screen-relative actions while retaining independent Upload a Snap helpers.
+
 For Add Friends and Accept Friends, do not gate the operation on exact Add Friends page/resource markers. Use live friend-row action controls directly; preserve row-to-button targeting so unrelated controls are never tapped.
 
 Farm-wide Skip Added uses a two-day window and keeps only the recent two days of valid Add Friends and Accept Friends rows in its shared file; this is not a permanent audit log.

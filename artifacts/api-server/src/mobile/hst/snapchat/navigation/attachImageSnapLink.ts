@@ -118,13 +118,13 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
 
   if (!paperclipIsExposed(state.nodes)) {
     const moreChevron = findEditorMoreChevron(state.nodes);
-    if (!moreChevron) {
-      context.onLog("Upload a Snap stopped: Snapchat's right-side More control was not exposed before opening the Paperclip.");
-      return false;
+    if (moreChevron) {
+      const morePoint = center(moreChevron);
+      context.onLog(`Upload a Snap: tapping the live More chevron at (${morePoint.x},${morePoint.y}) to expose the Paperclip.`);
+      if (!await tapNode(context, moreChevron, "expand the image Snap editor toolbar with its More chevron", 2_500, true)) return false;
+    } else {
+      context.onLog("Upload a Snap: More and Paperclip are not labeled in the live tree; using this device's existing Click Paperclip calibration once.");
     }
-    const morePoint = center(moreChevron);
-    context.onLog(`Upload a Snap: tapping the live More chevron at (${morePoint.x},${morePoint.y}) to expose the Paperclip.`);
-    if (!await tapNode(context, moreChevron, "expand the image Snap editor toolbar with its More chevron", 2_500, true)) return false;
   } else {
     context.onLog("Upload a Snap: the live tree already exposes the Paperclip, so the toolbar is not toggled again.");
   }
@@ -219,21 +219,33 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   }
 
   await waitForSnapchatPageSettle(context, "Upload a Snap link preview");
-  context.onLog("Upload a Snap: tapping this device's calibrated Attach to Snap point on the link preview.");
-  try {
-    const point = await android.tapCalibratedNavigationControl(
-      context.serial,
-      "snapchatUploadSnapAttachLink",
-      message => context.onLog(`Upload a Snap: ${message}`),
-      "Snapchat: attach the link preview to the image Snap",
-    );
-    context.onLog(`Upload a Snap: calibrated Attach to Snap tap sent at (${point.x},${point.y}).`);
-  } catch (error) {
-    context.onLog(
-      `Upload a Snap stopped: Upload a Snap Attach Link is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
-    );
+  state = await dump(context.serial);
+  const screenRoot = state.nodes[0];
+  if (!screenRoot) {
+    context.onLog("Upload a Snap stopped: the link-preview hierarchy did not provide screen bounds for Attach to Snap.");
     return false;
   }
+  const [screenLeft, screenTop, screenRight, screenBottom] = screenRoot.bounds;
+  const screenWidth = screenRight - screenLeft;
+  const screenHeight = screenBottom - screenTop;
+  if (screenWidth <= 0 || screenHeight <= 0) {
+    context.onLog("Upload a Snap stopped: the link-preview hierarchy provided invalid screen bounds for Attach to Snap.");
+    return false;
+  }
+  const attachX = Math.round(screenLeft + screenWidth * 0.5);
+  const attachY = Math.round(screenTop + screenHeight * 0.904);
+  context.onLog(
+    `Upload a Snap: tapping Attach to Snap at the bottom-center preview button (${attachX},${attachY}) on ${screenWidth}×${screenHeight}.`,
+  );
+  await android.tap(
+    context.serial,
+    attachX,
+    attachY,
+    "bot",
+    "Snapchat: attach the loaded link preview to the image Snap",
+    "automation",
+    { exact: true },
+  );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link attachment");
   return true;
 }

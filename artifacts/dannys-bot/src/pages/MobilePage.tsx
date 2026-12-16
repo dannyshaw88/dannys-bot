@@ -3168,7 +3168,7 @@ function CalibrationDialog({
 
 type NavigationControlId =
   | "snapchatClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText"
-  | "snapchatUploadSnapAttachLink" | "snapchatUploadSnapSendTo" | "snapchatFriendSuggestionDismissX"
+  | "snapchatFriendSuggestionDismissX"
   | "home" | "reels" | "directMessages" | "search" | "profile"
   | "createPost" | "makePostCropToFit" | "makePostFilters" | "makePostMostRightFilter" | "makePostFinishFilterSelection"
   | "makePostFirstNext" | "makePostSecondNext" | "makePostShare" | "userSearch" | "notifications" | "settingsBack" | "whatsappFirstMediaGallery";
@@ -3193,8 +3193,6 @@ const NAVIGATION_CONTROLS: NavigationControl[] = [
   { id: "snapchatClickPaperclip", app: "Snapchat", label: "Click Paperclip", instruction: "Open either Snapchat upload editor, expose Paperclip with More if needed, then capture and tap Paperclip on the physical phone." },
   { id: "snapchatClickText", app: "Snapchat", label: "Upload a Video Click Text", instruction: "Open Snapchat's video Snap editor with the top-right T visible, then capture and tap the T on the physical phone." },
   { id: "snapchatUploadSnapClickText", app: "Snapchat", label: "Upload a Snap Click Text", instruction: "Open Upload a Snap's image editor after Crop, with the top-right T visible, then capture and tap the T on the physical phone." },
-  { id: "snapchatUploadSnapAttachLink", app: "Snapchat", label: "Upload a Snap Attach Link", instruction: "Open Upload a Snap's link-preview screen after entering its URL, then capture and tap Attach to Snap on the physical phone." },
-  { id: "snapchatUploadSnapSendTo", app: "Snapchat", label: "Upload a Snap Send To", instruction: "Open Upload a Snap's image editor after Crop, then capture and tap Send To on the physical phone." },
   { id: "home", app: "Instagram", label: "Home", instruction: "Show the Instagram home feed, then tap the Home tab on the physical phone." },
   { id: "reels", app: "Instagram", label: "Reels", instruction: "Show Instagram's bottom navigation, then tap the Reels tab on the physical phone." },
   { id: "directMessages", app: "Instagram", label: "Direct Messages", instruction: "Show the Instagram home header, then tap the Direct Messages icon on the physical phone." },

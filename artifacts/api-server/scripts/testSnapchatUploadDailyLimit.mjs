@@ -235,8 +235,6 @@ try {
   );
   for (const controlId of [
     "snapchatUploadSnapClickText",
-    "snapchatUploadSnapAttachLink",
-    "snapchatUploadSnapSendTo",
   ]) {
     assert(androidManagerSource.includes(`"${controlId}"`), `${controlId} is accepted by the device calibration map`);
     assert(mobilePageSource.includes(`id: "${controlId}"`), `${controlId} is available in Mirror Controls`);
