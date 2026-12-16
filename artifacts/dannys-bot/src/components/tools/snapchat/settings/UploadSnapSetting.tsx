@@ -79,7 +79,7 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
               className="h-4 w-4 accent-primary"
               data-testid="checkbox-upload-snap-max-per-day"
             />
-            Max/day
+            Max
           </label>
           <Input
             type="number"

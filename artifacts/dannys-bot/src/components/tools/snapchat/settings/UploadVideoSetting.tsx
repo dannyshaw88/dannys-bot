@@ -130,7 +130,7 @@ export function UploadVideoSetting({
               className="h-4 w-4 accent-primary"
               data-testid="checkbox-upload-video-max-per-day"
             />
-            Max/day
+            Max
           </label>
           <Input
             type="number"
