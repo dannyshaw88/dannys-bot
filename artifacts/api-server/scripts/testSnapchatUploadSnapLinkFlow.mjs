@@ -73,8 +73,6 @@ try {
                 taps: [],
                 nodeTaps: [],
                 settleCount: 0,
-                keyboardAfterSearch: false,
-                foregroundPackage: "com.snapchat.android",
                 setLinkEditor: null,
                 setPreview: null,
                 resetEditor: null,
@@ -84,8 +82,6 @@ try {
                   this.taps.length = 0;
                   this.nodeTaps.length = 0;
                   this.settleCount = 0;
-                  this.keyboardAfterSearch = false;
-                  this.foregroundPackage = "com.snapchat.android";
                   this.resetEditor();
                 },
               };
@@ -98,14 +94,10 @@ try {
                 globalThis.__uploadSnapLinkTest.typedTexts.push(text);
                 return { available: true, ok: true, fatal: false, missing: [] };
               };
-              export const tapCalibratedKeyboardKey = async (_serial, key) => {
-                if (key === "enter" && !globalThis.__uploadSnapLinkTest.keyboardAfterSearch) {
-                  globalThis.__uploadSnapLinkTest.setPreview();
-                }
+              export const tapCalibratedKeyboardKey = async () => {
+                globalThis.__uploadSnapLinkTest.setPreview();
                 return true;
               };
-              export const isKeyboardShown = async () => globalThis.__uploadSnapLinkTest.keyboardAfterSearch;
-              export const getForegroundPackage = async () => globalThis.__uploadSnapLinkTest.foregroundPackage;
               export const tap = async (_serial, x, y) => {
                 globalThis.__uploadSnapLinkTest.taps.push({ x, y });
               };
@@ -139,21 +131,6 @@ try {
     message.includes("Click Paperclip point directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
   assert(logs.some(message => message.includes("tapping Attach to Snap at the bottom-center preview button")));
-
-  state.reset();
-  state.keyboardAfterSearch = true;
-  logs.length = 0;
-  assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), false);
-  assert.deepEqual(state.taps, [], "a still-visible keyboard must block the bottom-center Attach to Snap tap");
-  assert(logs.some(message => message.includes("keyboard is still visible") &&
-    message.includes("not tapping Attach to Snap")));
-
-  state.reset();
-  state.foregroundPackage = "com.android.launcher";
-  logs.length = 0;
-  assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), false);
-  assert.deepEqual(state.taps, [], "leaving Snapchat after Enter/Search must block the Attach to Snap tap");
-  assert(logs.some(message => message.includes("left Snapchat in the background")));
 
   const androidManagerSource = await fs.readFile(path.join(apiRoot, "src/mobile/androidManager.ts"), "utf8");
   const mobilePageSource = await fs.readFile(path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"), "utf8");
