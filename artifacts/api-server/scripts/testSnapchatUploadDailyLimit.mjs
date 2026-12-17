@@ -244,10 +244,14 @@ try {
   for (const [tool, source] of [["Upload a Snap", snapUploadSource], ["Upload a Video", videoUploadSource]]) {
     assert(source.includes('replace(/[?!.]+$/, "") === "share to public story"'),
       `${tool} recognizes the Share to Public Story confirmation`);
-    assert(source.includes('findLabeledControl(state.nodes, "share")'),
-      `${tool} targets the live Share button`);
-    assert(source.includes('findLabeledControl(state.nodes, "cancel")'),
+    assert(source.includes("state.nodes.filter(node => node.visibleToUser !== false)"),
+      `${tool} ignores hidden accessibility nodes when detecting the popup`);
+    assert(source.includes('findLabeledControl(visibleNodes, "share")'),
+      `${tool} targets the visible Share button`);
+    assert(source.includes('findLabeledControl(visibleNodes, "cancel")'),
       `${tool} confirms the Share dialog is open`);
+    assert(source.includes('findLabeledControl(visibleNodes, "ok")'),
+      `${tool} targets the visible OK button on the optional introduction popup`);
     assert.match(source, /if \(!publicStoryShared\) \{\s*const \{ w: screenWidth, h: screenHeight \}/,
       `${tool} skips the Send chevron after confirming Public Story share`);
   }

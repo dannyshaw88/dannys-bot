@@ -496,10 +496,10 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
 
     if (!publicStoryShared) {
       const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
-        node.visibleToUser !== false &&
-        node.text.trim().toLowerCase() === "introducing your public story" ||
-        node.visibleToUser !== false &&
-        node.desc.trim().toLowerCase() === "introducing your public story",
+        node.visibleToUser !== false && (
+          node.text.trim().toLowerCase() === "introducing your public story" ||
+          node.desc.trim().toLowerCase() === "introducing your public story"
+        ),
       );
       if (publicStoryNoticeVisible) {
         const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);

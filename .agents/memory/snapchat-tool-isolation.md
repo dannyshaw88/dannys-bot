@@ -110,9 +110,9 @@ After selecting a Snapchat Story audience in either Upload a Snap or Upload a Vi
 
 After selecting My Story - Public in Upload a Snap or Upload a Video, Snapchat may open a separate “Share to Public Story?” confirmation with Share and Cancel. Tap the live Share button once; that is the final submission action and must not be followed by the underlying Send chevron. Keep separate handlers in each tool.
 
-**Why:** The user’s 2026-12-16 screenshot showed the modal still open after the automation had tapped the covered Send chevron and incorrectly logged the upload as sent.
+**Why:** The user’s 2026-12-16 and 2026-12-17 screenshots showed both a Public Story Share modal left open after a covered Send tap and an “Introducing Your Public Story” dialog misclassified as Share. Hidden accessibility nodes from an underlying dialog can outlive the visible popup.
 
-**How to apply:** Match the exact dialog title and its live Share/Cancel controls. Tap Share using its current accessibility bounds, count the upload only after that tap, and skip the Send chevron for that submission.
+**How to apply:** Filter popup candidates to nodes not marked `visibleToUser=false`. Match the exact dialog title and its visible Share/Cancel controls. Tap Share using its current accessibility bounds, count the upload only after that tap, and skip the Send chevron for that submission. For “Introducing Your Public Story,” tap its visible live OK control; if it is absent, do not use a guessed coordinate.
 
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 
