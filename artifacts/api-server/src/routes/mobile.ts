@@ -13546,9 +13546,13 @@ echo "capture_limit_reached_epoch=$(date +%s)" >> "$OUT"
       const { timeoutMs } = z.object({
         timeoutMs: z.number().int().min(1000).max(30_000).default(15_000),
       }).parse(req.body);
+      // Redmi-family devices can advertise an inactive touchscreen before the
+      // event node that receives real hardware touches. Observe all input
+      // nodes during this one-off calibration so captureOneTap can identify
+      // the active touchscreen instead of waiting on the first listed node.
       const result = await android.captureOneTap(serial, timeoutMs, message => {
         req.log.info({ serial, message }, "[navigation-calibration]");
-      });
+      }, true);
       if (!result) return void res.status(408).json({ ok: false, error: "No tap detected within timeout — tap the named control on the physical phone" });
       const screen = android.getScreenSize(serial);
       res.json({ ok: true, x: result.x, y: result.y, screen });
