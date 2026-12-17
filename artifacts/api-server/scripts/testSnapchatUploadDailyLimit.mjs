@@ -119,13 +119,71 @@ try {
   snapHelper.dailyUploadSnapState(context, true, today);
   const snapReload = await import(`${pathToFileURL(path.join(directory, "snap-helper.mjs")).href}?restart=1`);
   assert.deepEqual(snapReload.dailyUploadSnapState(context, false, today), {
-    date: localDay(today), count: 1, limit: 2,
+    date: localDay(today), count: 1, limit: 2, rangeMin: 2, rangeMax: 5,
   });
+  const editableSnapContext = {
+    ...context,
+    slotId: "editable-snap-cap",
+    tools: {
+      ...context.tools,
+      uploadSnap: { ...context.tools.uploadSnap, maxUploadsMin: 1, maxUploadsMax: 1 },
+    },
+  };
+  assert.equal(snapHelper.dailyUploadSnapState(editableSnapContext, false, today).limit, 1);
+  snapHelper.dailyUploadSnapState(editableSnapContext, true, today);
+  editableSnapContext.tools.uploadSnap.maxUploadsMin = 10;
+  editableSnapContext.tools.uploadSnap.maxUploadsMax = 10;
+  const expandedSnapCap = snapHelper.dailyUploadSnapState(editableSnapContext, false, today);
+  assert.deepEqual({ count: expandedSnapCap.count, limit: expandedSnapCap.limit }, { count: 1, limit: 10 },
+    "changing Snap's cap from 1 to 10 the same day preserves the upload and updates the cap");
   Math.random = () => 0.999999;
   const videoLimit = videoHelper.dailyUploadVideoState(context, false, today).limit;
   assert.equal(videoLimit, 7);
   videoHelper.dailyUploadVideoState(context, true, today);
   assert.equal(videoHelper.dailyUploadVideoState(context, false, today).count, 1);
+  const editableVideoContext = {
+    ...context,
+    slotId: "editable-video-cap",
+    tools: {
+      ...context.tools,
+      uploadVideo: { ...context.tools.uploadVideo, maxUploadsMin: 1, maxUploadsMax: 1 },
+    },
+  };
+  assert.equal(videoHelper.dailyUploadVideoState(editableVideoContext, false, today).limit, 1);
+  videoHelper.dailyUploadVideoState(editableVideoContext, true, today);
+  editableVideoContext.tools.uploadVideo.maxUploadsMin = 10;
+  editableVideoContext.tools.uploadVideo.maxUploadsMax = 10;
+  const expandedVideoCap = videoHelper.dailyUploadVideoState(editableVideoContext, false, today);
+  assert.deepEqual({ count: expandedVideoCap.count, limit: expandedVideoCap.limit }, { count: 1, limit: 10 },
+    "changing Video's cap from 1 to 10 the same day preserves the upload and updates the cap");
+  const legacyCapKey = JSON.stringify(["legacy-cap-slot", "legacy.user"]);
+  for (const [tool, filename] of [
+    ["snap", "snapchat-upload-snap-daily.json"],
+    ["video", "snapchat-upload-video-daily.json"],
+  ]) {
+    const ledgerPath = path.join(directory, filename);
+    const ledger = JSON.parse(await fs.readFile(ledgerPath, "utf8"));
+    ledger[legacyCapKey] = { date: localDay(today), count: 1, limit: 1 };
+    await fs.writeFile(ledgerPath, JSON.stringify(ledger));
+    const legacyContext = {
+      ...context,
+      slotId: "legacy-cap-slot",
+      targetUsername: "@Legacy.User",
+      tools: {
+        ...context.tools,
+        [tool === "snap" ? "uploadSnap" : "uploadVideo"]: {
+          ...context.tools[tool === "snap" ? "uploadSnap" : "uploadVideo"],
+          maxUploadsMin: 10,
+          maxUploadsMax: 10,
+        },
+      },
+    };
+    const migrated = tool === "snap"
+      ? snapHelper.dailyUploadSnapState(legacyContext, false, today)
+      : videoHelper.dailyUploadVideoState(legacyContext, false, today);
+    assert.deepEqual({ count: migrated.count, limit: migrated.limit }, { count: 1, limit: 10 },
+      `${tool} upgrades an old ledger to current settings without clearing today's count`);
+  }
   assert.equal(snapHelper.dailyUploadSnapState(context, false, today).count, 1,
     "Snap and Video limits keep separate counts");
   const otherAccount = { ...context, targetUsername: "replacement.account" };
@@ -262,7 +320,7 @@ try {
     assert(mobilePageSource.includes(`id: "${controlId}"`), `${controlId} is available in Mirror Controls`);
   }
 
-  console.log("PASS: daily caps persist, link/caption defaults and calibrations remain registered, and Snap/Video handle the Public Story Share confirmation.");
+  console.log("PASS: daily caps persist and update after same-day setting edits; Snap/Video popup handling and link/caption settings remain registered.");
 } finally {
   Math.random = originalRandom;
   if (previousDataDir === undefined) delete process.env.EQUINOX_DATA_DIR;

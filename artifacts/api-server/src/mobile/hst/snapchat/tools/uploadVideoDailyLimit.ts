@@ -3,7 +3,13 @@ import path from "node:path";
 import { sqlite } from "../../../../storage";
 import type { SnapchatContext } from "../context";
 
-type DayState = { date: string; count: number; limit: number | null };
+type DayState = {
+  date: string;
+  count: number;
+  limit: number | null;
+  rangeMin?: number;
+  rangeMax?: number;
+};
 type LimitContext = Pick<SnapchatContext, "slotId" | "slotIdx" | "serial" | "targetUsername" | "tools">;
 
 function localDay(now = new Date()): string {
@@ -34,12 +40,16 @@ export function dailyUploadVideoState(
   if (!state || state.date !== date) state = { date, count: 0, limit: null };
 
   const settings = context.tools.uploadVideo;
-  if (settings.maxUploadsEnabled && state.limit === null) {
+  if (settings.maxUploadsEnabled) {
     const first = Math.max(0, Math.trunc(settings.maxUploadsMin ?? 1));
     const second = Math.max(0, Math.trunc(settings.maxUploadsMax ?? 2));
     const min = Math.min(first, second);
     const max = Math.max(first, second);
-    state.limit = min + Math.floor(Math.random() * (max - min + 1));
+    if (state.limit === null || state.rangeMin !== min || state.rangeMax !== max) {
+      state.limit = min + Math.floor(Math.random() * (max - min + 1));
+      state.rangeMin = min;
+      state.rangeMax = max;
+    }
   }
   if (increment) state.count++;
 

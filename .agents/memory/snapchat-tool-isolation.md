@@ -114,6 +114,12 @@ After selecting My Story - Public in Upload a Snap or Upload a Video, Snapchat m
 
 **How to apply:** Filter popup candidates to nodes not marked `visibleToUser=false`. Match the exact dialog title and its visible Share/Cancel controls. Tap Share using its current accessibility bounds, count the upload only after that tap, and skip the Send chevron for that submission. For “Introducing Your Public Story,” tap its visible live OK control; if it is absent, do not use a guessed coordinate.
 
+Upload a Snap and Upload a Video keep separate per-account, PC-local daily cap ledgers. If the saved Min/Max range changes during the same day, redraw the cap from the new range without resetting uploads already counted that day.
+
+**Why:** The user reported that changing a completed 1/1 cap to 10/10 still blocked further uploads because the original sampled limit was persisted without its source range.
+
+**How to apply:** Persist the range used for each sampled daily cap. On each enabled cap check, compare current normalized bounds with the saved range; redraw only when the bounds changed or the prior ledger predates range tracking. Preserve the existing day count.
+
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 
 **Why:** The link tap missed because it targeted the paperclip position while the toolbar was still collapsed.
