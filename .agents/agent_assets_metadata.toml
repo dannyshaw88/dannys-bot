@@ -547,3 +547,31 @@ mtime_ms = 1797505342228
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/69c84d9a-b48d-476d-9a7f-a9177f4e1444/b0e57d0c-f31b-42ac-9898-b7608ac57cf0"
 storage_version_token = "1797505350375264"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "nwBy-BHJUyIDyc_0SvhB6"
+uri = "file://generated-artifacts/aura-farming-snap-send-discard-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap send-flow hot patch"
+description = "One-file API hot patch: always taps the final Send chevron and dismisses the optional Save changes dialog. No README included."
+logical_id = "f66f6b0f-ab2f-4d8d-836d-48b3a394d54e"
+content_hash = "sha256:74032721c7d0af97b5a6b6ba784413f9ebe74ec74511395b0d7b3ecac3f31401"
+size = 2055244
+mtime_ms = 1797505873572
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f66f6b0f-ab2f-4d8d-836d-48b3a394d54e/953171a7-7ce9-4387-9f5b-ffb8a9972da2"
+storage_version_token = "1797505879447572"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "EqQ1hvqtJL8DTjhaD-aSS"
+uri = "file://generated-artifacts/aura-farming-snap-two-back-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap two-Back hot patch"
+description = "One-file API hot patch with the Save changes handling and exactly two Android Back presses; no README included."
+logical_id = "c461c832-0a92-4d7e-8514-7da57d742628"
+content_hash = "sha256:061967274822af1523a8bdbfd433f6e7cf7200edafbb7340899f84e8f9f2b1ba"
+size = 2055249
+mtime_ms = 1797505987468
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c461c832-0a92-4d7e-8514-7da57d742628/f33430a7-7106-435e-8ee8-0124f9017209"
+storage_version_token = "1797505993560704"
+content_type = "application/octet-stream"

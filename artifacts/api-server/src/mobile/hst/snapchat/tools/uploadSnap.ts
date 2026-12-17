@@ -590,12 +590,12 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     context.onMetric?.("snapchat_uploads");
     snapSent = true;
     context.onLog("Upload a Snap: allowing Send to settle; checking for Discard changes while returning from the editor.");
-    for (let press = 1; press <= 3 && discardResult === "not-present"; press++) {
+    for (let press = 1; press <= 2 && discardResult !== "blocked"; press++) {
       try {
         await android.keyevent(context.serial, 4);
-        context.onLog(`Upload a Snap: Android Back press ${press}/3 sent.`);
+        context.onLog(`Upload a Snap: Android Back press ${press}/2 sent.`);
       } catch (error) {
-        context.onLog(`Upload a Snap: Android Back press ${press}/3 failed: ${error instanceof Error ? error.message : "unknown error"}.`);
+        context.onLog(`Upload a Snap: Android Back press ${press}/2 failed: ${error instanceof Error ? error.message : "unknown error"}.`);
       }
       if (press < 3) {
         await context.sleep(2_500, "exact");
