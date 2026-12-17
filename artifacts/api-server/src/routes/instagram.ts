@@ -42,6 +42,12 @@ import { logger } from "../lib/logger";
 import { IgApiClient } from "instagram-private-api";
 import { generateSnapchatLunaReply } from "../mobile/snapchatLuna";
 import {
+  clearGoogleChromeDmVideo,
+  getGoogleChromeDmVideo,
+  GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
+  saveGoogleChromeDmVideo,
+} from "../instagram/googleChromeDmVideoLibrary";
+import {
   containsSnapchatBoundlusLink,
 } from "../mobile/snapchatReplyHistory";
 import {
@@ -335,6 +341,7 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     electronBridgeAvailable: !!process.env.EB_IPC_PORT,
     sourceType: body.sourceType,
     targetUrl: body.url,
+    attachVideo: body.attachVideo === true,
     amount: body.amount,
     continueWhereLeftOff: body.continueWhereLeftOff === true,
     cursor: body.startIndex ?? 0,
@@ -405,6 +412,13 @@ async function executeGoogleChromeDmRequest(
   if (!(messages?.length || message.trim())) {
     throw new Error("Turn on Message to DM and enter a message before starting");
   }
+  if (body.attachVideo !== undefined && typeof body.attachVideo !== "boolean") {
+    throw new Error("The video attachment setting is invalid.");
+  }
+  const selectedVideo = body.attachVideo === true ? getGoogleChromeDmVideo() : null;
+  if (body.attachVideo === true && !selectedVideo) {
+    throw new Error("Choose a video in Google Chrome settings before enabling video attachments.");
+  }
   const delayMinSeconds = body.delayMinSeconds === undefined ? 30 : Number(body.delayMinSeconds);
   const delayMaxSeconds = body.delayMaxSeconds === undefined ? 60 : Number(body.delayMaxSeconds);
   if (!Number.isFinite(delayMinSeconds) || !Number.isFinite(delayMaxSeconds) ||
@@ -464,6 +478,7 @@ async function executeGoogleChromeDmRequest(
       sourceType: sourceType as "followers" | "likes" | "groupMembers" | "search",
       message,
       messages,
+      videoPath: selectedVideo?.filePath,
       amount: numberOrUndefined(body.amount),
       delayMinSeconds,
       delayMaxSeconds,
@@ -5238,6 +5253,84 @@ export async function registerInstagramRoutes(
       return;
     }
     res.json({ ok: true, entries: readGoogleChromeDmDebugLog(profileId) });
+  });
+
+  app.get("/api/browser/:profileId/send-dms/video", (req, res): void => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Video attachments are only available for standalone Google Chrome." });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    const video = getGoogleChromeDmVideo();
+    res.json({
+      ok: true,
+      available: !!video,
+      fileName: video?.fileName ?? null,
+      sizeBytes: video?.sizeBytes ?? null,
+      maxSizeBytes: GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
+    });
+  });
+
+  app.post("/api/browser/:profileId/send-dms/video", async (req, res): Promise<void> => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Video attachments are only available for standalone Google Chrome." });
+      return;
+    }
+    if (!process.env.EB_IPC_PORT) {
+      res.status(400).json({ ok: false, error: "Choose videos from the installed Aura Farming desktop app." });
+      return;
+    }
+    if (isGoogleChromeDmRunActive(profileId) || getGoogleChromeDmScheduleDetails()) {
+      res.status(409).json({ ok: false, error: "Stop the active or scheduled Send DMs run before replacing the saved video." });
+      return;
+    }
+    const filePath = typeof req.body?.filePath === "string" ? req.body.filePath : "";
+    if (!filePath) {
+      res.status(400).json({ ok: false, error: "Choose a video file first." });
+      return;
+    }
+    try {
+      const video = await saveGoogleChromeDmVideo(filePath);
+      res.json({
+        ok: true,
+        available: true,
+        fileName: video.fileName,
+        sizeBytes: video.sizeBytes,
+        maxSizeBytes: GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
+      });
+    } catch (error: any) {
+      res.status(400).json({
+        ok: false,
+        error: String(error?.message ?? "The selected video could not be saved.").slice(0, 300),
+      });
+    }
+  });
+
+  app.delete("/api/browser/:profileId/send-dms/video", async (req, res): Promise<void> => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Video attachments are only available for standalone Google Chrome." });
+      return;
+    }
+    if (!process.env.EB_IPC_PORT) {
+      res.status(400).json({ ok: false, error: "Remove saved videos from the installed Aura Farming desktop app." });
+      return;
+    }
+    if (isGoogleChromeDmRunActive(profileId) || getGoogleChromeDmScheduleDetails()) {
+      res.status(409).json({ ok: false, error: "Stop the active or scheduled Send DMs run before removing the saved video." });
+      return;
+    }
+    try {
+      await clearGoogleChromeDmVideo();
+      res.json({ ok: true, available: false, fileName: null, sizeBytes: null });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: String(error?.message ?? "The saved video could not be removed.").slice(0, 300),
+      });
+    }
   });
 
   app.get("/api/browser/:profileId/send-dms/status", (req, res): void => {

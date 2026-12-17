@@ -1688,14 +1688,18 @@ async function createWindow() {
   // Return paths only: the API server pushes the file to Android after the
   // user presses Load. Reading the bytes here would copy large videos into
   // Electron IPC memory unnecessarily.
-  ipcMain.handle("open-media-file-dialog", async () => {
+  ipcMain.handle("open-media-file-dialog", async (_event, options?: { videoOnly?: boolean }) => {
+    const videoOnly = options?.videoOnly === true;
+    const videoExtensions = ["mp4", "mov", "m4v", "3gp", "3g2", "webm", "mkv"];
     const result = await dialog.showOpenDialog({
-      title: "Choose media",
-      properties: ["openFile", "multiSelections"],
-      filters: [
-        { name: "Images and Videos", extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp", "mp4", "mov", "m4v", "3gp", "3g2", "webm", "mkv"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
+      title: videoOnly ? "Choose a video for Google Chrome Send DMs" : "Choose media",
+      properties: videoOnly ? ["openFile"] : ["openFile", "multiSelections"],
+      filters: videoOnly
+        ? [{ name: "Videos", extensions: videoExtensions }]
+        : [
+          { name: "Images and Videos", extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp", ...videoExtensions] },
+          { name: "All Files", extensions: ["*"] },
+        ],
     });
     if (result.canceled || !result.filePaths.length) return { canceled: true };
     const files = result.filePaths.map(filePath => ({

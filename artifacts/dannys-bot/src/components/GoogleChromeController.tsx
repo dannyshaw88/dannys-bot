@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw } from "lucide-react";
+import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,11 @@ import { DEFAULT_GOOGLE_CHROME_SEARCH_URL } from "@/components/googleChromeSourc
 const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
 type DebugEntry = { at: number; kind: DebugKind; message: string };
+type SavedVideo = { fileName: string; sizeBytes: number };
+
+function formatVideoSize(sizeBytes: number): string {
+  return `${(sizeBytes / 1_000_000).toFixed(2)} MB`;
+}
 
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
@@ -82,8 +87,11 @@ export function GoogleChromeController() {
   const [amountMax, setAmountMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMax", "");
   const [delayMin, setDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
   const [delayMax, setDelayMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMaxSeconds", "60");
+  const [attachVideoEnabled, setAttachVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.attachVideo", false);
   const [progress, setProgress] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.progress", "");
   const [nextRunAt, setNextRunAt] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.nextRunAt", "");
+  const [savedVideo, setSavedVideo] = useState<SavedVideo | null>(null);
+  const [videoBusy, setVideoBusy] = useState(false);
 
   const runLock = useRef(false);
   const debugScrollRef = useRef<HTMLDivElement>(null);
@@ -91,6 +99,86 @@ export function GoogleChromeController() {
   const scheduledRunTime = Number(nextRunAt);
   const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
   const chromeRunActive = running || serverRunActive;
+
+  const refreshSavedVideo = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.ok !== true) return;
+      setSavedVideo(data.available && typeof data.fileName === "string" && Number.isFinite(data.sizeBytes)
+        ? { fileName: data.fileName, sizeBytes: data.sizeBytes }
+        : null);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    void refreshSavedVideo();
+    window.addEventListener("focus", refreshSavedVideo);
+    return () => window.removeEventListener("focus", refreshSavedVideo);
+  }, [refreshSavedVideo]);
+
+  const chooseSavedVideo = useCallback(async () => {
+    const electronApi = (window as any).electronAPI;
+    if (typeof electronApi?.openMediaFileDialog !== "function") {
+      toast({
+        title: "Open Aura Farming on your PC",
+        description: "The reusable video library is available in the installed Windows app.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setVideoBusy(true);
+    try {
+      const selection = await electronApi.openMediaFileDialog({ videoOnly: true });
+      if (selection?.canceled) return;
+      const selectedFile = Array.isArray(selection?.files)
+        ? selection.files.find((file: any) => typeof file?.filePath === "string")
+        : typeof selection?.filePath === "string"
+          ? { filePath: selection.filePath }
+          : null;
+      if (!selectedFile?.filePath) throw new Error("Choose a video file first.");
+
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: selectedFile.filePath }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The video could not be saved.");
+      setSavedVideo({ fileName: data.fileName, sizeBytes: data.sizeBytes });
+      toast({
+        title: "Video saved on this PC",
+        description: `${data.fileName} is ready to reuse in Send DMs.`,
+      });
+    } catch (error: any) {
+      toast({
+        title: "Could not save video",
+        description: error?.message ?? "The selected video could not be saved.",
+        variant: "destructive",
+      });
+    } finally {
+      setVideoBusy(false);
+    }
+  }, [toast]);
+
+  const removeSavedVideo = useCallback(async () => {
+    setVideoBusy(true);
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The saved video could not be removed.");
+      setSavedVideo(null);
+      setAttachVideoEnabled(false);
+    } catch (error: any) {
+      toast({
+        title: "Could not remove saved video",
+        description: error?.message ?? "The saved video could not be removed.",
+        variant: "destructive",
+      });
+    } finally {
+      setVideoBusy(false);
+    }
+  }, [setAttachVideoEnabled, toast]);
 
   useEffect(() => {
     let mounted = true;
@@ -263,6 +351,12 @@ export function GoogleChromeController() {
       setSettingsOpen(true);
       return;
     }
+    if (attachVideoEnabled && !savedVideo) {
+      await writeDebugLog("Run blocked: video attachments are enabled but no reusable video is saved.", "fail");
+      toast({ title: "Choose a video in Settings first", variant: "destructive" });
+      setSettingsOpen(true);
+      return;
+    }
 
     let target: URL;
     try {
@@ -353,6 +447,7 @@ export function GoogleChromeController() {
           url: target.href,
           sourceType: selectedSource.type,
           messages: messageOptions,
+          attachVideo: attachVideoEnabled,
           amount,
           amountMin: minAmount,
           amountMax: maxAmount,
@@ -405,12 +500,12 @@ export function GoogleChromeController() {
       setRunning(false);
     }
   }, [
-    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
+    amountMax, amountMin, attachVideoEnabled, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
     setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
-    stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
+    savedVideo, stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
   ]);
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
@@ -449,15 +544,16 @@ export function GoogleChromeController() {
     }).catch(() => {});
   }, [intervalMax, intervalMin, isDesktopApp, scheduleEnabled]);
 
-  const CheckRow = ({ id, checked, onCheckedChange, children }: {
+  const CheckRow = ({ id, checked, onCheckedChange, children, disabled = false }: {
     id: string;
     checked: boolean;
     onCheckedChange: (checked: boolean) => void;
     children: React.ReactNode;
+    disabled?: boolean;
   }) => (
     <div className="flex items-center gap-3">
-      <Checkbox id={id} checked={checked} onCheckedChange={value => onCheckedChange(value === true)} />
-      <label htmlFor={id} className="text-sm">{children}</label>
+      <Checkbox id={id} checked={checked} onCheckedChange={value => onCheckedChange(value === true)} disabled={disabled} />
+      <label htmlFor={id} className={`text-sm ${disabled ? "text-muted-foreground" : ""}`}>{children}</label>
     </div>
   );
 
@@ -630,6 +726,59 @@ export function GoogleChromeController() {
                 disabled={!messageEnabled}
                 aria-label="Messages to send"
               />
+              <div className="space-y-3 rounded-md border p-3">
+                <h4 className="text-sm font-medium">Video attachment</h4>
+                <CheckRow
+                  id="chrome-dm-attach-video"
+                  checked={attachVideoEnabled}
+                  onCheckedChange={setAttachVideoEnabled}
+                  disabled={!savedVideo || chromeRunActive || hasScheduledRun}
+                >
+                  Attach this saved video to each new message
+                </CheckRow>
+                {savedVideo ? (
+                  <p className="flex items-center gap-2 break-all text-xs text-muted-foreground" data-testid="text-google-chrome-dm-saved-video">
+                    <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                    {savedVideo.fileName} · {formatVideoSize(savedVideo.sizeBytes)}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No reusable video saved yet. A copy stays in Aura Farming’s local data folder on this PC.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void chooseSavedVideo()}
+                    disabled={!isDesktopApp || videoBusy || chromeRunActive || hasScheduledRun}
+                    data-testid="button-google-chrome-dm-choose-video"
+                  >
+                    <Paperclip className="mr-2 h-3.5 w-3.5" />
+                    {videoBusy ? "Saving…" : savedVideo ? "Replace saved video" : "Choose video"}
+                  </Button>
+                  {savedVideo && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void removeSavedVideo()}
+                      disabled={videoBusy || chromeRunActive || hasScheduledRun}
+                      data-testid="button-google-chrome-dm-remove-video"
+                    >
+                      <Trash2 className="mr-2 h-3.5 w-3.5" />
+                      Remove saved video
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Maximum 25 MB. The original PC file is not changed; choosing a replacement updates Aura Farming’s local copy.
+                </p>
+                {(chromeRunActive || hasScheduledRun) && (
+                  <p className="text-xs text-muted-foreground">Stop the active or scheduled run before changing video settings.</p>
+                )}
+              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm" htmlFor="chrome-dm-delay-min">Minimum delay between messages (seconds)</label>

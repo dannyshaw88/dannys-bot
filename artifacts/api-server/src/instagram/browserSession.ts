@@ -14,7 +14,17 @@ import { instagramApiCalls } from "../shared/schema";
 import { storage } from "../storage";
 import { generateEbFingerprint } from "./browserFingerprint";
 import { LEAKS_PAGE_HTML } from "./leaksPage";
-import { closeGoogleChromeDmChats, diagnoseGoogleChromeDmMessageTarget, findGoogleChromeDmControl, findGoogleChromeDmMessageButton, isGoogleChromeDmSignupControl, isGoogleChromeDmWhatsappControl } from "./googleChromeDmControls";
+import {
+  closeGoogleChromeDmChats,
+  diagnoseGoogleChromeDmMessageTarget,
+  findGoogleChromeDmAttachFileControl,
+  findGoogleChromeDmControl,
+  findGoogleChromeDmMessageButton,
+  inspectGoogleChromeDmSentVideo,
+  inspectGoogleChromeDmVideoDraft,
+  isGoogleChromeDmSignupControl,
+  isGoogleChromeDmWhatsappControl,
+} from "./googleChromeDmControls";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import {
@@ -1235,6 +1245,7 @@ let _signupDataDir: string | null = null; // per-attempt unique dir, wiped on ev
 // and the user can interact with Instagram signup dialogs uninterrupted.
 let _ghostWarmupDone = false;
 const pendingFileChoosers = new Map<number, any>(); // profileId → FileChooser
+const automatedFileChooserPages = new Set<any>();
 
 // ── Signup automation WS helpers ─────────────────────────────────────────────
 /** Send a JSON message to the signup browser WebSocket (if connected). */
@@ -3164,6 +3175,7 @@ export async function getOrCreateSession(
       await applyStealthScripts(newPage, userAgent, sessions.get(profileId)?.resolvedTZ, sessions.get(profileId)?.userAgentApi);
       // Also intercept file choosers on any popup page
       (newPage as any).on("filechooser", (chooser: any) => {
+        if (automatedFileChooserPages.has(newPage)) return;
         pendingFileChoosers.set(profileId, chooser);
         const s = sessions.get(profileId);
         if (s) wsWrite(s.ws, { type: "fileChooserNeeded" });
@@ -3176,6 +3188,7 @@ export async function getOrCreateSession(
   // We store the chooser and relay a "fileChooserNeeded" WS event to the frontend,
   // which shows a native <input type="file"> so the user can pick from their machine.
   (page as any).on("filechooser", (chooser: any) => {
+    if (automatedFileChooserPages.has(page)) return;
     pendingFileChoosers.set(profileId, chooser);
     const s = sessions.get(profileId);
     if (s) wsWrite(s.ws, { type: "fileChooserNeeded" });
@@ -5067,6 +5080,7 @@ export async function browserNewTab(profileId: number) {
     await applyStealthScripts(newPage, s.userAgent, s.resolvedTZ, s.userAgentApi);
     // File chooser interception for new tab
     (newPage as any).on("filechooser", (chooser: any) => {
+      if (automatedFileChooserPages.has(newPage)) return;
       pendingFileChoosers.set(profileId, chooser);
       const sess = sessions.get(profileId);
       if (sess) wsWrite(sess.ws, { type: "fileChooserNeeded" });
@@ -5158,6 +5172,7 @@ type GoogleChromeDmOptions = {
   messages?: string[];
   /** Legacy clients may still send one message string. */
   message?: string;
+  videoPath?: string;
   amount?: number;
   delayMinSeconds?: number;
   delayMaxSeconds?: number;
@@ -6413,6 +6428,7 @@ export async function runGoogleChromeDm(
         await workTab.setViewport({ width: 1280, height: 760 });
         await applyStealthScripts(workTab, session.userAgent, session.resolvedTZ, session.userAgentApi);
         (workTab as any).on("filechooser", (chooser: any) => {
+          if (automatedFileChooserPages.has(workTab)) return;
           pendingFileChoosers.set(profileId, chooser);
           const current = sessions.get(profileId);
           if (current) wsWrite(current.ws, { type: "fileChooserNeeded" });
@@ -7043,7 +7059,7 @@ export async function runGoogleChromeDm(
         await closeDmWorkTab("after an unusable chat panel");
         continue;
       }
-      const composer = composerHandle.asElement();
+      let composer = composerHandle.asElement();
       if (!composer) {
         stopChatNetworkTrace?.();
         await composerHandle.dispose();
@@ -7067,6 +7083,7 @@ export async function runGoogleChromeDm(
       await captureWorkflowProbe("message-chat-ready", candidate.name);
 
       let sendMayHaveBeenTriggered = false;
+      const attachedVideoFileName = options.videoPath ? path.basename(options.videoPath) : "";
       try {
         const recipientKey = googleChromeDmRecipientKey(candidate.url);
         const pendingAttempt = !!recipientKey && pendingContacts.has(recipientKey);
@@ -7175,6 +7192,99 @@ export async function runGoogleChromeDm(
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected message option ${messageIndex + 1} of ${messages.length}`, "browser");
         await switchActiveTab(recipientPage);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before composer input`, "browser");
+
+        if (options.videoPath) {
+          const attachButtonHandle = await recipientPage.waitForFunction(
+            findGoogleChromeDmAttachFileControl,
+            { timeout: 8_000, polling: 100 },
+            composer,
+          ).catch(() => null);
+          const attachButton = attachButtonHandle?.asElement();
+          if (!attachButton) {
+            await attachButtonHandle?.dispose().catch(() => {});
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The live file-attachment button was not found in this recipient's chat; nothing was sent.",
+              "fail",
+            );
+            emit("No unambiguous Attach a file button appeared in the selected conversation; no message was sent.", "fail");
+            break;
+          }
+
+          let chooserTimer: any = null;
+          let chooserListener: ((chooser: any) => void) | null = null;
+          let attachmentError = "";
+          pendingFileChoosers.delete(profileId);
+          automatedFileChooserPages.add(recipientPage);
+          try {
+            const chooserPromise = new Promise<any>((resolve, reject) => {
+              chooserListener = (chooser: any) => {
+                if (chooserTimer) clearTimeout(chooserTimer);
+                resolve(chooser);
+              };
+              recipientPage.once("filechooser", chooserListener);
+              chooserTimer = setTimeout(
+                () => reject(new Error("Facebook did not open the video file chooser.")),
+                10_000,
+              );
+            });
+            await attachButton.click();
+            const chooser = await chooserPromise;
+            await chooser.accept([options.videoPath]);
+          } catch (error: any) {
+            attachmentError = String(error?.message ?? "The video could not be selected.");
+          } finally {
+            if (chooserTimer) clearTimeout(chooserTimer);
+            if (chooserListener) (recipientPage as any).removeListener("filechooser", chooserListener);
+            automatedFileChooserPages.delete(recipientPage);
+            await attachButtonHandle?.dispose().catch(() => {});
+          }
+
+          if (!attachmentError) {
+            const refreshedComposerHandle = await recipientPage.waitForFunction(
+              findGoogleChromeDmComposer,
+              { timeout: 8_000, polling: 100 },
+              candidate.name,
+            ).catch(() => null);
+            if (!refreshedComposerHandle) {
+              attachmentError = "The recipient's composer changed after video selection and could not be confirmed.";
+            } else {
+              await composerHandle.dispose().catch(() => {});
+              composerHandle = refreshedComposerHandle;
+              composer = composerHandle.asElement();
+              if (!composer) attachmentError = "The recipient's composer was not usable after video selection.";
+            }
+          }
+          if (!attachmentError) {
+            const videoDraftHandle = await recipientPage.waitForFunction(
+              inspectGoogleChromeDmVideoDraft,
+              { timeout: 15_000, polling: 200 },
+              composer,
+              attachedVideoFileName,
+            ).catch(() => null);
+            const videoDraftSelected = videoDraftHandle
+              ? await videoDraftHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+              : false;
+            await videoDraftHandle?.dispose().catch(() => {});
+            if (!videoDraftSelected) attachmentError = "Facebook did not confirm the selected video in the recipient's composer.";
+          }
+          if (attachmentError) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              `${attachmentError} No message was sent.`,
+              "fail",
+            );
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: video attachment failed before message input`, "browser");
+            emit(`${attachmentError} Nothing was sent to this recipient.`, "fail");
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
+        }
+
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
         await composer.click();
         const focusedHandle = await recipientPage.waitForFunction((element: any) => {
@@ -7237,6 +7347,25 @@ export async function runGoogleChromeDm(
         }
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
 
+        if (options.videoPath) {
+          const videoStillSelected = await recipientPage.evaluate(
+            inspectGoogleChromeDmVideoDraft,
+            composer,
+            attachedVideoFileName,
+          ).then((value: unknown) => value === true).catch(() => false);
+          if (!videoStillSelected) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The video was no longer present in the composer; nothing was sent.",
+              "fail",
+            );
+            emit("The selected video disappeared before Send; no message was sent.", "fail");
+            break;
+          }
+        }
+
         const sendButtonHandle = await recipientPage.waitForFunction(
           findGoogleChromeDmControl, { timeout: 5_000, polling: 100 }, composer, "send",
         ).catch(() => null);
@@ -7284,12 +7413,17 @@ export async function runGoogleChromeDm(
         let confirmed = false;
         let sendRetried = false;
         while (!isStopped() && Date.now() < renderDeadline) {
-          confirmed = await recipientPage.evaluate(inspectGoogleChromeDmSentMessage, message)
+          const textConfirmed = await recipientPage.evaluate(inspectGoogleChromeDmSentMessage, message)
             .then((value: unknown) => value === true)
             .catch(() => false);
+          const videoConfirmed = !options.videoPath || (textConfirmed && await recipientPage
+            .evaluate(inspectGoogleChromeDmSentVideo, attachedVideoFileName)
+            .then((value: unknown) => value === true)
+            .catch(() => false));
+          confirmed = textConfirmed && videoConfirmed;
           if (confirmed) break;
           const waitedMs = 20_000 - Math.max(0, renderDeadline - Date.now());
-          if (!sendRetried && waitedMs >= 6_000) {
+          if (!options.videoPath && !sendRetried && waitedMs >= 6_000) {
             sendRetried = true;
             const reclicked = await recipientPage.evaluate(clickGoogleChromeDmSend, message)
               .then((value: unknown) => value === true)
@@ -7318,7 +7452,7 @@ export async function runGoogleChromeDm(
         if (confirmed) {
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook rendered the exact outgoing text ` +
-            `in a visible message row inside the selected conversation`,
+            `and${options.videoPath ? " video attachment" : ""} in the selected conversation`,
             "browser",
           );
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
@@ -7333,11 +7467,15 @@ export async function runGoogleChromeDm(
           logUserOutcome(
             candidate,
             "SENT",
-            "Facebook displayed the exact outgoing message in this conversation.",
+            options.videoPath
+              ? "Facebook displayed the outgoing message and video attachment in this conversation."
+              : "Facebook displayed the exact outgoing message in this conversation.",
             "ok",
           );
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: exact outgoing message is visible in the matching conversation`, "browser");
-          emit(`Message sent to ${candidate.name}.`, "ok");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: outgoing message confirmation passed`, "browser");
+          emit(options.videoPath
+            ? `Message and video sent to ${candidate.name}.`
+            : `Message sent to ${candidate.name}.`, "ok");
           // Close every chat window that is open, not just this one. A close
           // problem must never abort the run: returning to the Followers list
           // discards any panel that is still rendered.
@@ -7352,19 +7490,26 @@ export async function runGoogleChromeDm(
           result.failed++;
           const sendDiagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmSendState, message)
             .catch(() => null);
+          const videoVisible = options.videoPath
+            ? await recipientPage.evaluate(inspectGoogleChromeDmSentVideo, attachedVideoFileName)
+              .then((value: unknown) => value === true).catch(() => false)
+            : undefined;
+          const diagnostics = options.videoPath
+            ? { ...(sendDiagnostics ?? {}), videoAttachmentVisible: videoVisible }
+            : sendDiagnostics;
           logUserOutcome(
             candidate,
             "FAILED",
-            `Send was clicked, but Facebook did not display the exact outgoing message within 20 seconds. Diagnostics: ${JSON.stringify(sendDiagnostics)}`,
+            `Send was clicked, but Facebook did not confirm the outgoing message${options.videoPath ? " and video attachment" : ""} within 20 seconds. Diagnostics: ${JSON.stringify(diagnostics)}`,
             "fail",
           );
           log(
             `[googleChromeDm:${profileId}] ${expectedProfileKey}: send outcome diagnostics ` +
-            `${JSON.stringify(sendDiagnostics)}`,
+            `${JSON.stringify(diagnostics)}`,
             "browser",
           );
           emit(
-            "Send was clicked, but the exact outgoing message did not render within 20 seconds. " +
+            `Send was clicked, but Facebook did not confirm the outgoing message${options.videoPath ? " and video attachment" : ""} within 20 seconds. ` +
             `Skipping this recipient without retry and continuing toward the ${targetSends}-message target.`,
             "fail",
           );

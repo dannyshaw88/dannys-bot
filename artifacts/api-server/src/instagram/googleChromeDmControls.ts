@@ -32,6 +32,107 @@ export function findGoogleChromeDmControl(element: any, action: "send" | "close"
   return null;
 }
 
+/** Find the live file-attachment button inside the verified recipient's chat. */
+export function findGoogleChromeDmAttachFileControl(composer: any): any {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc || !composer?.isConnected) return false;
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
+  const visible = (node: any) => {
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return rect.width > 0 && rect.height > 0 &&
+      style.visibility !== "hidden" && style.display !== "none";
+  };
+  let container = composer.parentElement;
+  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
+    if ((Array.from(container.querySelectorAll(editors)) as any[])
+      .some(node => node !== composer && visible(node))) return false;
+    const matches = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+      .filter(button => {
+        if (!visible(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return false;
+        const labels = [
+          button.getAttribute("aria-label"), button.getAttribute("title"),
+          button.getAttribute("data-tooltip-content"), button.innerText,
+        ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
+        return labels.some(label => /\battach\b/i.test(label) && /\bfiles?\b/i.test(label));
+      });
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return false;
+  }
+  return false;
+}
+
+/** Verify the file chooser populated a video input while the recipient composer remains live. */
+export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName: string): boolean {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc || !composer?.isConnected) return false;
+  const editors = (Array.from(doc.querySelectorAll(
+    "[contenteditable='true'][role='textbox'],textarea",
+  )) as any[]).filter((node: any) => {
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return rect.width > 0 && rect.height > 0 &&
+      style.visibility !== "hidden" && style.display !== "none";
+  });
+  if (editors.length !== 1 || editors[0] !== composer) return false;
+  const expected = String(expectedFileName ?? "").trim().toLowerCase();
+  if (!expected) return false;
+  const matchingInputs = (Array.from(doc.querySelectorAll("input[type='file']")) as any[])
+    .filter(input => Array.from(input.files ?? []).some((file: any) =>
+      String(file?.name ?? "").toLowerCase() === expected,
+    ));
+  return matchingInputs.length === 1;
+}
+
+/** Confirm a sent video is visible in the same chat whose composer is still open. */
+export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolean {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc) return false;
+  const editorSelector = "[contenteditable='true'][role='textbox'],textarea";
+  const visible = (node: any) => {
+    if (!node || typeof node.getBoundingClientRect !== "function") return false;
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return rect.width > 0 && rect.height > 0 &&
+      style.visibility !== "hidden" && style.display !== "none";
+  };
+  const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[]).filter(visible);
+  if (editors.length !== 1) return false;
+  const editor = editors[0];
+  let panel: any = null;
+  let container = editor.parentElement;
+  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
+    const panelEditors = (Array.from(container.querySelectorAll(editorSelector)) as any[]).filter(visible);
+    if (panelEditors.length !== 1 || panelEditors[0] !== editor) continue;
+    const closeControls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+      .filter(button => visible(button) && [
+        button.getAttribute("aria-label"), button.getAttribute("title"),
+        button.getAttribute("data-tooltip-content"), button.innerText,
+      ].filter(Boolean).some((label: string) =>
+        /^close (?:chat|conversation)(?: with .+)?$/i.test(label.replace(/\s+/g, " ").trim()),
+      ));
+    if (closeControls.length === 1) {
+      panel = container;
+      break;
+    }
+    if (closeControls.length > 1) return false;
+  }
+  if (!panel) return false;
+
+  const expected = String(expectedFileName ?? "").trim().toLowerCase();
+  if (expected) {
+    const textNodes = (Array.from(panel.querySelectorAll("div,span,p,li,a,[role='img'],[aria-label],[title]")) as any[]);
+    if (textNodes.some(node => visible(node) && [
+      node.innerText, node.textContent, node.getAttribute("aria-label"), node.getAttribute("title"),
+    ].filter(Boolean).some((value: string) => value.toLowerCase().includes(expected)))) return true;
+  }
+  return (Array.from(panel.querySelectorAll("video")) as any[])
+    .some(visible);
+}
+
 /** Find the exact, live Message button; colour and position are not identifiers. */
 export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
