@@ -174,8 +174,8 @@ try {
     assert(!mobilePageSource.includes(`id: "${obsoleteId}"`), `${obsoleteId} is removed from Mirror Controls`);
     assert(!uploadSnapSource.includes(`"${obsoleteId}"`), `${obsoleteId} is not required by Upload a Snap`);
   }
-  assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story public")'));
-  assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story friends only")'));
+  assert(uploadSnapSource.includes('findSnapStoryAudienceControl(state.nodes, "my story public")'));
+  assert(uploadSnapSource.includes('findSnapStoryAudienceControl(state.nodes, "my story friends only")'));
   assert.match(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.match(uploadVideoLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.doesNotMatch(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"enter"/);

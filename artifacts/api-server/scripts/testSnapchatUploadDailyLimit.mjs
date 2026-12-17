@@ -226,6 +226,36 @@ try {
       ? "src/mobile/hst/snapchat/tools/uploadSnap.ts"
       : "src/mobile/hst/snapchat/tools/uploadVideo.ts";
     const toolModule = await bundle(entry, path.join(directory, `${tool}-tool.mjs`), "upload-tool-fixtures");
+    if (tool === "snap") {
+      const publicLabel = {
+        text: "My Story · public",
+        desc: "Friends, followers and everyone",
+        resourceId: "",
+        className: "TextView",
+        packageName: "com.snapchat.android",
+        clickable: false,
+        focusable: false,
+        focused: false,
+        selected: false,
+        visibleToUser: true,
+        bounds: [100, 200, 300, 240],
+      };
+      const publicRow = {
+        ...publicLabel,
+        text: "",
+        desc: "",
+        clickable: true,
+        bounds: [80, 180, 420, 270],
+      };
+      assert.equal(
+        toolModule.findSnapStoryAudienceControl([publicLabel, publicRow], "my story public"),
+        publicRow,
+        "Snap matches the Public audience label when Snapchat includes its subtitle");
+      assert.equal(
+        toolModule.findSnapStoryAudienceControl([publicLabel, publicRow], "my story friends only"),
+        undefined,
+        "Snap does not misclassify the Public row as Friends Only");
+    }
     let mediaSelections = 0;
     const logs = [];
     const uploadContext = {
@@ -318,6 +348,8 @@ try {
         "Upload a Snap treats the Public Story Share prompt as an intermediate step");
       assert(source.includes("tapping the final Send chevron to publish"),
         "Upload a Snap always taps the final Send chevron after dismissing optional prompts");
+      assert(source.includes('findSnapStoryAudienceControl(state.nodes, "my story public")'),
+        "Upload a Snap matches the Public audience row despite its subtitle");
       assert.match(source, /for \(let press = 1; press <= 3; press\+\+\)/,
         "Upload a Snap retains three Android Back presses after submission");
       assert(source.includes("Android Back press ${press}/3"),

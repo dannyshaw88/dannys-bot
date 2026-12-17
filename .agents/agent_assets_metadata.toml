@@ -589,3 +589,17 @@ mtime_ms = 1797506444512
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/3acfbfc3-fcf2-4934-bbe0-a9dad87378e3/67842efc-e862-4fcc-bcb9-0ab065501387"
 storage_version_token = "1797506452156248"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Ct3ppWOh6Cf8QhULZZL67"
+uri = "file://generated-artifacts/aura-farming-snap-public-audience-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap Public audience hot patch"
+description = "One-file API hot patch that matches the Public Story row even when Snapchat includes its subtitle, preserving Public-first selection. No README included."
+logical_id = "6c182ed2-47fd-4c23-942e-ae862bfbaa52"
+content_hash = "sha256:01d4d37df7b51e4bd70310811a03862efe30e9393d7b0dcd45f0e97a0bb27630"
+size = 2054840
+mtime_ms = 1797515788965
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6c182ed2-47fd-4c23-942e-ae862bfbaa52/c1a4f0b7-b9fa-4992-8744-fe767d3ca603"
+storage_version_token = "1797515796713733"
+content_type = "application/octet-stream"
