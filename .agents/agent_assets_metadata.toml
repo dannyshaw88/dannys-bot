@@ -547,3 +547,17 @@ mtime_ms = 1797505342228
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/69c84d9a-b48d-476d-9a7f-a9177f4e1444/b0e57d0c-f31b-42ac-9898-b7608ac57cf0"
 storage_version_token = "1797505350375264"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "jUaJTNTcs9CsZkiJKeagd"
+uri = "file://generated-artifacts/aura-farming-snap-audience-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap audience hot patch"
+description = "One-file API bundle only. Matches Public first, then Friends Only; no README or installer."
+logical_id = "14c01c00-2176-43c0-a227-c1777ab565e6"
+content_hash = "sha256:1be81afba0b01d7c24d3be08baa175686b91fe575250551f9dfa99a424b71c35"
+size = 2055310
+mtime_ms = 1797517777276
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/14c01c00-2176-43c0-a227-c1777ab565e6/565cc0a5-bcd3-4be9-b406-a6c4f23a717e"
+storage_version_token = "1797517794163930"
+content_type = "application/octet-stream"

@@ -128,7 +128,18 @@ try {
     }],
   });
 
+  const audienceOutfile = path.join(directory, "find-snap-story-audience.mjs");
+  await build({
+    entryPoints: [path.join(apiRoot, "src/mobile/hst/snapchat/navigation/findSnapStoryAudienceControl.ts")],
+    outfile: audienceOutfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    logLevel: "silent",
+  });
+
   const helper = await import(pathToFileURL(outfile).href);
+  const audienceHelper = await import(pathToFileURL(audienceOutfile).href);
   const state = globalThis.__uploadSnapLinkTest;
   const logs = [];
   const context = {
@@ -138,6 +149,39 @@ try {
     sleep: async () => {},
     effectiveTypingProfile: () => ({}),
   };
+
+  const audienceNode = (text, desc, clickable, bounds, visibleToUser = true) => ({
+    text,
+    desc,
+    clickable,
+    bounds,
+    visibleToUser,
+    resourceId: "",
+    className: "",
+    packageName: "",
+    focusable: false,
+    focused: false,
+    selected: false,
+  });
+  const publicRow = audienceNode("", "", true, [0, 100, 500, 180]);
+  const publicLabel = audienceNode("My Story", "Public · Friends, followers and everyone", false, [30, 115, 220, 150]);
+  const friendsRow = audienceNode("", "", true, [0, 190, 500, 270]);
+  const friendsLabel = audienceNode("My Story - Friends only", "Just for friends", false, [30, 205, 260, 240]);
+  const audienceNodes = [
+    audienceNode("New Friends", "", true, [20, 20, 130, 60]),
+    publicRow,
+    publicLabel,
+    friendsRow,
+    friendsLabel,
+    audienceNode("My Story - Public", "", true, [0, 300, 500, 380], false),
+  ];
+  assert.equal(audienceHelper.findSnapStoryAudienceControl(audienceNodes, "public"), publicRow,
+    "the Public row is found when its accessibility text includes extra audience description");
+  assert.equal(audienceHelper.findSnapStoryAudienceControl(audienceNodes, "friends"), friendsRow,
+    "Friends Only is found without mistaking the Public row's 'Friends, followers' description");
+  assert.equal(audienceHelper.findSnapStoryAudienceControl([
+    audienceNode("My Story - Public", "", true, [0, 300, 500, 380], false),
+  ], "public"), undefined, "hidden Public rows are not selected");
 
   assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), true);
   assert.deepEqual(state.navigationIds, ["snapchatClickPaperclip"],
@@ -174,8 +218,13 @@ try {
     assert(!mobilePageSource.includes(`id: "${obsoleteId}"`), `${obsoleteId} is removed from Mirror Controls`);
     assert(!uploadSnapSource.includes(`"${obsoleteId}"`), `${obsoleteId} is not required by Upload a Snap`);
   }
-  assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story public")'));
-  assert(uploadSnapSource.includes('findLabeledControl(state.nodes, "my story friends only")'));
+  assert(uploadSnapSource.includes('findSnapStoryAudienceControl(state.nodes, "public")'));
+  assert(uploadSnapSource.includes('findSnapStoryAudienceControl(state.nodes, "friends")'));
+  assert(
+    uploadSnapSource.indexOf('findSnapStoryAudienceControl(state.nodes, "public")') <
+    uploadSnapSource.indexOf('findSnapStoryAudienceControl(state.nodes, "friends")'),
+    "Public must be selected before the Friends Only fallback",
+  );
   assert.match(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.match(uploadVideoLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.doesNotMatch(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"enter"/);

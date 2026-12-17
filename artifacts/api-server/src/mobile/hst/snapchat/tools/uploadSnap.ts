@@ -12,6 +12,7 @@ import { applySnapImageCrop } from "../navigation/applySnapImageCrop";
 import { dailyUploadSnapState } from "./uploadSnapDailyLimit";
 import { attachImageSnapLink } from "../navigation/attachImageSnapLink";
 import { addImageSnapCaption } from "../navigation/addImageSnapCaption";
+import { findSnapStoryAudienceControl } from "../navigation/findSnapStoryAudienceControl";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
 
@@ -469,9 +470,9 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     let friendsStory: UiNode | undefined;
     for (let attempt = 0; !publicStory && attempt < 10; attempt++) {
       state = await dump(context.serial);
-      publicStory = findLabeledControl(state.nodes, "my story public");
+      publicStory = findSnapStoryAudienceControl(state.nodes, "public");
       if (!publicStory) {
-        friendsStory = findLabeledControl(state.nodes, "my story friends only") ?? friendsStory;
+        friendsStory = findSnapStoryAudienceControl(state.nodes, "friends") ?? friendsStory;
         if (friendsStory && attempt >= 1) break;
       }
       if (!publicStory && attempt < 9) await context.sleep(500, "exact");
@@ -479,9 +480,23 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     const selectedAudience = publicStory ? "My Story - Public" : "My Story - Friends Only";
     const audienceControl = publicStory ?? friendsStory;
     if (!audienceControl) {
-      context.onLog("Upload a Snap stopped: neither My Story - Public nor My Story - Friends Only was available.");
+      const observedLabels = state.nodes
+        .filter(node => node.visibleToUser !== false && /\bmy story\b/i.test(`${node.text} ${node.desc}`))
+        .map(node => `${node.text} ${node.desc}`.replace(/\s+/g, " ").trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 6)
+        .join(" | ") || "none";
+      context.onLog(
+        `Upload a Snap stopped: no visible Public or Friends Only story audience row matched. ` +
+        `Live My Story labels: ${observedLabels}.`,
+      );
       return "failed";
     }
+    context.onLog(
+      publicStory
+        ? "Upload a Snap: found the visible My Story row containing Public; selecting it first."
+        : "Upload a Snap: no Public row found; selecting the visible My Story Friends Only row.",
+    );
     if (!publicStory) context.onLog("Upload a Snap: My Story - Public is unavailable; using My Story - Friends Only.");
     if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
 

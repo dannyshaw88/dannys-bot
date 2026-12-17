@@ -21,6 +21,12 @@ For Upload a Snap, do not abort solely because a resource-ID check fails when th
 
 After selecting a Camera Roll image, expand the editor's More tools, identify the Crop control by its crop-corners shape when it has no useful label, tap Zoom to fill, and confirm with Finish before opening Send To. Prefer My Story - Public; if it is unavailable, select My Story - Friends Only.
 
+For Upload a Snap's Send To audience rows, combine each live node's text and content description because Snapchat may append explanatory copy to the row label. Match the My Story row containing the whole word Public first; only if absent, match My Story with Friends Only. Do not match bare Friends, because Public's description says “Friends, followers and everyone.”
+
+**Why:** The visible Public and Friends Only rows were skipped because their accessibility values did not exactly equal the expected labels; the Public row also includes the word Friends in its explanatory copy.
+
+**How to apply:** Keep the matcher scoped to Upload a Snap's audience selection. Filter hidden nodes, map the matching label to its smallest live clickable parent, prioritize Public, and reserve Friends Only as the fallback.
+
 For Upload a Snap links, reuse the existing Snapchat Click Paperclip calibration. Do not add separate Attach Link or Send To calibration controls; keep the built-in Public Story first, Friends Only fallback audience selection.
 
 **Why:** The user clarified on 2026-12-16 that Upload a Video and Upload a Snap both use the Paperclip control, while Send To audience choice already has Public-first fallback logic.
