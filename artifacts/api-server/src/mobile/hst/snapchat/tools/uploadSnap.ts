@@ -41,6 +41,47 @@ function findLabeledControl(nodes: UiNode[], label: string): UiNode | undefined 
     )[0] ?? labelNode;
 }
 
+function hasSnapSaveChangesPrompt(nodes: UiNode[]): boolean {
+  return nodes.some(node =>
+    node.visibleToUser !== false &&
+    [node.text, node.desc].some(value => /^save changes\??$/i.test(value.trim())),
+  );
+}
+
+export function findSnapDiscardChangesControl(nodes: UiNode[]): UiNode | undefined {
+  const visibleNodes = nodes.filter(node => node.visibleToUser !== false);
+  if (!hasSnapSaveChangesPrompt(visibleNodes)) return undefined;
+  return findLabeledControl(visibleNodes, "discard changes");
+}
+
+async function dismissSnapDiscardChanges(
+  context: SnapchatContext,
+  state: UiState,
+): Promise<"not-present" | "dismissed" | "blocked"> {
+  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+  if (!hasSnapSaveChangesPrompt(visibleNodes)) return "not-present";
+
+  const discard = findSnapDiscardChangesControl(visibleNodes);
+  if (!discard) {
+    context.onLog("Upload a Snap stopped: Save changes is open, but its live Discard changes control was not available.");
+    return "blocked";
+  }
+
+  const point = center(discard);
+  context.onLog(`Upload a Snap: Save changes appeared after Send; tapping its live Discard changes control at (${point.x},${point.y}).`);
+  if (!await tapNode(context, discard, "discard changes after sending the Snap", 0, true, "Snap Save changes dialog")) {
+    return "blocked";
+  }
+  await context.sleep(500, "exact");
+  const after = await dump(context.serial);
+  if (hasSnapSaveChangesPrompt(after.nodes.filter(node => node.visibleToUser !== false))) {
+    context.onLog("Upload a Snap stopped: Save changes remained visible after the Discard changes tap.");
+    return "blocked";
+  }
+  context.onLog("Upload a Snap: Discard changes cleared the Save changes dialog.");
+  return "dismissed";
+}
+
 function isSnapCameraReady(state: UiState): boolean {
   return state.nodes.some(node =>
     shortResourceId(node) === "camera_capture_button" &&
@@ -204,7 +245,7 @@ async function dismissSnapAddToStoryNotice(
 async function confirmSnapPublicStoryShare(
   context: SnapchatContext,
   state: UiState,
-): Promise<"not-present" | "shared" | "failed" | "aborted"> {
+): Promise<"not-present" | "confirmed" | "failed" | "aborted"> {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
   const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
   const dialogVisible = visibleNodes.some(node =>
@@ -229,8 +270,8 @@ async function confirmSnapPublicStoryShare(
     context.onLog(`Upload a Snap stopped: could not tap Share on the Public Story confirmation (${error instanceof Error ? error.message : String(error)}).`);
     return "failed";
   }
-  context.onLog("Upload a Snap: confirmed Share to Public Story.");
-  return "shared";
+  context.onLog("Upload a Snap: Share to Public Story confirmation cleared; continuing to the final Send chevron.");
+  return "confirmed";
 }
 
 const MEDIA_GRID_LABEL_EXCLUSION =
@@ -489,64 +530,58 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     const addToStoryResult = await dismissSnapAddToStoryNotice(context, state);
     if (addToStoryResult === "failed" || addToStoryResult === "aborted") return "failed";
     state = await dump(context.serial);
-    let publicStoryShared = false;
     let publicShareResult = await confirmSnapPublicStoryShare(context, state);
     if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
-    publicStoryShared = publicShareResult === "shared";
+    if (publicShareResult === "confirmed") state = await dump(context.serial);
 
-    if (!publicStoryShared) {
-      const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
-        node.visibleToUser !== false && (
-          node.text.trim().toLowerCase() === "introducing your public story" ||
-          node.desc.trim().toLowerCase() === "introducing your public story"
-        ),
-      );
-      if (publicStoryNoticeVisible) {
-        const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
-        const okay = findLabeledControl(visibleNodes, "ok") ?? findLabeledControl(visibleNodes, "okay");
-        if (!okay) {
-          context.onLog("Upload a Snap stopped: Introducing Your Public Story is visible, but its live OK button was not available.");
-          return "failed";
-        }
-        const okayPoint = center(okay);
-        context.onLog(`Upload a Snap: Introducing Your Public Story is visible; tapping its live OK button at (${okayPoint.x},${okayPoint.y}).`);
-        if (!await tapNode(context, okay, "dismiss Introducing Your Public Story", 0, true, "Public Story introduction")) {
-          return "failed";
-        }
-        context.onLog("Upload a Snap: tapped Okay on the Public Story notice.");
-        state = await dump(context.serial);
-        publicShareResult = await confirmSnapPublicStoryShare(context, state);
-        if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
-        publicStoryShared = publicShareResult === "shared";
-      } else {
-        context.onLog(
-          publicStory
-            ? "Upload a Snap: no Public Story confirmation is open; continuing to the Send chevron."
-            : "Upload a Snap: Friends Only selected; continuing to the Send chevron.",
-        );
+    const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
+      node.visibleToUser !== false && (
+        node.text.trim().toLowerCase() === "introducing your public story" ||
+        node.desc.trim().toLowerCase() === "introducing your public story"
+      ),
+    );
+    if (publicStoryNoticeVisible) {
+      const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+      const okay = findLabeledControl(visibleNodes, "ok") ?? findLabeledControl(visibleNodes, "okay");
+      if (!okay) {
+        context.onLog("Upload a Snap stopped: Introducing Your Public Story is visible, but its live OK button was not available.");
+        return "failed";
       }
+      const okayPoint = center(okay);
+      context.onLog(`Upload a Snap: Introducing Your Public Story is visible; tapping its live OK button at (${okayPoint.x},${okayPoint.y}).`);
+      if (!await tapNode(context, okay, "dismiss Introducing Your Public Story", 0, true, "Public Story introduction")) {
+        return "failed";
+      }
+      context.onLog("Upload a Snap: tapped Okay on the Public Story notice.");
+      state = await dump(context.serial);
+      publicShareResult = await confirmSnapPublicStoryShare(context, state);
+      if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
+      if (publicShareResult === "confirmed") state = await dump(context.serial);
     }
 
-    if (!publicStoryShared) {
-      const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-      const sendX = Math.round(screenWidth * 0.92);
-      const sendY = Math.round(screenHeight * 0.9);
-      context.onLog(`Upload a Snap: tapping the Send chevron at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`);
-      await android.tap(
-        context.serial,
-        sendX,
-        sendY,
-        "bot",
-        `Snapchat: send ${selectedAudience} with the bottom-right chevron`,
-        "automation",
-        { exact: true },
-      );
-      await waitForSnapchatPageSettle(context, "Snap sent confirmation");
-    }
     context.onLog(
-      publicStoryShared
-        ? `Upload a Snap: shared "${fileName}" to ${selectedAudience}.`
-        : `Upload a Snap: tapped Send for "${fileName}" to ${selectedAudience}.`,
+      publicStory
+        ? "Upload a Snap: audience prompts are cleared; tapping the final Send chevron to publish."
+        : "Upload a Snap: audience prompts are cleared; tapping the final Send chevron for Friends Only.",
+    );
+    const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+    const sendX = Math.round(screenWidth * 0.92);
+    const sendY = Math.round(screenHeight * 0.9);
+    context.onLog(`Upload a Snap: tapping the final Send chevron at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`);
+    await android.tap(
+      context.serial,
+      sendX,
+      sendY,
+      "bot",
+      `Snapchat: send ${selectedAudience} with the bottom-right chevron`,
+      "automation",
+      { exact: true },
+    );
+    await waitForSnapchatPageSettle(context, "Snap sent confirmation");
+    let postSendState = await dump(context.serial);
+    let discardResult = await dismissSnapDiscardChanges(context, postSendState);
+    context.onLog(
+      `Upload a Snap: final Send chevron completed for "${fileName}" to ${selectedAudience}.`,
     );
     const dailyState = dailyUploadSnapState(context, true);
     if (settings.maxUploadsEnabled) {
@@ -554,8 +589,8 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     }
     context.onMetric?.("snapchat_uploads");
     snapSent = true;
-    context.onLog("Upload a Snap: allowing Send to settle, then pressing Android Back three times with pauses between presses.");
-    for (let press = 1; press <= 3; press++) {
+    context.onLog("Upload a Snap: allowing Send to settle; checking for Discard changes while returning from the editor.");
+    for (let press = 1; press <= 3 && discardResult === "not-present"; press++) {
       try {
         await android.keyevent(context.serial, 4);
         context.onLog(`Upload a Snap: Android Back press ${press}/3 sent.`);
@@ -567,6 +602,8 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       } else {
         await context.sleep(2_000, "exact");
       }
+      postSendState = await dump(context.serial);
+      discardResult = await dismissSnapDiscardChanges(context, postSendState);
     }
     return "completed";
   } catch (error) {
