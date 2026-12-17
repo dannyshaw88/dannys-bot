@@ -575,3 +575,17 @@ mtime_ms = 1797505987468
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c461c832-0a92-4d7e-8514-7da57d742628/f33430a7-7106-435e-8ee8-0124f9017209"
 storage_version_token = "1797505993560704"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "eIWWCYZNUXVjGnUgoy4oA"
+uri = "file://generated-artifacts/aura-farming-snap-three-back-no-discard-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap three-Back hot patch"
+description = "One-file API hot patch: removes Discard changes handling and restores all three Android Back presses. No README included."
+logical_id = "3acfbfc3-fcf2-4934-bbe0-a9dad87378e3"
+content_hash = "sha256:3228387501f2dc4274405fa8babc1e286393e8bba620e7b2431eaa3ec7fad45e"
+size = 2054747
+mtime_ms = 1797506444512
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/3acfbfc3-fcf2-4934-bbe0-a9dad87378e3/67842efc-e862-4fcc-bcb9-0ab065501387"
+storage_version_token = "1797506452156248"
+content_type = "application/octet-stream"

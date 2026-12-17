@@ -226,32 +226,6 @@ try {
       ? "src/mobile/hst/snapchat/tools/uploadSnap.ts"
       : "src/mobile/hst/snapchat/tools/uploadVideo.ts";
     const toolModule = await bundle(entry, path.join(directory, `${tool}-tool.mjs`), "upload-tool-fixtures");
-    if (tool === "snap") {
-      const title = {
-        text: "Save changes?", desc: "", resourceId: "", className: "TextView",
-        packageName: "com.snapchat.android", clickable: false, focusable: false,
-        focused: false, selected: false, visibleToUser: true, bounds: [100, 100, 500, 140],
-      };
-      const discardLabel = {
-        ...title, text: "Discard changes", bounds: [200, 300, 500, 350],
-      };
-      const discardButton = {
-        ...title, text: "", clickable: true, bounds: [180, 280, 520, 370],
-      };
-      assert.equal(
-        toolModule.findSnapDiscardChangesControl([title, discardLabel, discardButton]),
-        discardButton,
-        "Snap recognizes the visible Discard changes control only inside Save changes");
-      assert.equal(
-        toolModule.findSnapDiscardChangesControl([
-          { ...title, visibleToUser: false },
-          { ...discardLabel, visibleToUser: false },
-          discardButton,
-        ]),
-        undefined,
-        "Snap ignores hidden Save changes controls",
-      );
-    }
     let mediaSelections = 0;
     const logs = [];
     const uploadContext = {
@@ -344,14 +318,12 @@ try {
         "Upload a Snap treats the Public Story Share prompt as an intermediate step");
       assert(source.includes("tapping the final Send chevron to publish"),
         "Upload a Snap always taps the final Send chevron after dismissing optional prompts");
-      assert(source.includes('findLabeledControl(visibleNodes, "discard changes")'),
-        "Upload a Snap detects the live Discard changes control");
-      assert(source.includes("Discard changes while returning from the editor"),
-        "Upload a Snap checks for Save changes after Send and during exit");
-      assert.match(source, /for \(let press = 1; press <= 2 && discardResult !== "blocked"; press\+\+\)/,
-        "Upload a Snap uses two Android Back presses after adding Discard changes handling");
-      assert(source.includes("Android Back press ${press}/2"),
-        "Upload a Snap logs the reduced two-press cleanup");
+      assert.match(source, /for \(let press = 1; press <= 3; press\+\+\)/,
+        "Upload a Snap retains three Android Back presses after submission");
+      assert(source.includes("Android Back press ${press}/3"),
+        "Upload a Snap logs all three Back presses");
+      assert.doesNotMatch(source, /Discard changes|Save changes/,
+        "Upload a Snap does not treat the failed-upload dialog as successful completion");
       assert.doesNotMatch(source, /if \(!publicStoryShared\)/,
         "Upload a Snap cannot skip the final Send chevron after an intermediate prompt");
     } else {

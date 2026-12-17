@@ -41,47 +41,6 @@ function findLabeledControl(nodes: UiNode[], label: string): UiNode | undefined 
     )[0] ?? labelNode;
 }
 
-function hasSnapSaveChangesPrompt(nodes: UiNode[]): boolean {
-  return nodes.some(node =>
-    node.visibleToUser !== false &&
-    [node.text, node.desc].some(value => /^save changes\??$/i.test(value.trim())),
-  );
-}
-
-export function findSnapDiscardChangesControl(nodes: UiNode[]): UiNode | undefined {
-  const visibleNodes = nodes.filter(node => node.visibleToUser !== false);
-  if (!hasSnapSaveChangesPrompt(visibleNodes)) return undefined;
-  return findLabeledControl(visibleNodes, "discard changes");
-}
-
-async function dismissSnapDiscardChanges(
-  context: SnapchatContext,
-  state: UiState,
-): Promise<"not-present" | "dismissed" | "blocked"> {
-  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
-  if (!hasSnapSaveChangesPrompt(visibleNodes)) return "not-present";
-
-  const discard = findSnapDiscardChangesControl(visibleNodes);
-  if (!discard) {
-    context.onLog("Upload a Snap stopped: Save changes is open, but its live Discard changes control was not available.");
-    return "blocked";
-  }
-
-  const point = center(discard);
-  context.onLog(`Upload a Snap: Save changes appeared after Send; tapping its live Discard changes control at (${point.x},${point.y}).`);
-  if (!await tapNode(context, discard, "discard changes after sending the Snap", 0, true, "Snap Save changes dialog")) {
-    return "blocked";
-  }
-  await context.sleep(500, "exact");
-  const after = await dump(context.serial);
-  if (hasSnapSaveChangesPrompt(after.nodes.filter(node => node.visibleToUser !== false))) {
-    context.onLog("Upload a Snap stopped: Save changes remained visible after the Discard changes tap.");
-    return "blocked";
-  }
-  context.onLog("Upload a Snap: Discard changes cleared the Save changes dialog.");
-  return "dismissed";
-}
-
 function isSnapCameraReady(state: UiState): boolean {
   return state.nodes.some(node =>
     shortResourceId(node) === "camera_capture_button" &&
@@ -578,8 +537,6 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
       { exact: true },
     );
     await waitForSnapchatPageSettle(context, "Snap sent confirmation");
-    let postSendState = await dump(context.serial);
-    let discardResult = await dismissSnapDiscardChanges(context, postSendState);
     context.onLog(
       `Upload a Snap: final Send chevron completed for "${fileName}" to ${selectedAudience}.`,
     );
@@ -589,21 +546,19 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     }
     context.onMetric?.("snapchat_uploads");
     snapSent = true;
-    context.onLog("Upload a Snap: allowing Send to settle; checking for Discard changes while returning from the editor.");
-    for (let press = 1; press <= 2 && discardResult !== "blocked"; press++) {
+    context.onLog("Upload a Snap: allowing Send to settle; returning from the editor.");
+    for (let press = 1; press <= 3; press++) {
       try {
         await android.keyevent(context.serial, 4);
-        context.onLog(`Upload a Snap: Android Back press ${press}/2 sent.`);
+        context.onLog(`Upload a Snap: Android Back press ${press}/3 sent.`);
       } catch (error) {
-        context.onLog(`Upload a Snap: Android Back press ${press}/2 failed: ${error instanceof Error ? error.message : "unknown error"}.`);
+        context.onLog(`Upload a Snap: Android Back press ${press}/3 failed: ${error instanceof Error ? error.message : "unknown error"}.`);
       }
       if (press < 3) {
         await context.sleep(2_500, "exact");
       } else {
         await context.sleep(2_000, "exact");
       }
-      postSendState = await dump(context.serial);
-      discardResult = await dismissSnapDiscardChanges(context, postSendState);
     }
     return "completed";
   } catch (error) {
