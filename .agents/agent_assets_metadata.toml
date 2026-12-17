@@ -519,3 +519,17 @@ mtime_ms = 1797504667284
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/023277bb-56f2-42fe-87dd-b679e6cc8b22/922eecb4-278d-4b88-a60c-fdf989ac8437"
 storage_version_token = "1797504673214047"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "pxzltlM4CC68CS339dvMQ"
+uri = "file://generated-artifacts/aura-farming-snap-attach-hotpatch-coordinate-fix.zip"
+type = "unspecified"
+title = "Upload a Snap coordinate hot patch"
+description = "Corrected one-file API hot patch. It replaces the earlier archive and includes instructions; no installer needed."
+logical_id = "6ff32554-1f5a-4dc6-8528-12e01bd6473f"
+content_hash = "sha256:3f7b9830e0048e6da5188525a567928fe9fb9b5be118894989a86239c170e319"
+size = 2055239
+mtime_ms = 1797505199032
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6ff32554-1f5a-4dc6-8528-12e01bd6473f/ab1fb5f7-6dc6-43bf-bfe7-166916bebee8"
+storage_version_token = "1797505205576005"
+content_type = "application/octet-stream"

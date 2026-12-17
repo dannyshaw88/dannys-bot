@@ -32,7 +32,7 @@ try {
           loader: "js",
           contents: importPath === "runtime"
             ? `
-              const root = { text: "", desc: "", clickable: false, bounds: [0, 0, 1080, 2400], resourceId: "", className: "Root" };
+              const root = { text: "", desc: "", clickable: false, bounds: [0, 227, 1080, 2627], resourceId: "", className: "Root" };
               const editorNodes = [root, { ...root, text: "Send To", clickable: true }];
               let currentNodes = [
                 ...editorNodes,
@@ -90,11 +90,11 @@ try {
                 },
               };
               export const captureScreenPixels = async () => {
-                const width = 500, height = 1000, channels = 4;
+                const width = 1080, height = 2400, channels = 4;
                 const pixels = Buffer.alloc(width * height * channels);
                 if (!globalThis.__uploadSnapLinkTest.missingAttachButton) {
-                  for (let y = 870; y < 930; y++) {
-                    for (let x = 150; x < 350; x++) {
+                  for (let y = 2100; y < 2220; y++) {
+                    for (let x = 320; x < 760; x++) {
                       const offset = (y * width + x) * channels;
                       pixels[offset] = 20;
                       pixels[offset + 1] = 160;
@@ -146,7 +146,7 @@ try {
   assert.deepEqual(state.keyboardKeys, [{ keyName: "search", options: undefined }],
     "Upload a Snap must press the Search action, not the generic Enter calibration");
   assert.deepEqual(state.taps, [{ x: 540, y: 2160 }],
-    "Attach to Snap is tapped at the detected button center, mapped to live UI bounds");
+    "Attach to Snap uses absolute screenshot pixels and does not add the UI root's 227px top offset");
   assert.deepEqual(state.nodeTaps, [],
     "Upload a Snap must not tap More again after Crop already expanded the toolbar");
   assert.equal(state.settleCount, 3);

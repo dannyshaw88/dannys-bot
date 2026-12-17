@@ -311,11 +311,12 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     );
     return false;
   }
-  const attachX = Math.round(screenLeft + scan.match.point.x * screenWidth / screenshot.width);
-  const attachY = Math.round(screenTop + scan.match.point.y * screenHeight / screenshot.height);
+  const attachX = scan.match.point.x;
+  const attachY = scan.match.point.y;
   context.onLog(
     `Upload a Snap: screenshot confirmed the blue Attach to Snap button at [${scan.match.bounds.join(",")}]; ` +
-    `tapping its live center (${attachX},${attachY}) from ${screenshot.width}×${screenshot.height}.`,
+    `tapping its screenshot-coordinate center (${attachX},${attachY}) from ${screenshot.width}×${screenshot.height}; ` +
+    `UI root bounds=[${screenRoot.bounds.join(",")}].`,
   );
   await android.tap(
     context.serial,
