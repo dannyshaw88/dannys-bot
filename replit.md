@@ -166,6 +166,10 @@ The repository's existing `.github/workflows/build-windows-installer.yml` is the
 
 **Do NOT tell the user to go to the Releases tab.** They always use the Actions tab. The `web-builds` artifact (4MB) in the same run is just an intermediate build output — not the installer.
 
+### Small Windows hot patches
+
+For changes confined to the API server that add no dependencies, native binaries, schema changes, or installer behavior, do not require a Windows installer or Git push just to test the change. Build the API bundle and provide a hot-patch archive containing `index.mjs` for `<Aura Farming install folder>\resources\app\dist\server\index.mjs`, plus short backup/replace/restart instructions. The packaged app uses `asar:false`, and its `start.mjs` imports this API bundle. The user must fully exit Aura Farming before replacing it. Use the full installer when a change needs Electron main/preload code, frontend assets, dependencies/native binaries, database migration, or installer configuration. For other small changes, first check whether their generated output can be safely replaced as a self-contained file or folder; do not assume source files can be copied directly into the installed app.
+
 ### If the user says "the download is only 4MB"
 
 They are downloading `web-builds` instead of `Aura-Farming-Windows-Installer`. Both appear in the Actions artifacts list. Point them to the correct one.

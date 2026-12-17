@@ -505,3 +505,17 @@ mtime_ms = 1796160360929
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/57d10b55-3092-4089-9a68-d368cc051824/24d2cf27-c880-4680-a82a-1981de50464c"
 storage_version_token = "1796160524565906"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "L1oc3kyYhtPjeTJ5FNWE7"
+uri = "file://generated-artifacts/aura-farming-snap-attach-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap hot patch"
+description = "One-file API replacement for the installed Windows app, with backup and restart instructions. No installer required."
+logical_id = "023277bb-56f2-42fe-87dd-b679e6cc8b22"
+content_hash = "sha256:06673b45b0f9dc23c192e1915f55c9d7e8cc11fde56d1b734d4907a26b4e3e52"
+size = 2055182
+mtime_ms = 1797504667284
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/023277bb-56f2-42fe-87dd-b679e6cc8b22/922eecb4-278d-4b88-a60c-fdf989ac8437"
+storage_version_token = "1797504673214047"
+content_type = "application/octet-stream"
