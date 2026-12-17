@@ -74,6 +74,7 @@ try {
                 nodeTaps: [],
                 keyboardKeys: [],
                 settleCount: 0,
+                missingAttachButton: false,
                 setLinkEditor: null,
                 setPreview: null,
                 resetEditor: null,
@@ -84,8 +85,25 @@ try {
                   this.nodeTaps.length = 0;
                   this.keyboardKeys.length = 0;
                   this.settleCount = 0;
+                  this.missingAttachButton = false;
                   this.resetEditor();
                 },
+              };
+              export const captureScreenPixels = async () => {
+                const width = 500, height = 1000, channels = 4;
+                const pixels = Buffer.alloc(width * height * channels);
+                if (!globalThis.__uploadSnapLinkTest.missingAttachButton) {
+                  for (let y = 870; y < 930; y++) {
+                    for (let x = 150; x < 350; x++) {
+                      const offset = (y * width + x) * channels;
+                      pixels[offset] = 20;
+                      pixels[offset + 1] = 160;
+                      pixels[offset + 2] = 255;
+                      pixels[offset + 3] = 255;
+                    }
+                  }
+                }
+                return { width, height, channels, pixels };
               };
               export const tapCalibratedNavigationControl = async (_serial, control) => {
                 globalThis.__uploadSnapLinkTest.navigationIds.push(control);
@@ -127,15 +145,24 @@ try {
   assert.deepEqual(state.typedTexts, ["https://example.com/story"]);
   assert.deepEqual(state.keyboardKeys, [{ keyName: "search", options: undefined }],
     "Upload a Snap must press the Search action, not the generic Enter calibration");
-  assert.deepEqual(state.taps, [{ x: 540, y: 2170 }],
-    "Attach to Snap uses the same bottom-center preview action as Upload a Video");
+  assert.deepEqual(state.taps, [{ x: 540, y: 2160 }],
+    "Attach to Snap is tapped at the detected button center, mapped to live UI bounds");
   assert.deepEqual(state.nodeTaps, [],
     "Upload a Snap must not tap More again after Crop already expanded the toolbar");
   assert.equal(state.settleCount, 3);
   assert(logs.some(message => message.includes("More chevron was already tapped before Crop") &&
     message.includes("Click Paperclip point directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
-  assert(logs.some(message => message.includes("tapping Attach to Snap at the bottom-center preview button")));
+  assert(logs.some(message => message.includes("screenshot confirmed the blue Attach to Snap button")));
+
+  state.reset();
+  state.missingAttachButton = true;
+  logs.length = 0;
+  assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), false,
+    "Upload a Snap stops rather than tapping when the blue Attach to Snap control is absent");
+  assert.deepEqual(state.taps, [], "no Attach to Snap tap is sent when the live screenshot has no matching button");
+  assert(logs.some(message => message.includes("not visually confirmed after Search") && message.includes("matches=0")),
+    "a missing Attach to Snap button is logged with the live screenshot scan result");
 
   const androidManagerSource = await fs.readFile(path.join(apiRoot, "src/mobile/androidManager.ts"), "utf8");
   const mobilePageSource = await fs.readFile(path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"), "utf8");

@@ -54,6 +54,127 @@ function hasClipboardAccessPrompt(nodes: UiNode[]): boolean {
   return hasTitle && hasExplanation;
 }
 
+type AttachButtonScan = {
+  match?: {
+    point: { x: number; y: number };
+    bounds: [number, number, number, number];
+  };
+  candidateCount: number;
+  largestBlueArea: number;
+};
+
+function findAttachToSnapButton(
+  image: { width: number; height: number; channels: number; pixels: Buffer },
+): AttachButtonScan | null {
+  const { width, height, channels, pixels } = image;
+  if (width <= 0 || height <= 0 || channels < 3 || pixels.length < width * height * channels) return null;
+
+  const left = Math.floor(width * 0.15);
+  const right = Math.ceil(width * 0.85);
+  const top = Math.floor(height * 0.75);
+  const bottom = Math.ceil(height * 0.98);
+  const scanWidth = right - left;
+  const scanHeight = bottom - top;
+  const mask = new Uint8Array(scanWidth * scanHeight);
+  const visited = new Uint8Array(mask.length);
+  const queue = new Int32Array(mask.length);
+
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const pixel = (y * width + x) * channels;
+      const red = pixels[pixel];
+      const green = pixels[pixel + 1];
+      const blue = pixels[pixel + 2];
+      if (
+        blue >= 120 &&
+        green >= 90 &&
+        blue - red >= 45 &&
+        green - red >= 30 &&
+        blue >= green * 0.92
+      ) {
+        mask[(y - top) * scanWidth + (x - left)] = 1;
+      }
+    }
+  }
+
+  const candidates: AttachButtonScan["match"][] = [];
+  let largestBlueArea = 0;
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || visited[start]) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    visited[start] = 1;
+    let area = 0;
+    let minX = scanWidth;
+    let maxX = -1;
+    let minY = scanHeight;
+    let maxY = -1;
+
+    while (head < tail) {
+      const index = queue[head++];
+      const localX = index % scanWidth;
+      const localY = Math.floor(index / scanWidth);
+      area++;
+      minX = Math.min(minX, localX);
+      maxX = Math.max(maxX, localX);
+      minY = Math.min(minY, localY);
+      maxY = Math.max(maxY, localY);
+
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nextX = localX + dx;
+          const nextY = localY + dy;
+          if (nextX < 0 || nextX >= scanWidth || nextY < 0 || nextY >= scanHeight) continue;
+          const next = nextY * scanWidth + nextX;
+          if (!mask[next] || visited[next]) continue;
+          visited[next] = 1;
+          queue[tail++] = next;
+        }
+      }
+    }
+
+    largestBlueArea = Math.max(largestBlueArea, area);
+    const boxWidth = maxX - minX + 1;
+    const boxHeight = maxY - minY + 1;
+    const centerX = left + (minX + maxX) / 2;
+    const centerY = top + (minY + maxY) / 2;
+    const qualifies =
+      area >= Math.max(400, Math.round(width * height * 0.0004)) &&
+      boxWidth >= width * 0.22 &&
+      boxWidth <= width * 0.7 &&
+      boxHeight >= height * 0.025 &&
+      boxHeight <= height * 0.09 &&
+      boxWidth / boxHeight >= 2.4 &&
+      centerX >= width * 0.34 &&
+      centerX <= width * 0.66 &&
+      centerY >= height * 0.8 &&
+      centerY <= height * 0.96;
+    if (qualifies) {
+      const bounds: [number, number, number, number] = [
+        left + minX,
+        top + minY,
+        left + maxX + 1,
+        top + maxY + 1,
+      ];
+      candidates.push({
+        point: {
+          x: Math.round((bounds[0] + bounds[2]) / 2),
+          y: Math.round((bounds[1] + bounds[3]) / 2),
+        },
+        bounds,
+      });
+    }
+  }
+
+  return {
+    ...(candidates.length === 1 ? { match: candidates[0] } : {}),
+    candidateCount: candidates.length,
+    largestBlueArea,
+  };
+}
+
 export async function attachImageSnapLink(context: SnapchatContext, rawUrl: string): Promise<boolean> {
   const url = rawUrl.trim();
   if (!url) {
@@ -169,10 +290,32 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     context.onLog("Upload a Snap stopped: the link-preview hierarchy provided invalid screen bounds for Attach to Snap.");
     return false;
   }
-  const attachX = Math.round(screenLeft + screenWidth * 0.5);
-  const attachY = Math.round(screenTop + screenHeight * 0.904);
+  const screenshot = await android.captureScreenPixels(context.serial);
+  if (!screenshot) {
+    context.onLog("Upload a Snap stopped: the post-Search screenshot was unavailable, so Attach to Snap could not be visually confirmed.");
+    return false;
+  }
+  const scan = findAttachToSnapButton(screenshot);
+  if (!scan) {
+    context.onLog(
+      `Upload a Snap stopped: Attach to Snap screenshot scan could not read the captured pixels ` +
+      `(${screenshot.width}×${screenshot.height}, ${screenshot.channels} channels); no tap sent.`,
+    );
+    return false;
+  }
+  if (!scan.match) {
+    context.onLog(
+      `Upload a Snap stopped: Attach to Snap was not visually confirmed after Search; no tap sent. ` +
+      `Screenshot=${screenshot.width}×${screenshot.height}, UI bounds=${screenWidth}×${screenHeight}, ` +
+      `qualifying blue button matches=${scan.candidateCount}, largest blue region=${scan.largestBlueArea} pixels.`,
+    );
+    return false;
+  }
+  const attachX = Math.round(screenLeft + scan.match.point.x * screenWidth / screenshot.width);
+  const attachY = Math.round(screenTop + scan.match.point.y * screenHeight / screenshot.height);
   context.onLog(
-    `Upload a Snap: tapping Attach to Snap at the bottom-center preview button (${attachX},${attachY}) on ${screenWidth}×${screenHeight}.`,
+    `Upload a Snap: screenshot confirmed the blue Attach to Snap button at [${scan.match.bounds.join(",")}]; ` +
+    `tapping its live center (${attachX},${attachY}) from ${screenshot.width}×${screenshot.height}.`,
   );
   await android.tap(
     context.serial,
