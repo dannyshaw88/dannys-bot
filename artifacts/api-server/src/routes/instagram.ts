@@ -384,6 +384,7 @@ async function executeGoogleChromeDmRequest(
     messagedCount: Array.isArray(body.alreadyMessagedUrls) ? body.alreadyMessagedUrls.length : 0,
     processedCount: Array.isArray(body.processedUrls) ? body.processedUrls.length : 0,
     messageVariantCount: Array.isArray(body.messages) ? body.messages.length : body.message ? 1 : 0,
+    attachVideoRequested: body.attachVideo === true,
   });
   if (!process.env.EB_IPC_PORT) {
     appendGoogleChromeDmDiagnostic(profileId, "run-request-rejected", {

@@ -44,6 +44,18 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
+  const labelsOf = (button: any) => {
+    const nodes = [button, ...Array.from(
+      button.querySelectorAll?.("[aria-label],[title],[data-tooltip-content]") ?? [],
+    ) as any[]];
+    return nodes.flatMap(node => [
+      node.getAttribute?.("aria-label"),
+      node.getAttribute?.("title"),
+      node.getAttribute?.("data-tooltip-content"),
+      node.innerText,
+      node.textContent,
+    ]).filter(Boolean).map((label: string) => String(label).replace(/\s+/g, " ").trim());
+  };
   let container = composer.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
     if ((Array.from(container.querySelectorAll(editors)) as any[])
@@ -51,10 +63,7 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
     const matches = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
       .filter(button => {
         if (!visible(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return false;
-        const labels = [
-          button.getAttribute("aria-label"), button.getAttribute("title"),
-          button.getAttribute("data-tooltip-content"), button.innerText,
-        ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
+        const labels = labelsOf(button);
         return labels.some(label => /\battach\b/i.test(label) && /\bfiles?\b/i.test(label));
       });
     if (matches.length === 1) return matches[0];

@@ -10,3 +10,7 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - An empty Send DMs caption is valid when a saved video is enabled; send the video by itself. An empty caption with video attachment off is still invalid.
 - **Why:** the user explicitly wants to send the video alone when the caption field is blank.
 - **How to apply:** keep frontend validation, API validation, browser sending, and delivery confirmation aligned for video-only sends.
+
+- Choosing or replacing a reusable video should automatically enable attachment for subsequent Send DMs runs.
+- **Why:** saving the file without separately enabling its attachment led to text-only sends.
+- **How to apply:** selecting the local video must persist both the saved file and the enabled attachment setting; keep an explicit checkbox so the user can later opt out.

@@ -36,6 +36,7 @@ const makeNode = (labels = {}) => ({
   textContent: "",
   style: visibleStyle,
   parentElement: null,
+  querySelectorAll: () => [],
   getAttribute: name => labels[name] ?? null,
   getBoundingClientRect: () => ({ width: 24, height: 24, right: 24, bottom: 24 }),
 });
@@ -57,6 +58,17 @@ try {
   globalThis.document = { querySelectorAll: () => [composer] };
   assert.equal(findGoogleChromeDmAttachFileControl(composer), attach,
     "find the live attachment control by its label inside the composer panel");
+
+  const tooltipAttach = makeNode();
+  const tooltip = makeNode({ title: "Attach a file up to 25 MB" });
+  tooltipAttach.querySelectorAll = () => [tooltip];
+  panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+    ? [composer]
+    : selector === "button,[role='button']"
+      ? [tooltipAttach]
+      : [];
+  assert.equal(findGoogleChromeDmAttachFileControl(composer), tooltipAttach,
+    "find the attachment control when Facebook labels a child tooltip rather than the button");
 
   const duplicateAttach = makeNode({ "aria-label": "Attach a file" });
   panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"

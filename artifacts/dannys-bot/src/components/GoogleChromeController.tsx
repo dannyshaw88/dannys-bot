@@ -146,9 +146,10 @@ export function GoogleChromeController() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The video could not be saved.");
       setSavedVideo({ fileName: data.fileName, sizeBytes: data.sizeBytes });
+      setAttachVideoEnabled(true);
       toast({
-        title: "Video saved on this PC",
-        description: `${data.fileName} is ready to reuse in Send DMs.`,
+        title: "Video saved and enabled",
+        description: `${data.fileName} will be attached to each new Send DMs message.`,
       });
     } catch (error: any) {
       toast({
@@ -159,7 +160,7 @@ export function GoogleChromeController() {
     } finally {
       setVideoBusy(false);
     }
-  }, [toast]);
+  }, [setAttachVideoEnabled, toast]);
 
   const removeSavedVideo = useCallback(async () => {
     setVideoBusy(true);
@@ -400,6 +401,10 @@ export function GoogleChromeController() {
       setSettingsOpen(true);
       return;
     }
+    await writeDebugLog(
+      `Run settings: video attachment enabled=${attachVideoEnabled}; saved video available=${!!savedVideo}.`,
+      "step",
+    );
 
     let savedProgress: {
       url?: string; sourceType?: string; cursor?: number; messagedUrls?: string[]; processedUrls?: string[]; scrollPasses?: number;
@@ -733,7 +738,7 @@ export function GoogleChromeController() {
                   onCheckedChange={setAttachVideoEnabled}
                   disabled={!savedVideo || chromeRunActive || hasScheduledRun}
                 >
-                  Attach this saved video to each new message
+                  Automatically attach the saved video to each new message
                 </CheckRow>
                 {savedVideo ? (
                   <p className="flex items-center gap-2 break-all text-xs text-muted-foreground" data-testid="text-google-chrome-dm-saved-video">
@@ -755,7 +760,7 @@ export function GoogleChromeController() {
                     data-testid="button-google-chrome-dm-choose-video"
                   >
                     <Paperclip className="mr-2 h-3.5 w-3.5" />
-                    {videoBusy ? "Saving…" : savedVideo ? "Replace saved video" : "Choose video"}
+                    {videoBusy ? "Saving…" : savedVideo ? "Replace saved video" : "Browse PC for video"}
                   </Button>
                   {savedVideo && (
                     <Button
