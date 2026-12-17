@@ -175,6 +175,32 @@ try {
     friendsLabel,
     audienceNode("My Story - Public", "", true, [0, 300, 500, 380], false),
   ];
+  const resourceAudienceNodes = [
+    audienceNode("", "", false, [0, 0, 1080, 2400]),
+    {
+      ...audienceNode("", "", false, [0, 288, 1080, 2398]),
+      resourceId: "com.snapchat.android:id/recipient_picker.collection_view",
+    },
+    audienceNode("Post to...", "", false, [45, 715, 184, 760]),
+    {
+      ...audienceNode("", "", false, [22, 833, 1058, 971]),
+      resourceId: "com.snapchat.android:id/select_recipients_stories_0",
+    },
+    {
+      ...audienceNode("", "", false, [22, 974, 1058, 1112]),
+      resourceId: "com.snapchat.android:id/select_recipients_stories_1",
+    },
+  ];
+  assert.equal(
+    audienceHelper.findSnapStoryAudienceControl(resourceAudienceNodes, "public"),
+    resourceAudienceNodes[4],
+    "the textless row 1 resource ID identifies Public from the inspect dump",
+  );
+  assert.equal(
+    audienceHelper.findSnapStoryAudienceControl(resourceAudienceNodes, "friends"),
+    resourceAudienceNodes[3],
+    "the textless row 0 resource ID identifies Friends Only from the inspect dump",
+  );
   assert.equal(audienceHelper.findSnapStoryAudienceControl(audienceNodes, "public"), publicRow,
     "the Public row is found when its accessibility text includes extra audience description");
   assert.equal(audienceHelper.findSnapStoryAudienceControl(audienceNodes, "friends"), friendsRow,

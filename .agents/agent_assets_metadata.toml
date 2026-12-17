@@ -561,3 +561,17 @@ mtime_ms = 1797517777276
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/14c01c00-2176-43c0-a227-c1777ab565e6/565cc0a5-bcd3-4be9-b406-a6c4f23a717e"
 storage_version_token = "1797517794163930"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "CWR_ijPVL0Y8_QPKqyMOr"
+uri = "file://generated-artifacts/aura-farming-snap-audience-row-id-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap audience hot patch"
+description = "One-file API bundle only. Uses the live Send To row IDs from your Inspect dump; no README or installer."
+logical_id = "86cb5b37-4cdf-4e61-bb0d-ea8fb1fe5bae"
+content_hash = "sha256:a925c375c94449f30ecce0528da5ac555580de2c2027bdff58d81aa68f6f714b"
+size = 2055567
+mtime_ms = 1797518394792
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/86cb5b37-4cdf-4e61-bb0d-ea8fb1fe5bae/afae671b-80b9-49d9-95da-ace91ba43f2f"
+storage_version_token = "1797518402812942"
+content_type = "application/octet-stream"

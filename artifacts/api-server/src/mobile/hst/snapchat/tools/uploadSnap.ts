@@ -480,6 +480,10 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     const selectedAudience = publicStory ? "My Story - Public" : "My Story - Friends Only";
     const audienceControl = publicStory ?? friendsStory;
     if (!audienceControl) {
+      const observedRows = state.nodes
+        .filter(node => node.visibleToUser !== false && /^select_recipients_stories_[01]$/.test(shortResourceId(node)))
+        .map(node => `${shortResourceId(node)} [${node.bounds.join(",")}]`)
+        .join(" | ") || "none";
       const observedLabels = state.nodes
         .filter(node => node.visibleToUser !== false && /\bmy story\b/i.test(`${node.text} ${node.desc}`))
         .map(node => `${node.text} ${node.desc}`.replace(/\s+/g, " ").trim().slice(0, 120))
@@ -488,14 +492,15 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
         .join(" | ") || "none";
       context.onLog(
         `Upload a Snap stopped: no visible Public or Friends Only story audience row matched. ` +
-        `Live My Story labels: ${observedLabels}.`,
+        `Live story row IDs: ${observedRows}. Live My Story labels: ${observedLabels}.`,
       );
       return "failed";
     }
+    const selectedRow = shortResourceId(audienceControl) || "text-matched row";
     context.onLog(
       publicStory
-        ? "Upload a Snap: found the visible My Story row containing Public; selecting it first."
-        : "Upload a Snap: no Public row found; selecting the visible My Story Friends Only row.",
+        ? `Upload a Snap: found the Public audience row (${selectedRow}); selecting it first.`
+        : `Upload a Snap: no Public row found; selecting Friends Only row (${selectedRow}).`,
     );
     if (!publicStory) context.onLog("Upload a Snap: My Story - Public is unavailable; using My Story - Friends Only.");
     if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
