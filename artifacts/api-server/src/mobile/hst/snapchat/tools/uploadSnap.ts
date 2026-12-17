@@ -13,6 +13,7 @@ import { dailyUploadSnapState } from "./uploadSnapDailyLimit";
 import { attachImageSnapLink } from "../navigation/attachImageSnapLink";
 import { addImageSnapCaption } from "../navigation/addImageSnapCaption";
 import { findSnapStoryAudienceControl } from "../navigation/findSnapStoryAudienceControl";
+import { dismissSnapPublicStoryIntroduction } from "../navigation/dismissSnapPublicStoryIntro";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
 
@@ -506,6 +507,9 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
 
     state = await dump(context.serial);
+    const publicStoryIntroResult = await dismissSnapPublicStoryIntroduction(context, state);
+    if (publicStoryIntroResult === "failed" || publicStoryIntroResult === "aborted") return "failed";
+    state = await dump(context.serial);
     const addToStoryResult = await dismissSnapAddToStoryNotice(context, state);
     if (addToStoryResult === "failed" || addToStoryResult === "aborted") return "failed";
     state = await dump(context.serial);
@@ -515,36 +519,11 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     publicStoryShared = publicShareResult === "shared";
 
     if (!publicStoryShared) {
-      const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
-        node.visibleToUser !== false && (
-          node.text.trim().toLowerCase() === "introducing your public story" ||
-          node.desc.trim().toLowerCase() === "introducing your public story"
-        ),
+      context.onLog(
+        publicStory
+          ? "Upload a Snap: no Public Story share confirmation is open; continuing to the Send chevron."
+          : "Upload a Snap: Friends Only selected; continuing to the Send chevron.",
       );
-      if (publicStoryNoticeVisible) {
-        const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
-        const okay = findLabeledControl(visibleNodes, "ok") ?? findLabeledControl(visibleNodes, "okay");
-        if (!okay) {
-          context.onLog("Upload a Snap stopped: Introducing Your Public Story is visible, but its live OK button was not available.");
-          return "failed";
-        }
-        const okayPoint = center(okay);
-        context.onLog(`Upload a Snap: Introducing Your Public Story is visible; tapping its live OK button at (${okayPoint.x},${okayPoint.y}).`);
-        if (!await tapNode(context, okay, "dismiss Introducing Your Public Story", 0, true, "Public Story introduction")) {
-          return "failed";
-        }
-        context.onLog("Upload a Snap: tapped Okay on the Public Story notice.");
-        state = await dump(context.serial);
-        publicShareResult = await confirmSnapPublicStoryShare(context, state);
-        if (publicShareResult === "failed" || publicShareResult === "aborted") return "failed";
-        publicStoryShared = publicShareResult === "shared";
-      } else {
-        context.onLog(
-          publicStory
-            ? "Upload a Snap: no Public Story confirmation is open; continuing to the Send chevron."
-            : "Upload a Snap: Friends Only selected; continuing to the Send chevron.",
-        );
-      }
     }
 
     if (!publicStoryShared) {

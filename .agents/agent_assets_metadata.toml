@@ -603,3 +603,17 @@ mtime_ms = 1797542045106
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/48c05942-db28-44b7-a6fa-773b1f4d9caf/1f13ab86-423b-4cbf-ac9f-e03071d2e7c5"
 storage_version_token = "1797542075994218"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "UrYirjRy6Yoc5b-TKjGOL"
+uri = "file://generated-artifacts/upload-snap-public-story-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap popup hot patch"
+description = "API-only Windows hot patch. Contains only the replacement index.mjs."
+logical_id = "7070d214-5001-4660-8501-b224b3267b44"
+content_hash = "sha256:1a6e2da5f909a4ee5b65de5174006a41c6af8de6040942c6000391a20130f953"
+size = 2046161
+mtime_ms = 1797546425166
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/7070d214-5001-4660-8501-b224b3267b44/a76a2a37-d26b-47c8-b54e-53668395adbf"
+storage_version_token = "1797546454654270"
+content_type = "application/octet-stream"

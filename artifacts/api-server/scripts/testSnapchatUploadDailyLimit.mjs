@@ -308,8 +308,13 @@ try {
       `${tool} targets the visible Share button`);
     assert(source.includes('findLabeledControl(visibleNodes, "cancel")'),
       `${tool} confirms the Share dialog is open`);
-    assert(source.includes('findLabeledControl(visibleNodes, "ok")'),
-      `${tool} targets the visible OK button on the optional introduction popup`);
+    if (tool === "Upload a Snap") {
+      assert(source.includes("dismissSnapPublicStoryIntroduction(context, state)"),
+        "Upload a Snap polls for the delayed Public Story introduction after audience selection");
+    } else {
+      assert(source.includes('findLabeledControl(visibleNodes, "ok")'),
+        `${tool} targets the visible OK button on the optional introduction popup`);
+    }
     assert.match(source, /if \(!publicStoryShared\) \{\s*const \{ w: screenWidth, h: screenHeight \}/,
       `${tool} skips the Send chevron after confirming Public Story share`);
   }

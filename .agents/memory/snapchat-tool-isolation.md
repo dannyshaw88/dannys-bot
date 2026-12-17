@@ -17,7 +17,7 @@ When the Unread filter is absent, Snapchat's chat list defaults to All. If Messa
 
 **How to apply:** After confirming the current surface is the chat list and no conversation composer is open, scan it for new-friend rows without changing filters.
 
-For Upload a Snap, do not abort solely because a resource-ID check fails when the user reports a control is visibly present. On Send To, the “Share to Public Story?” dialog’s live Share button completes a Public Story upload; do not tap the underlying Send chevron afterward. If the separate “Introducing Your Public Story” notice appears, tap Okay and then continue the Send flow. Press Android Back three times only after the actual share/send action.
+For Upload a Snap, do not abort solely because a resource-ID check fails when the user reports a control is visibly present. On Send To, the “Share to Public Story?” dialog’s live Share button completes a Public Story upload; do not tap the underlying Send chevron afterward. The “Introducing Your Public Story” notice can appear after the Public audience row is selected, so poll the live hierarchy at that boundary, tap its live OK control once, and verify it clears before continuing; stop rather than tapping again or sending behind a persistent notice. Press Android Back three times only after the actual share/send action.
 
 After selecting a Camera Roll image, expand the editor's More tools, identify the Crop control by its crop-corners shape when it has no useful label, tap Zoom to fill, and confirm with Finish before opening Send To. Prefer My Story - Public; if it is unavailable, select My Story - Friends Only.
 
@@ -26,6 +26,10 @@ For both Upload a Snap and Upload a Video, prefer the live `select_recipients_st
 **Why:** An Inspect dump showed Snapchat exposes both visible audience rows only as textless `select_recipients_stories_0/1` nodes; the only My Story text belonged to an unrelated section description. The user confirmed that selecting row 1 for Public fixed Upload a Snap, and requested the same behavior in Upload a Video. Exact label matching or text-only substring matching cannot find the actual rows.
 
 **How to apply:** Keep matching scoped to each tool's Send To page and duplicate the small matcher inside each owning tool module. Prefer visible row resource IDs and tap their live bounds, choosing `_1` before `_0`. Use text fallback only when the IDs are absent, filter hidden nodes, and never let the Public row's Friends subcopy satisfy the Friends Only match.
+
+**Why:** The user reported that Snapchat sometimes displays its Public Story introduction only after the Public audience has been selected; a one-time immediate read can miss that transition.
+
+**How to apply:** After Upload a Snap selects Public, briefly poll fresh accessibility trees for the introduction and its live OK control. Tap once, verify dismissal, and fail closed if the notice remains.
 
 Upload a Snap and Upload a Video use separate per-device Paperclip calibrations: `snapchatUploadSnapClickPaperclip` for the image Snap flow and `snapchatClickPaperclip` for the video flow. Keep the existing direct-after-Crop behavior in Upload a Snap and More-chevron-before-Paperclip behavior in Upload a Video. Do not add separate Attach Link or Send To calibrations; keep the built-in Public Story first, Friends Only fallback audience selection.
 
