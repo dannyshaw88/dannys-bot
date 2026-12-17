@@ -50,6 +50,10 @@ import {
 import { clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState, inspectGoogleChromeDmSentMessage } from "./googleChromeDmSent";
 import { personalizeGoogleChromeDmMessage } from "./googleChromeDmPersonalization";
 import {
+  hasGoogleChromeDmSendContent,
+  normalizeGoogleChromeDmMessages,
+} from "./googleChromeDmPayload";
+import {
   inspectGoogleChromeDmGroupMembersPage,
   scrollGoogleChromeDmGroupMembersPage,
 } from "./googleChromeDmGroupMembers";
@@ -5257,9 +5261,9 @@ export function stopGoogleChromeDmRun(profileId: number): boolean {
 
 /**
  * Run the standalone Chrome Send DMs action against visible Facebook profile
- * cards on the configured page. Each message requires a visible profile card,
- * a Message control in that card, and a visible message composer before input
- * is sent; ambiguous pages are skipped rather than guessed.
+ * cards on the configured page. Each send requires a visible profile card,
+ * a Message control in that card, and a verified recipient composer; ambiguous
+ * pages are skipped rather than guessed.
  */
 export async function runGoogleChromeDm(
   profileId: number,
@@ -5290,11 +5294,9 @@ export async function runGoogleChromeDm(
   if (!["http:", "https:"].includes(targetUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
   }
-  const messages = (options.messages?.length ? options.messages : [options.message ?? ""])
-    .map(message => message.trim())
-    .filter(Boolean);
-  if (!messages.length) {
-    throw new Error("Turn on Message to DM and enter a message before starting");
+  const messages = normalizeGoogleChromeDmMessages(options.messages, options.message);
+  if (!hasGoogleChromeDmSendContent(messages, options.videoPath)) {
+    throw new Error("Enter a message or enable a saved video before starting");
   }
   const delayMin = options.delayMinSeconds ?? 30;
   const delayMax = options.delayMaxSeconds ?? 60;
@@ -7187,9 +7189,21 @@ export async function runGoogleChromeDm(
           alreadyMessaged.delete(recipientKey);
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: cleared a stale saved-history marker because the chat is empty`, "browser");
         }
-        const messageIndex = Math.floor(Math.random() * messages.length);
-        const message = personalizeGoogleChromeDmMessage(messages[messageIndex], candidate.name);
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected message option ${messageIndex + 1} of ${messages.length}`, "browser");
+        const messageIndex = messages.length ? Math.floor(Math.random() * messages.length) : -1;
+        const message = messageIndex >= 0
+          ? personalizeGoogleChromeDmMessage(messages[messageIndex], candidate.name)
+          : "";
+        const outgoingContent = message
+          ? options.videoPath ? "message text and video attachment" : "message text"
+          : "video attachment";
+        const sentLabel = message
+          ? options.videoPath ? "Message and video" : "Message"
+          : "Video";
+        if (message) {
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected message option ${messageIndex + 1} of ${messages.length}`, "browser");
+        } else {
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: no caption configured; sending the saved video alone`, "browser");
+        }
         await switchActiveTab(recipientPage);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before composer input`, "browser");
 
@@ -7285,67 +7299,69 @@ export async function runGoogleChromeDm(
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
         }
 
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
-        await composer.click();
-        const focusedHandle = await recipientPage.waitForFunction((element: any) => {
-          const doc = (globalThis as any).document;
-          const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
-          if (!element?.isConnected || element.disabled || element.readOnly ||
-              element.getAttribute("aria-disabled") === "true") return false;
-          const rect = element.getBoundingClientRect();
-          const style = getStyle(element);
-          if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
-          const focused = doc.activeElement === element || element.contains(doc.activeElement);
-          const editable = element.matches("[contenteditable='true'][role='textbox']")
-            ? element.isContentEditable
-            : element.tagName === "TEXTAREA" && !element.readOnly;
-          return focused && editable;
-        }, { timeout: 8_000, polling: 100 }, composer).catch(() => null);
-        const composerFocused = focusedHandle
-          ? await focusedHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-          : false;
-        await focusedHandle?.dispose().catch(() => {});
-        if (!composerFocused) {
-          result.failed++;
-          logUserOutcome(
-            candidate,
-            "FAILED",
-            "The message field did not accept focus, so no text was sent.",
-            "fail",
-          );
-          emit(
-            `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
-            `toward the ${targetSends}-message target.`,
-          );
-          break;
+        if (message) {
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
+          await composer.click();
+          const focusedHandle = await recipientPage.waitForFunction((element: any) => {
+            const doc = (globalThis as any).document;
+            const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
+            if (!element?.isConnected || element.disabled || element.readOnly ||
+                element.getAttribute("aria-disabled") === "true") return false;
+            const rect = element.getBoundingClientRect();
+            const style = getStyle(element);
+            if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
+            const focused = doc.activeElement === element || element.contains(doc.activeElement);
+            const editable = element.matches("[contenteditable='true'][role='textbox']")
+              ? element.isContentEditable
+              : element.tagName === "TEXTAREA" && !element.readOnly;
+            return focused && editable;
+          }, { timeout: 8_000, polling: 100 }, composer).catch(() => null);
+          const composerFocused = focusedHandle
+            ? await focusedHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+            : false;
+          await focusedHandle?.dispose().catch(() => {});
+          if (!composerFocused) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The message field did not accept focus, so no text was sent.",
+              "fail",
+            );
+            emit(
+              `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
+              `toward the ${targetSends}-message target.`,
+            );
+            break;
+          }
+          await composer.type(message, { delay: 0 });
+          await captureWorkflowProbe("composer-typed");
+          const typedTextHandle = await recipientPage.waitForFunction((element: any, expectedText: string) => {
+            if (!element?.isConnected) return false;
+            const actual = String(element.innerText || element.textContent || element.value || "")
+              .replace(/\u200b/g, "").replace(/\r\n/g, "\n").trim();
+            return actual === expectedText;
+          }, { timeout: 5_000, polling: 100 }, composer, message).catch(() => null);
+          const typedTextMatches = typedTextHandle
+            ? await typedTextHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+            : false;
+          await typedTextHandle?.dispose().catch(() => {});
+          if (!typedTextMatches) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The message text could not be verified in the selected user's composer; nothing was sent.",
+              "fail",
+            );
+            emit(
+              `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
+              `toward the ${targetSends}-message target.`,
+            );
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
         }
-        await composer.type(message, { delay: 0 });
-        await captureWorkflowProbe("composer-typed");
-        const typedTextHandle = await recipientPage.waitForFunction((element: any, expectedText: string) => {
-          if (!element?.isConnected) return false;
-          const actual = String(element.innerText || element.textContent || element.value || "")
-            .replace(/\u200b/g, "").replace(/\r\n/g, "\n").trim();
-          return actual === expectedText;
-        }, { timeout: 5_000, polling: 100 }, composer, message).catch(() => null);
-        const typedTextMatches = typedTextHandle
-          ? await typedTextHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-          : false;
-        await typedTextHandle?.dispose().catch(() => {});
-        if (!typedTextMatches) {
-          result.failed++;
-          logUserOutcome(
-            candidate,
-            "FAILED",
-            "The message text could not be verified in the selected user's composer; nothing was sent.",
-            "fail",
-          );
-          emit(
-            `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
-            `toward the ${targetSends}-message target.`,
-          );
-          break;
-        }
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
 
         if (options.videoPath) {
           const videoStillSelected = await recipientPage.evaluate(
@@ -7403,7 +7419,7 @@ export async function runGoogleChromeDm(
         await captureWorkflowProbe("send-clicked");
         await sendButtonHandle!.dispose();
 
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the exact outgoing message to render in the conversation`, "browser");
+        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the outgoing ${outgoingContent} to render in the conversation`, "browser");
         // Poll the live document instead of an element handle: Facebook replaces
         // the composer node when a message is submitted, so a handle captured
         // before the click is often detached and the old check never confirmed
@@ -7413,13 +7429,14 @@ export async function runGoogleChromeDm(
         let confirmed = false;
         let sendRetried = false;
         while (!isStopped() && Date.now() < renderDeadline) {
-          const textConfirmed = await recipientPage.evaluate(inspectGoogleChromeDmSentMessage, message)
+          const textConfirmed = !message || await recipientPage
+            .evaluate(inspectGoogleChromeDmSentMessage, message)
             .then((value: unknown) => value === true)
             .catch(() => false);
-          const videoConfirmed = !options.videoPath || (textConfirmed && await recipientPage
+          const videoConfirmed = !options.videoPath || await recipientPage
             .evaluate(inspectGoogleChromeDmSentVideo, attachedVideoFileName)
             .then((value: unknown) => value === true)
-            .catch(() => false));
+            .catch(() => false);
           confirmed = textConfirmed && videoConfirmed;
           if (confirmed) break;
           const waitedMs = 20_000 - Math.max(0, renderDeadline - Date.now());
@@ -7451,8 +7468,8 @@ export async function runGoogleChromeDm(
         }
         if (confirmed) {
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook rendered the exact outgoing text ` +
-            `and${options.videoPath ? " video attachment" : ""} in the selected conversation`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook rendered the outgoing ${outgoingContent} ` +
+            `in the selected conversation`,
             "browser",
           );
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
@@ -7467,15 +7484,11 @@ export async function runGoogleChromeDm(
           logUserOutcome(
             candidate,
             "SENT",
-            options.videoPath
-              ? "Facebook displayed the outgoing message and video attachment in this conversation."
-              : "Facebook displayed the exact outgoing message in this conversation.",
+            `Facebook displayed the outgoing ${outgoingContent} in this conversation.`,
             "ok",
           );
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: outgoing message confirmation passed`, "browser");
-          emit(options.videoPath
-            ? `Message and video sent to ${candidate.name}.`
-            : `Message sent to ${candidate.name}.`, "ok");
+          emit(`${sentLabel} sent to ${candidate.name}.`, "ok");
           // Close every chat window that is open, not just this one. A close
           // problem must never abort the run: returning to the Followers list
           // discards any panel that is still rendered.
@@ -7488,8 +7501,9 @@ export async function runGoogleChromeDm(
           }
         } else {
           result.failed++;
-          const sendDiagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmSendState, message)
-            .catch(() => null);
+          const sendDiagnostics = message
+            ? await recipientPage.evaluate(diagnoseGoogleChromeDmSendState, message).catch(() => null)
+            : null;
           const videoVisible = options.videoPath
             ? await recipientPage.evaluate(inspectGoogleChromeDmSentVideo, attachedVideoFileName)
               .then((value: unknown) => value === true).catch(() => false)
@@ -7500,7 +7514,7 @@ export async function runGoogleChromeDm(
           logUserOutcome(
             candidate,
             "FAILED",
-            `Send was clicked, but Facebook did not confirm the outgoing message${options.videoPath ? " and video attachment" : ""} within 20 seconds. Diagnostics: ${JSON.stringify(diagnostics)}`,
+            `Send was clicked, but Facebook did not confirm the outgoing ${outgoingContent} within 20 seconds. Diagnostics: ${JSON.stringify(diagnostics)}`,
             "fail",
           );
           log(
@@ -7509,7 +7523,7 @@ export async function runGoogleChromeDm(
             "browser",
           );
           emit(
-            `Send was clicked, but Facebook did not confirm the outgoing message${options.videoPath ? " and video attachment" : ""} within 20 seconds. ` +
+            `Send was clicked, but Facebook did not confirm the outgoing ${outgoingContent} within 20 seconds. ` +
             `Skipping this recipient without retry and continuing toward the ${targetSends}-message target.`,
             "fail",
           );

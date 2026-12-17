@@ -6,3 +6,7 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - The user wants one selected PC video reusable across multiple Send DMs messages and runs.
 - **Why:** they explicitly want to send the same video repeatedly rather than choose it for every message.
 - **How to apply:** keep an Aura Farming local copy, leave the original untouched, and attach the saved video only when its setting is enabled.
+
+- An empty Send DMs caption is valid when a saved video is enabled; send the video by itself. An empty caption with video attachment off is still invalid.
+- **Why:** the user explicitly wants to send the video alone when the caption field is blank.
+- **How to apply:** keep frontend validation, API validation, browser sending, and delivery confirmation aligned for video-only sends.

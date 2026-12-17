@@ -48,6 +48,10 @@ import {
   saveGoogleChromeDmVideo,
 } from "../instagram/googleChromeDmVideoLibrary";
 import {
+  hasGoogleChromeDmSendContent,
+  normalizeGoogleChromeDmMessages,
+} from "../instagram/googleChromeDmPayload";
+import {
   containsSnapchatBoundlusLink,
 } from "../mobile/snapchatReplyHistory";
 import {
@@ -391,9 +395,7 @@ async function executeGoogleChromeDmRequest(
     throw new Error("The detached Google Chrome window can only be opened from the Aura Farming desktop app.");
   }
   const message = typeof body.message === "string" ? body.message : "";
-  const messages = Array.isArray(body.messages)
-    ? body.messages.filter((value): value is string => typeof value === "string").slice(0, 200)
-    : undefined;
+  const messages = normalizeGoogleChromeDmMessages(body.messages, message);
   const url = typeof body.url === "string" ? body.url : "";
   const allowedSourceTypes = new Set(["followers", "likes", "groupMembers", "search"]);
   const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
@@ -409,15 +411,15 @@ async function executeGoogleChromeDmRequest(
   if (!["http:", "https:"].includes(parsedUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
   }
-  if (!(messages?.length || message.trim())) {
-    throw new Error("Turn on Message to DM and enter a message before starting");
-  }
   if (body.attachVideo !== undefined && typeof body.attachVideo !== "boolean") {
     throw new Error("The video attachment setting is invalid.");
   }
   const selectedVideo = body.attachVideo === true ? getGoogleChromeDmVideo() : null;
   if (body.attachVideo === true && !selectedVideo) {
     throw new Error("Choose a video in Google Chrome settings before enabling video attachments.");
+  }
+  if (!hasGoogleChromeDmSendContent(messages, selectedVideo?.filePath)) {
+    throw new Error("Enter a message or enable the saved video before starting.");
   }
   const delayMinSeconds = body.delayMinSeconds === undefined ? 30 : Number(body.delayMinSeconds);
   const delayMaxSeconds = body.delayMaxSeconds === undefined ? 60 : Number(body.delayMaxSeconds);

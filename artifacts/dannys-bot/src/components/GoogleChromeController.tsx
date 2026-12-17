@@ -345,12 +345,6 @@ export function GoogleChromeController() {
     }
     const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
     const selectedUrl = selectedSource.value.trim();
-    if (!messageEnabled || !message.trim()) {
-      await writeDebugLog("Run blocked: Message is disabled or the message field is empty.", "fail");
-      toast({ title: "Enable and enter a message in Settings", variant: "destructive" });
-      setSettingsOpen(true);
-      return;
-    }
     if (attachVideoEnabled && !savedVideo) {
       await writeDebugLog("Run blocked: video attachments are enabled but no reusable video is saved.", "fail");
       toast({ title: "Choose a video in Settings first", variant: "destructive" });
@@ -397,10 +391,12 @@ export function GoogleChromeController() {
       return;
     }
 
-    const messageOptions = message.split("!!").map(part => part.trim()).filter(Boolean);
-    if (!messageOptions.length) {
-      await writeDebugLog("Run blocked: no non-empty message option was found.", "fail");
-      toast({ title: "Enter a non-empty message in Settings", variant: "destructive" });
+    const messageOptions = messageEnabled
+      ? message.split("!!").map(part => part.trim()).filter(Boolean)
+      : [];
+    if (!messageOptions.length && !attachVideoEnabled) {
+      await writeDebugLog("Run blocked: no caption is enabled and video attachment is off.", "fail");
+      toast({ title: "Enter a message or enable the saved video", variant: "destructive" });
       setSettingsOpen(true);
       return;
     }
@@ -726,6 +722,9 @@ export function GoogleChromeController() {
                 disabled={!messageEnabled}
                 aria-label="Messages to send"
               />
+              <p className="text-xs text-muted-foreground">
+                Leave this blank to send only the saved video when video attachment is enabled.
+              </p>
               <div className="space-y-3 rounded-md border p-3">
                 <h4 className="text-sm font-medium">Video attachment</h4>
                 <CheckRow
