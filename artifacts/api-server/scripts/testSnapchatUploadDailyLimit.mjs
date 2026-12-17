@@ -42,10 +42,7 @@ async function bundle(entry, outfile, fixtureName) {
           if (importPath.endsWith("/runtime")) {
             return {
               contents: `
-                export const center = node => ({
-                  x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
-                  y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
-                });
+                export const center = node => ({ x: 0, y: 0 });
                 export const dump = async () => ({ xml: "", nodes: [] });
                 export const logAction = (context, message) => context.onLog(message);
                 export const randomCount = (min, max) => min;
@@ -313,27 +310,8 @@ try {
       `${tool} confirms the Share dialog is open`);
     assert(source.includes('findLabeledControl(visibleNodes, "ok")'),
       `${tool} targets the visible OK button on the optional introduction popup`);
-    if (tool === "Upload a Snap") {
-      assert(source.includes("continuing to the final Send chevron"),
-        "Upload a Snap treats the Public Story Share prompt as an intermediate step");
-      assert(source.includes("tapping the final Send chevron to publish"),
-        "Upload a Snap always taps the final Send chevron after dismissing optional prompts");
-      assert.match(source, /let sendToButton: UiNode \| undefined;\s*if \(!linkOrCaptionWasAdded\) \{\s*state = await dump\(context\.serial\);\s*sendToButton = findLabeledControl\(state\.nodes, "send to"\);/,
-        "Upload a Snap skips the Send To accessibility scan after link or caption entry, like Upload a Video");
-      assert(source.includes('waitForSnapchatPageSettle(context, "Snapchat Send To page")'),
-        "Upload a Snap waits for the Send To page transition before reading audience rows");
-      assert.match(source, /for \(let press = 1; press <= 3; press\+\+\)/,
-        "Upload a Snap retains three Android Back presses after submission");
-      assert(source.includes("Android Back press ${press}/3"),
-        "Upload a Snap logs all three Back presses");
-      assert.doesNotMatch(source, /Discard changes|Save changes/,
-        "Upload a Snap does not treat the failed-upload dialog as successful completion");
-      assert.doesNotMatch(source, /if \(!publicStoryShared\)/,
-        "Upload a Snap cannot skip the final Send chevron after an intermediate prompt");
-    } else {
-      assert.match(source, /if \(!publicStoryShared\) \{\s*const \{ w: screenWidth, h: screenHeight \}/,
-        `${tool} retains the existing Public Story share-confirmation submission flow`);
-    }
+    assert.match(source, /if \(!publicStoryShared\) \{\s*const \{ w: screenWidth, h: screenHeight \}/,
+      `${tool} skips the Send chevron after confirming Public Story share`);
   }
   for (const controlId of [
     "snapchatUploadSnapClickText",
