@@ -115,6 +115,7 @@ async function openSnapMemories(context: SnapchatContext, nodes: UiNode[]): Prom
 
 function isSnapAddToStoryNotice(state: UiState): boolean {
   return state.nodes.some(node => {
+    if (node.visibleToUser === false) return false;
     const text = `${node.text} ${node.desc}`.trim().replace(/\s+/g, " ").toLowerCase();
     return text === "add to your story?" ||
       (shortResourceId(node) === "alert_dialog_title" && text.includes("add to your story"));
@@ -123,16 +124,19 @@ function isSnapAddToStoryNotice(state: UiState): boolean {
 
 function findSnapAddToStoryOkay(nodes: UiNode[]): UiNode | undefined {
   const byId = nodes.find(node =>
+    node.visibleToUser !== false &&
     node.clickable && shortResourceId(node) === "add_to_story_dialog_confirm_view",
   );
   if (byId) return byId;
   const label = nodes.find(node =>
+    node.visibleToUser !== false &&
     [node.text, node.desc].some(value => /^(?:okay|ok)$/i.test(value.trim())),
   );
   if (!label || label.clickable) return label;
   const point = center(label);
   return nodes
     .filter(node => {
+      if (node.visibleToUser === false) return false;
       const [left, top, right, bottom] = node.bounds;
       return node.clickable && point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
     })
@@ -202,13 +206,14 @@ async function confirmSnapPublicStoryShare(
   state: UiState,
 ): Promise<"not-present" | "shared" | "failed" | "aborted"> {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
-  const dialogVisible = state.nodes.some(node =>
+  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+  const dialogVisible = visibleNodes.some(node =>
     [node.text, node.desc].some(value => normalize(value).replace(/[?!.]+$/, "") === "share to public story"),
   );
   if (!dialogVisible) return "not-present";
 
-  const share = findLabeledControl(state.nodes, "share");
-  const cancel = findLabeledControl(state.nodes, "cancel");
+  const share = findLabeledControl(visibleNodes, "share");
+  const cancel = findLabeledControl(visibleNodes, "cancel");
   if (!share || !cancel) {
     context.onLog("Upload a Snap stopped: Share to Public Story is open, but its Share and Cancel controls were not both available.");
     return "failed";
@@ -491,24 +496,23 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
 
     if (!publicStoryShared) {
       const publicStoryNoticeVisible = Boolean(publicStory) && state.nodes.some(node =>
+        node.visibleToUser !== false &&
         node.text.trim().toLowerCase() === "introducing your public story" ||
+        node.visibleToUser !== false &&
         node.desc.trim().toLowerCase() === "introducing your public story",
       );
       if (publicStoryNoticeVisible) {
-        const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-        const okayX = Math.round(screenWidth * 0.5);
-        const okayY = Math.round(screenHeight * 0.82);
-        context.onLog(`Upload a Snap: Public Story notice is visible; tapping Okay at (${okayX},${okayY}).`);
-        await android.tap(
-          context.serial,
-          okayX,
-          okayY,
-          "bot",
-          "Snapchat: dismiss Introducing Your Public Story with Okay",
-          "automation",
-          { exact: true },
-        );
-        await context.sleep(800, "exact");
+        const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+        const okay = findLabeledControl(visibleNodes, "ok") ?? findLabeledControl(visibleNodes, "okay");
+        if (!okay) {
+          context.onLog("Upload a Snap stopped: Introducing Your Public Story is visible, but its live OK button was not available.");
+          return "failed";
+        }
+        const okayPoint = center(okay);
+        context.onLog(`Upload a Snap: Introducing Your Public Story is visible; tapping its live OK button at (${okayPoint.x},${okayPoint.y}).`);
+        if (!await tapNode(context, okay, "dismiss Introducing Your Public Story", 0, true, "Public Story introduction")) {
+          return "failed";
+        }
         context.onLog("Upload a Snap: tapped Okay on the Public Story notice.");
         state = await dump(context.serial);
         publicShareResult = await confirmSnapPublicStoryShare(context, state);
