@@ -27,11 +27,11 @@ For both Upload a Snap and Upload a Video, prefer the live `select_recipients_st
 
 **How to apply:** Keep matching scoped to each tool's Send To page and duplicate the small matcher inside each owning tool module. Prefer visible row resource IDs and tap their live bounds, choosing `_1` before `_0`. Use text fallback only when the IDs are absent, filter hidden nodes, and never let the Public row's Friends subcopy satisfy the Friends Only match.
 
-For Upload a Snap links, reuse the existing Snapchat Click Paperclip calibration. Do not add separate Attach Link or Send To calibration controls; keep the built-in Public Story first, Friends Only fallback audience selection.
+Upload a Snap and Upload a Video use separate per-device Paperclip calibrations: `snapchatUploadSnapClickPaperclip` for the image Snap flow and `snapchatClickPaperclip` for the video flow. Keep the existing direct-after-Crop behavior in Upload a Snap and More-chevron-before-Paperclip behavior in Upload a Video. Do not add separate Attach Link or Send To calibrations; keep the built-in Public Story first, Friends Only fallback audience selection.
 
-**Why:** The user clarified on 2026-12-16 that Upload a Video and Upload a Snap both use the Paperclip control, while Send To audience choice already has Public-first fallback logic.
+**Why:** The user clarified that the Paperclip coordinates differ between the two editors and asked for a separate Upload a Snap Mirror Controls tap calibration; the tools already had independent editor sequences.
 
-**How to apply:** Keep only Upload a Snap's dedicated Text calibration. Crop already expands the More toolbar, so after confirming Crop tap the Paperclip calibration directly without checking or tapping More again. For the link-preview Attach to Snap action and Send To handoff, follow the established Upload a Video screen-relative actions while retaining independent Upload a Snap helpers.
+**How to apply:** Keep both Paperclip points as independent navigation-control IDs and Mirror Controls entries. Crop already expands the More toolbar for Upload a Snap, so after confirming Crop tap its own Paperclip calibration without checking or tapping More again. Upload a Video continues to tap More before its own Paperclip point.
 
 **Why:** The user confirmed on 2026-12-16 that the logged More-chevron tap occurs before Crop; a second More check after the crop confirmation was redundant and stopped the link flow.
 

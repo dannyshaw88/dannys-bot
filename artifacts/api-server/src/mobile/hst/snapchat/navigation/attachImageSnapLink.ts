@@ -188,18 +188,18 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     return false;
   }
 
-  context.onLog("Upload a Snap: the editor More chevron was already tapped before Crop; tapping the existing calibrated Click Paperclip point directly.");
+  context.onLog("Upload a Snap: the editor More chevron was already tapped before Crop; tapping this device's Upload a Snap Paperclip calibration directly.");
   try {
     const point = await android.tapCalibratedNavigationControl(
       context.serial,
-      "snapchatClickPaperclip",
+      "snapchatUploadSnapClickPaperclip",
       message => context.onLog(`Upload a Snap: ${message}`),
-      "Snapchat: tap the calibrated Paperclip control in the image editor",
+      "Snapchat: tap the Upload a Snap calibrated Paperclip control in the image editor",
     );
     context.onLog(`Upload a Snap: calibrated Paperclip tap sent at (${point.x},${point.y}).`);
   } catch (error) {
     context.onLog(
-      `Upload a Snap stopped: Click Paperclip is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
+      `Upload a Snap stopped: its Paperclip tap is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
     );
     return false;
   }

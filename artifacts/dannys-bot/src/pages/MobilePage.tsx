@@ -3167,7 +3167,7 @@ function CalibrationDialog({
 }
 
 type NavigationControlId =
-  | "snapchatClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText"
+  | "snapchatClickPaperclip" | "snapchatUploadSnapClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText"
   | "snapchatFriendSuggestionDismissX"
   | "home" | "reels" | "directMessages" | "search" | "profile"
   | "createPost" | "makePostCropToFit" | "makePostFilters" | "makePostMostRightFilter" | "makePostFinishFilterSelection"
@@ -3190,7 +3190,8 @@ type NavigationMap = {
 
 const NAVIGATION_APP_ORDER: NavigationApp[] = ["Snapchat", "Instagram", "WhatsApp"];
 const NAVIGATION_CONTROLS: NavigationControl[] = [
-  { id: "snapchatClickPaperclip", app: "Snapchat", label: "Click Paperclip", instruction: "Open either Snapchat upload editor, expose Paperclip with More if needed, then capture and tap Paperclip on the physical phone." },
+  { id: "snapchatClickPaperclip", app: "Snapchat", label: "Upload a Video Click Paperclip", instruction: "Open Upload a Video's Snap editor, expand More to expose Paperclip, then capture and tap Paperclip on the physical phone." },
+  { id: "snapchatUploadSnapClickPaperclip", app: "Snapchat", label: "Upload a Snap Click Paperclip", instruction: "Open Upload a Snap's image editor after Crop with Paperclip visible, then capture and tap Paperclip on the physical phone." },
   { id: "snapchatClickText", app: "Snapchat", label: "Upload a Video Click Text", instruction: "Open Snapchat's video Snap editor with the top-right T visible, then capture and tap the T on the physical phone." },
   { id: "snapchatUploadSnapClickText", app: "Snapchat", label: "Upload a Snap Click Text", instruction: "Open Upload a Snap's image editor after Crop, with the top-right T visible, then capture and tap the T on the physical phone." },
   { id: "home", app: "Instagram", label: "Home", instruction: "Show the Instagram home feed, then tap the Home tab on the physical phone." },

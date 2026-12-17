@@ -210,8 +210,8 @@ try {
   ], "public"), undefined, "hidden Public rows are not selected");
 
   assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), true);
-  assert.deepEqual(state.navigationIds, ["snapchatClickPaperclip"],
-    "Upload a Snap uses the existing Paperclip calibration, not an Attach Link calibration");
+  assert.deepEqual(state.navigationIds, ["snapchatUploadSnapClickPaperclip"],
+    "Upload a Snap uses its own Paperclip calibration, separate from Upload a Video");
   assert.deepEqual(state.typedTexts, ["https://example.com/story"]);
   assert.deepEqual(state.keyboardKeys, [{ keyName: "search", options: undefined }],
     "Upload a Snap must press the Search action, not the generic Enter calibration");
@@ -221,7 +221,7 @@ try {
     "Upload a Snap must not tap More again after Crop already expanded the toolbar");
   assert.equal(state.settleCount, 3);
   assert(logs.some(message => message.includes("More chevron was already tapped before Crop") &&
-    message.includes("Click Paperclip point directly")),
+    message.includes("Upload a Snap Paperclip calibration directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
   assert(logs.some(message => message.includes("screenshot confirmed the blue Attach to Snap button")));
 
@@ -251,6 +251,16 @@ try {
     uploadSnapSource.indexOf('findSnapStoryAudienceControl(state.nodes, "friends")'),
     "Public must be selected before the Friends Only fallback",
   );
+  assert(androidManagerSource.includes('"snapchatUploadSnapClickPaperclip"'),
+    "the device calibration map accepts Upload a Snap's Paperclip point");
+  assert(mobilePageSource.includes('id: "snapchatUploadSnapClickPaperclip"'),
+    "Mirror Controls exposes Upload a Snap's separate Paperclip calibration");
+  assert(uploadSnapLinkSource.includes('"snapchatUploadSnapClickPaperclip"'),
+    "Upload a Snap uses its own Paperclip calibration");
+  assert(uploadVideoLinkSource.includes('"snapchatClickPaperclip"'),
+    "Upload a Video keeps its existing Paperclip calibration");
+  assert(!uploadVideoLinkSource.includes('"snapchatUploadSnapClickPaperclip"'),
+    "Upload a Video does not use Upload a Snap's Paperclip calibration");
   assert.match(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.match(uploadVideoLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/);
   assert.doesNotMatch(uploadSnapLinkSource, /tapCalibratedKeyboardKey\(\s*context\.serial,\s*"enter"/);

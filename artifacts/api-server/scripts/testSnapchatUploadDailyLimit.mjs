@@ -314,6 +314,7 @@ try {
       `${tool} skips the Send chevron after confirming Public Story share`);
   }
   for (const controlId of [
+    "snapchatUploadSnapClickPaperclip",
     "snapchatUploadSnapClickText",
   ]) {
     assert(androidManagerSource.includes(`"${controlId}"`), `${controlId} is accepted by the device calibration map`);
