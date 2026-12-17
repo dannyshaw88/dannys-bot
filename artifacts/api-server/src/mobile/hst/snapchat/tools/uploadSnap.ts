@@ -15,13 +15,23 @@ import { addImageSnapCaption } from "../navigation/addImageSnapCaption";
 
 export type UploadSnapResult = "not-started" | "completed" | "failed";
 
-function findLabeledControl(nodes: UiNode[], label: string): UiNode | undefined {
+function findLabeledControl(
+  nodes: UiNode[],
+  label: string,
+  allowTrailingDetails = false,
+): UiNode | undefined {
   const normalize = (value: string) =>
     value.trim().toLowerCase().replace(/[·•–—-]/g, " ").replace(/\s+/g, " ");
   const normalizedLabel = normalize(label);
+  const matches = (value: string) => {
+    const normalizedValue = normalize(value);
+    return normalizedValue === normalizedLabel ||
+      (allowTrailingDetails && normalizedValue.startsWith(`${normalizedLabel} `));
+  };
   const labelNode = nodes.find(node =>
-    normalize(node.text) === normalizedLabel ||
-    normalize(node.desc) === normalizedLabel,
+    matches(node.text) ||
+    matches(node.desc) ||
+    (allowTrailingDetails && matches(`${node.text} ${node.desc}`)),
   );
   if (!labelNode || labelNode.clickable) return labelNode;
 
@@ -39,6 +49,10 @@ function findLabeledControl(nodes: UiNode[], label: string): UiNode | undefined 
       (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
       (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
     )[0] ?? labelNode;
+}
+
+export function findSnapStoryAudienceControl(nodes: UiNode[], label: string): UiNode | undefined {
+  return findLabeledControl(nodes, label, true);
 }
 
 function isSnapCameraReady(state: UiState): boolean {
@@ -469,9 +483,9 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
     let friendsStory: UiNode | undefined;
     for (let attempt = 0; !publicStory && attempt < 10; attempt++) {
       state = await dump(context.serial);
-      publicStory = findLabeledControl(state.nodes, "my story public");
+      publicStory = findSnapStoryAudienceControl(state.nodes, "my story public");
       if (!publicStory) {
-        friendsStory = findLabeledControl(state.nodes, "my story friends only") ?? friendsStory;
+        friendsStory = findSnapStoryAudienceControl(state.nodes, "my story friends only") ?? friendsStory;
         if (friendsStory && attempt >= 1) break;
       }
       if (!publicStory && attempt < 9) await context.sleep(500, "exact");
