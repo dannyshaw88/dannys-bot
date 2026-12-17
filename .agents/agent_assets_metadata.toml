@@ -603,3 +603,17 @@ mtime_ms = 1797515788965
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6c182ed2-47fd-4c23-942e-ae862bfbaa52/c1a4f0b7-b9fa-4992-8744-fe767d3ca603"
 storage_version_token = "1797515796713733"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "B1fGX9Hb-E_MtxVJjgboO"
+uri = "file://generated-artifacts/aura-farming-snap-sendto-settle-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Snap Send To hot patch"
+description = "One-file API hot patch aligns linked/captioned Snap Send To navigation with Upload a Video and waits for the page to settle before reading audience rows. No README included."
+logical_id = "5400398a-f426-41f4-9caa-3cfb0a263224"
+content_hash = "sha256:3eca92e15aa708086695d95e05e8948adfe8798e0cf9f8ce97e4ac87b1366756"
+size = 2054758
+mtime_ms = 1797516218150
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/5400398a-f426-41f4-9caa-3cfb0a263224/f2d021de-8946-4be6-9104-0cd1a5341ccc"
+storage_version_token = "1797516226696599"
+content_type = "application/octet-stream"
