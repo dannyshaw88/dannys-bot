@@ -5,11 +5,13 @@ import {
   dump,
   logAction,
   randomCount,
+  shortResourceId,
   tapNode,
   waitForSnapchatPageSettle,
 } from "../runtime";
 import { attachSnapLink } from "../navigation/attachSnapLink";
 import { addSnapCaption } from "../navigation/addSnapCaption";
+import { findVideoStoryAudienceControl } from "../navigation/findVideoStoryAudienceControl";
 import { dailyUploadVideoState } from "./uploadVideoDailyLimit";
 
 export type UploadVideoResult = "not-started" | "completed" | "failed";
@@ -355,9 +357,9 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
     let friendsStory: UiNode | undefined;
     for (let attempt = 0; !publicStory && attempt < 10; attempt++) {
       state = await dump(context.serial);
-      publicStory = findLabeledControl(state.nodes, "my story public");
+      publicStory = findVideoStoryAudienceControl(state.nodes, "public");
       if (!publicStory) {
-        friendsStory = findLabeledControl(state.nodes, "my story friends only") ?? friendsStory;
+        friendsStory = findVideoStoryAudienceControl(state.nodes, "friends") ?? friendsStory;
         if (friendsStory && attempt >= 1) break;
       }
       if (!publicStory && attempt < 9) await context.sleep(500, "exact");
@@ -365,10 +367,22 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
     const selectedAudience = publicStory ? "My Story - Public" : "My Story - Friends Only";
     const audienceControl = publicStory ?? friendsStory;
     if (!audienceControl) {
-      context.onLog("Upload a Video stopped: neither My Story - Public nor My Story - Friends Only was available.");
+      const observedRows = state.nodes
+        .filter(node => node.visibleToUser !== false && /^select_recipients_stories_[01]$/.test(shortResourceId(node)))
+        .map(node => `${shortResourceId(node)} [${node.bounds.join(",")}]`)
+        .join(" | ") || "none";
+      context.onLog(
+        `Upload a Video stopped: neither Public nor Friends Only audience row was available. ` +
+        `Live story row IDs: ${observedRows}.`,
+      );
       return "failed";
     }
-    if (!publicStory) context.onLog("Upload a Video: My Story - Public is unavailable; using My Story - Friends Only.");
+    const selectedRow = shortResourceId(audienceControl) || "text-matched row";
+    if (publicStory) {
+      context.onLog(`Upload a Video: found the Public audience row (${selectedRow}); selecting it first.`);
+    } else {
+      context.onLog(`Upload a Video: no Public row found; using Friends Only row (${selectedRow}).`);
+    }
     if (!await tapNode(context, audienceControl, `select ${selectedAudience}`, 0, false, "Snapchat story audience selection")) return "failed";
 
     state = await dump(context.serial);

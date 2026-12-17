@@ -575,3 +575,17 @@ mtime_ms = 1797518394792
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/86cb5b37-4cdf-4e61-bb0d-ea8fb1fe5bae/afae671b-80b9-49d9-95da-ace91ba43f2f"
 storage_version_token = "1797518402812942"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9hTylDCGZRvLaRK2vrQNA"
+uri = "file://generated-artifacts/aura-farming-video-audience-row-id-hotpatch.zip"
+type = "unspecified"
+title = "Upload a Video audience hot patch"
+description = "One-file API bundle only. Applies the verified live Snapchat row-ID selection to Upload a Video; no README or installer."
+logical_id = "d6715acc-2a72-4b1c-94cc-ddbadf4ed4ea"
+content_hash = "sha256:5f23f0b84a3600c3ce2998513573f8642ba022d67054c985489f714b8da7e4c0"
+size = 2056087
+mtime_ms = 1797519006524
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d6715acc-2a72-4b1c-94cc-ddbadf4ed4ea/7ced8869-e314-4e2b-8c23-23c3f434fa9e"
+storage_version_token = "1797519013538679"
+content_type = "application/octet-stream"

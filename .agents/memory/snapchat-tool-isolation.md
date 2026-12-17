@@ -21,11 +21,11 @@ For Upload a Snap, do not abort solely because a resource-ID check fails when th
 
 After selecting a Camera Roll image, expand the editor's More tools, identify the Crop control by its crop-corners shape when it has no useful label, tap Zoom to fill, and confirm with Finish before opening Send To. Prefer My Story - Public; if it is unavailable, select My Story - Friends Only.
 
-For Upload a Snap's Send To audience rows, prefer the live `select_recipients_stories_1` row for Public, then `select_recipients_stories_0` for Friends Only. The rows can have no text or description, so use their current bounds. If these IDs are unavailable, combine live text and description: match My Story with the whole word Public first, then My Story with Friends Only. Do not match bare Friends, because Public's description says “Friends, followers and everyone.”
+For both Upload a Snap and Upload a Video, prefer the live `select_recipients_stories_1` row for Public, then `select_recipients_stories_0` for Friends Only. The rows can have no text or description, so use their current bounds. If these IDs are unavailable, combine live text and description: match My Story with the whole word Public first, then My Story with Friends Only. Do not match bare Friends, because Public's description says “Friends, followers and everyone.” Keep each upload tool's matcher in its own module.
 
-**Why:** An Inspect dump showed Snapchat exposes both visible audience rows only as textless `select_recipients_stories_0/1` nodes; the only My Story text belonged to an unrelated section description. Exact label matching or text-only substring matching cannot find the actual rows.
+**Why:** An Inspect dump showed Snapchat exposes both visible audience rows only as textless `select_recipients_stories_0/1` nodes; the only My Story text belonged to an unrelated section description. The user confirmed that selecting row 1 for Public fixed Upload a Snap, and requested the same behavior in Upload a Video. Exact label matching or text-only substring matching cannot find the actual rows.
 
-**How to apply:** Keep matching scoped to Upload a Snap's Send To page. Prefer visible row resource IDs and tap their live bounds, choosing `_1` before `_0`. Use text fallback only when the IDs are absent, filter hidden nodes, and never let the Public row's Friends subcopy satisfy the Friends Only match.
+**How to apply:** Keep matching scoped to each tool's Send To page and duplicate the small matcher inside each owning tool module. Prefer visible row resource IDs and tap their live bounds, choosing `_1` before `_0`. Use text fallback only when the IDs are absent, filter hidden nodes, and never let the Public row's Friends subcopy satisfy the Friends Only match.
 
 For Upload a Snap links, reuse the existing Snapchat Click Paperclip calibration. Do not add separate Attach Link or Send To calibration controls; keep the built-in Public Story first, Friends Only fallback audience selection.
 
