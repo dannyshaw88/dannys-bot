@@ -701,3 +701,17 @@ mtime_ms = 1797606258407
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dd37e165-9715-4f69-9e4e-ce0e679e8ebf/573df682-bba3-4567-b2af-5594784c3c82"
 storage_version_token = "1797606278242533"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "MhUaRPefnMANutU3D2Hrw"
+uri = "file://generated-artifacts/google-chrome-video-30-second-settle.zip"
+type = "unspecified"
+title = "Google Chrome 30-second video wait hot patch"
+description = "API-only replacement for dist/server/index.mjs. The archive contains the expected install path."
+logical_id = "f00dbb2c-2c02-40a6-8f82-72267ee354d5"
+content_hash = "sha256:65f051c3ec2543b5489a4208f576116745d41452a39003203da7871c39188219"
+size = 2066614
+mtime_ms = 1797617651271
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f00dbb2c-2c02-40a6-8f82-72267ee354d5/a38b2aab-ac9d-44ee-a840-cf78370b9c82"
+storage_version_token = "1797617668260631"
+content_type = "application/octet-stream"

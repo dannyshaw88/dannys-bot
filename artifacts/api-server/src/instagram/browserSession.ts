@@ -7376,6 +7376,29 @@ export async function runGoogleChromeDm(
           }
         }
 
+        if (options.videoPath) {
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds after video attachment before Send`,
+            "browser",
+          );
+          emit(`Video attached for ${expectedProfileKey}; waiting 30 seconds before sending.`);
+          const settleUntil = Date.now() + 30_000;
+          while (!isStopped() && Date.now() < settleUntil) {
+            await new Promise<void>(resolve => setTimeout(resolve, Math.min(250, settleUntil - Date.now())));
+          }
+          if (isStopped()) {
+            result.stopped = true;
+            logUserOutcome(
+              candidate,
+              "STOPPED",
+              "Stop was pressed during the 30-second video attachment wait; no message was sent.",
+              "stop",
+            );
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second video settle complete`, "browser");
+        }
+
         const sendButtonHandle = await recipientPage.waitForFunction(
           findGoogleChromeDmControl, { timeout: 5_000, polling: 100 }, composer, "send",
         ).catch(() => null);
