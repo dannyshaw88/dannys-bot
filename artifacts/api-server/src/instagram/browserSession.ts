@@ -7255,6 +7255,11 @@ export async function runGoogleChromeDm(
           }
 
           if (!attachmentError) {
+            await waitAtRandomCheckpoint(10, 15, "after selecting the saved video");
+            if (isStopped()) break;
+          }
+
+          if (!attachmentError) {
             const refreshedComposerHandle = await recipientPage.waitForFunction(
               findGoogleChromeDmComposer,
               { timeout: 8_000, polling: 100 },
@@ -7272,7 +7277,7 @@ export async function runGoogleChromeDm(
           if (!attachmentError) {
             const videoDraftHandle = await recipientPage.waitForFunction(
               inspectGoogleChromeDmVideoDraft,
-              { timeout: 15_000, polling: 200 },
+              { timeout: 30_000, polling: 200 },
               composer,
               attachedVideoFileName,
             ).catch(() => null);
@@ -7280,7 +7285,20 @@ export async function runGoogleChromeDm(
               ? await videoDraftHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
               : false;
             await videoDraftHandle?.dispose().catch(() => {});
-            if (!videoDraftSelected) attachmentError = "Facebook did not confirm the selected video in the recipient's composer.";
+            if (!videoDraftSelected) {
+              const diagnostics = await recipientPage.evaluate(
+                inspectGoogleChromeDmVideoDraft,
+                composer,
+                attachedVideoFileName,
+                true,
+              ).catch((error: any) => ({ inspectionError: String(error?.name ?? "Error") }));
+              log(
+                `[googleChromeDm:${profileId}] ${expectedProfileKey}: video draft readiness diagnostics ` +
+                `${JSON.stringify(diagnostics)}`,
+                "browser",
+              );
+              attachmentError = "Facebook did not finish rendering a loaded video preview in the recipient's composer.";
+            }
           }
           if (attachmentError) {
             result.failed++;
@@ -7294,7 +7312,10 @@ export async function runGoogleChromeDm(
             emit(`${attachmentError} Nothing was sent to this recipient.`, "fail");
             break;
           }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: a loaded video preview and the matching Send control are confirmed in the recipient's composer`,
+            "browser",
+          );
         }
 
         if (message) {
