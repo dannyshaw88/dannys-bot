@@ -715,3 +715,17 @@ mtime_ms = 1797619813031
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8ab0cce6-fb13-44ab-a541-f6fd3439034e/866da7d0-d2d5-42cf-a30b-dc327ec3d991"
 storage_version_token = "1797619825175616"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "0mI6zIYwzszV4xd-mJwHC"
+uri = "file://generated-artifacts/hotpatch/google-chrome-dm-composer-fix.zip"
+type = "unspecified"
+title = "Google Chrome composer fix"
+description = "API-only Windows hot patch for Facebook composer detection and tab preservation."
+logical_id = "1123e54c-c25c-434d-a0e8-2384340f42b0"
+content_hash = "sha256:7f6a872bc676899b82dd07ff9afa6826c9993b41050a0306e16d5a3f50a8ea79"
+size = 2066848
+mtime_ms = 1797629113405
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1123e54c-c25c-434d-a0e8-2384340f42b0/27e91e0c-b23e-44b0-aa04-1c9a40a8ec81"
+storage_version_token = "1797629163555313"
+content_type = "application/octet-stream"

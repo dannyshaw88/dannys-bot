@@ -16,8 +16,8 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - **How to apply:** selecting the local video must persist both the saved file and the enabled attachment setting; keep an explicit checkbox so the user can later opt out.
 
 - Facebook may clear the file input after consuming the selected file, and several chats may have visible editors; verify the rendered media preview inside the selected recipient's panel before allowing Send.
-- **Why:** page-wide editor counts and checking only `input.files` both blocked Send despite a visible video draft.
-- **How to apply:** identify the panel from its supplied composer and matching close control, then inspect that panel's file input or nearby media preview; reject distant profile imagery.
+- **Why:** group-member chat editors can lack `role="textbox"` and a Close control, while page-wide editor counts and checking only `input.files` can misidentify the composer or miss a visible video draft.
+- **How to apply:** accept a unique contenteditable editor only when the same panel contains the selected recipient's matching header; a Close control is optional. Inspect that panel's file input or nearby media preview and reject distant profile imagery.
 
 - After confirming a video draft, wait 30 seconds before pressing Send.
 - **Why:** the user wants Facebook to have time to upload the attached video before submission.
