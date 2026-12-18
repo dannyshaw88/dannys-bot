@@ -1654,8 +1654,8 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-  "wait 5–10 randomized seconds after clicking Message, before sending");
+assert(checkpointWaits[2] >= 10 && checkpointWaits[2] <= 15,
+  "wait at least 10 randomized seconds after clicking Message, before sending");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
@@ -2269,16 +2269,16 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-    "wait 5–10 randomized seconds after the Message click");
+  assert(checkpointWaits[2] >= 10 && checkpointWaits[2] <= 15,
+    "wait at least 10 randomized seconds after the Message click");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
   assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
   assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert(checkpointWaits[6] >= 5 && checkpointWaits[6] <= 10,
-    "wait 5–10 randomized seconds after the later Message click");
+  assert(checkpointWaits[6] >= 10 && checkpointWaits[6] <= 15,
+    "wait at least 10 randomized seconds after the later Message click");
   assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");

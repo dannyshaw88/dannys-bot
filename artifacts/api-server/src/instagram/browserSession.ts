@@ -6855,7 +6855,7 @@ export async function runGoogleChromeDm(
           chatMayBeOpen = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          await waitAtRandomCheckpoint(5, 10, "after clicking Message");
+          await waitAtRandomCheckpoint(10, 15, "after clicking Message");
           if (isStopped()) break;
           await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
