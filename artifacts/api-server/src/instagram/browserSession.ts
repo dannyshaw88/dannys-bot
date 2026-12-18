@@ -7233,6 +7233,7 @@ export async function runGoogleChromeDm(
           pendingFileChoosers.delete(profileId);
           automatedFileChooserPages.add(recipientPage);
           try {
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: opening Facebook's file chooser for "${attachedVideoFileName}"`, "browser");
             const chooserPromise = new Promise<any>((resolve, reject) => {
               chooserListener = (chooser: any) => {
                 if (chooserTimer) clearTimeout(chooserTimer);
@@ -7247,11 +7248,14 @@ export async function runGoogleChromeDm(
             await attachButton.click();
             const chooser = await chooserPromise;
             await chooser.accept([options.videoPath]);
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's file chooser accepted "${attachedVideoFileName}"`, "browser");
           } catch (error: any) {
-            attachmentError = String(error?.message ?? "The video could not be selected.");
+            attachmentError = String(error?.message ?? "The video could not be selected.")
+              .replace(options.videoPath, "[saved video]");
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: file chooser failed: ${attachmentError}`, "browser");
           } finally {
             if (chooserTimer) clearTimeout(chooserTimer);
-            if (chooserListener) (recipientPage as any).removeListener("filechooser", chooserListener);
+            if (chooserListener) recipientPage.off("filechooser", chooserListener);
             automatedFileChooserPages.delete(recipientPage);
             await attachButtonHandle?.dispose().catch(() => {});
           }

@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import { build } from "esbuild";
+
+const browserSessionSource = await fs.readFile(
+  new URL("../src/instagram/browserSession.ts", import.meta.url),
+  "utf8",
+);
+assert.match(browserSessionSource, /recipientPage\.off\("filechooser", chooserListener\)/,
+  "file chooser cleanup must use Puppeteer's supported off() API");
+assert.doesNotMatch(browserSessionSource, /recipientPage as any\)\.removeListener\("filechooser"/,
+  "do not call the unavailable removeListener() API on Puppeteer Page");
+assert.match(browserSessionSource, /file chooser accepted/,
+  "the debug log must confirm the browser accepted the selected file");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
