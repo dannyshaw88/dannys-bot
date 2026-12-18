@@ -7374,26 +7374,6 @@ export async function runGoogleChromeDm(
             emit("The selected video disappeared before Send; no message was sent.", "fail");
             break;
           }
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds after video attachment and message preparation, immediately before Send`,
-            "browser",
-          );
-          emit(`Video and message are ready for ${expectedProfileKey}; waiting 30 seconds before Send.`);
-          const settleUntil = Date.now() + 30_000;
-          while (!isStopped() && Date.now() < settleUntil) {
-            await new Promise<void>(resolve => setTimeout(resolve, Math.min(250, settleUntil - Date.now())));
-          }
-          if (isStopped()) {
-            result.stopped = true;
-            logUserOutcome(
-              candidate,
-              "STOPPED",
-              "Stop was pressed during the 30-second pre-Send wait; no message was sent.",
-              "stop",
-            );
-            break;
-          }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second pre-Send wait complete`, "browser");
         }
 
         const sendButtonHandle = await recipientPage.waitForFunction(
