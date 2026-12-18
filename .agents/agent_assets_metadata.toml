@@ -757,3 +757,17 @@ mtime_ms = 1797631173649
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/77ee3d81-e285-4cff-ab61-959ac5548269/26370917-8df3-4cae-8e30-95ce3c43fbf3"
 storage_version_token = "1797631186652571"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "6HfGxIxUfPpcR-PNrhe97"
+uri = "file://generated-artifacts/hotpatch/google-chrome-dm-10-second-wait-only.zip"
+type = "unspecified"
+title = "Google Chrome timing-only hot patch"
+description = "Preserves the existing Message locator and adds only the requested fixed 10-second wait after a successful Message click."
+logical_id = "cea0a1ee-e92f-4fd0-bc81-f2f6662dbc82"
+content_hash = "sha256:3a114b9e2108dafb0452afdb9f31dac4c1fb55061c20cfb70c18a6517a3e1f30"
+size = 2066896
+mtime_ms = 1797631358949
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cea0a1ee-e92f-4fd0-bc81-f2f6662dbc82/37762264-1c49-4ca5-b83a-b17511f57eac"
+storage_version_token = "1797631369269721"
+content_type = "application/octet-stream"
