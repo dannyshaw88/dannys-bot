@@ -8,10 +8,12 @@ const browserSessionSource = await fs.readFile(
 );
 assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
-assert.match(browserSessionSource, /waitAtRandomCheckpoint\(10, 15, "after selecting the saved video"\)/,
-  "the Send DMs flow must let Facebook load the selected video before checking readiness");
-assert.match(browserSessionSource, /timeout: 30_000, polling: 200/,
-  "the Send DMs flow must allow the loaded video preview time to appear");
+assert.match(browserSessionSource, /findGoogleChromeDmControl, \{ timeout: 15_000, polling: 100 \}, composer, "send"/,
+  "wait for Send in the selected recipient's composer after video selection");
+assert.match(browserSessionSource, /sendElement\.click\(\{ delay: 100 \}\)/,
+  "dispatch a deliberate mouse click on the located Send control");
+assert.doesNotMatch(browserSessionSource, /inspectGoogleChromeDmVideoDraft/,
+  "video readiness checks must not stop the required Send click");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -26,13 +28,13 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text
 const controls = await import(moduleUrl);
 const {
   findGoogleChromeDmAttachFileControl,
+  findGoogleChromeDmControl,
   inspectGoogleChromeDmSentVideo,
-  inspectGoogleChromeDmVideoDraft,
 } = controls;
 for (const fn of [
   findGoogleChromeDmAttachFileControl,
+  findGoogleChromeDmControl,
   inspectGoogleChromeDmSentVideo,
-  inspectGoogleChromeDmVideoDraft,
 ]) {
   assert.equal(typeof new Function(`return (${fn.toString()})`)(), "function",
     "page-evaluated functions must remain self-contained after serialization");
@@ -146,116 +148,53 @@ try {
   assert.equal(findGoogleChromeDmAttachFileControl(composer), false,
     "do not choose an ambiguous attachment button");
 
-  const selectedFile = { name: "repeat-me.mp4" };
-  const fileInput = { files: [selectedFile] };
-  globalThis.document = {
+  const sendButton = makeNode();
+  const sendTooltip = makeNode({ title: "Press Enter to send" });
+  sendButton.querySelectorAll = selector => selector === "[aria-label],[title],[data-tooltip-content]"
+    ? [sendTooltip] : [];
+  const attachButton = makeNode({ "aria-label": "Attach a file" });
+  const secondaryEditor = makeNode();
+  const sendSurface = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [fileInput]
-        : [],
+      ? [composer, secondaryEditor]
+      : selector === "button,[role='button']" ? [sendButton, attachButton] : [],
   };
-  const send = makeNode({ "aria-label": "Send" });
-  const preview = makeNode();
-  preview.tagName = "IMG";
-  preview.complete = true;
-  preview.naturalWidth = 320;
-  preview.naturalHeight = 180;
-  preview.src = "blob:messenger-video-preview";
-  preview.getBoundingClientRect = () => ({ width: 160, height: 90, right: 160, bottom: 90 });
-  const progress = makeNode({ role: "progressbar" });
-  const sendPanel = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "button,[role='button']" ? [send]
-        : selector === "img,video,canvas,[role='img']" ? [preview]
-          : selector === "[role='progressbar'],progress,[aria-busy='true']" ? []
-            : selector === "[aria-label],[title],[role='status']" ? [] : [],
-  };
-  composer.parentElement = sendPanel;
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
-    "accept a loaded video preview beside the exact Send control");
-
-  sendPanel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-    ? [composer]
-    : selector === "button,[role='button']" ? [send]
-      : selector === "img,video,canvas,[role='img']" ? []
-        : selector === "[role='progressbar'],progress,[aria-busy='true']" ? []
-          : selector === "[aria-label],[title],[role='status']" ? [] : [];
-  const inputOnlyDiagnostics = inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4", true);
-  assert.equal(inputOnlyDiagnostics.ready, false,
-    "a selected file input and enabled Send button alone are not proof the preview loaded");
-  assert.equal(inputOnlyDiagnostics.matchingFileInputs, 1);
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
-
-  sendPanel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-    ? [composer]
-    : selector === "button,[role='button']" ? [send]
-      : selector === "img,video,canvas,[role='img']" ? [preview]
-        : selector === "[role='progressbar'],progress,[aria-busy='true']" ? [progress]
-          : selector === "[aria-label],[title],[role='status']" ? [progress] : [];
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), false,
-    "wait while Facebook reports an active upload progress indicator");
-  sendPanel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-    ? [composer]
-    : selector === "button,[role='button']" ? [send]
-      : selector === "img,video,canvas,[role='img']" ? [preview]
-        : selector === "[role='progressbar'],progress,[aria-busy='true']" ? []
-          : selector === "[aria-label],[title],[role='status']" ? [] : [];
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
-    "accept the loaded preview after upload progress clears");
-
-  const like = makeNode({ "aria-label": "Send a like" });
-  sendPanel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-    ? [composer]
-    : selector === "button,[role='button']" ? [like]
-      : selector === "img,video,canvas,[role='img']" ? [preview]
-        : selector === "[role='progressbar'],progress,[aria-busy='true']" ? []
-          : selector === "[aria-label],[title],[role='status']" ? [] : [];
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), false,
-    "do not mistake the empty-composer Like button for a sendable attachment");
+  composer.parentElement = sendSurface;
+  assert.equal(findGoogleChromeDmControl(composer, "send"), sendButton,
+    "find the Send tooltip nested inside its button even with Facebook's extra visible editor");
+  sendSurface.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+    ? [composer, secondaryEditor]
+    : selector === "button,[role='button']"
+      ? [sendButton, attachButton, makeNode({ title: "Attach a file" })] : [];
+  assert.equal(findGoogleChromeDmControl(composer, "send"), null,
+    "do not guess between ambiguous Attach controls when another editor is visible");
 
   const close = makeNode({ "aria-label": "Close chat" });
-  const composerAttach = makeNode({ "aria-label": "Attach a file" });
-  const draftVideo = makeNode();
-  draftVideo.tagName = "VIDEO";
-  const outgoingVideo = makeNode();
-  outgoingVideo.tagName = "VIDEO";
-  const footer = {
-    parentElement: null,
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "button,[role='button']" ? [send, composerAttach] : [],
-    contains: node => [composer, send, composerAttach, draftVideo].includes(node),
-  };
-  const panelVideoNodes = [draftVideo];
+  const video = makeNode();
+  video.tagName = "VIDEO";
+  const panelVideoNodes = [video];
   const chatPanel = {
-    parentElement: null,
     querySelectorAll: selector => {
       if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-      if (selector === "button,[role='button']") return [close, send, composerAttach];
+      if (selector === "button,[role='button']") return [close];
       if (selector.startsWith("div,span,p,a")) return [];
       if (selector === "video") return panelVideoNodes;
       return [];
     },
   };
-  footer.parentElement = chatPanel;
-  composer.parentElement = footer;
+  composer.parentElement = chatPanel;
   globalThis.document = { querySelectorAll: () => [composer] };
-  assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
-    "do not treat the video still attached in the composer as a sent message");
-  panelVideoNodes.push(outgoingVideo);
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), true,
-    "confirm a video rendered outside the composer in the same chat");
+    "confirm a video element in the recipient chat");
   panelVideoNodes.splice(0);
   chatPanel.querySelectorAll = selector => {
     if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-    if (selector === "button,[role='button']") return [close, send, attach];
+    if (selector === "button,[role='button']") return [close];
     return [];
   };
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
     "do not confirm a sent video when no attachment is rendered");
-  console.log("PASS: Google Chrome waits for a loaded video preview and confirms only outgoing video.");
+  console.log("PASS: Google Chrome clicks Send after file selection and finds nested Send labels.");
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;

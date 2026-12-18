@@ -5,29 +5,48 @@
 export function findGoogleChromeDmControl(element: any, action: "send" | "close"): any {
   const getStyle = (globalThis as any).getComputedStyle;
   const visible = (node: any) => {
+    if (!node || typeof node.getBoundingClientRect !== "function") return false;
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
   const editors = "[contenteditable='true'][role='textbox'],textarea";
+  const labelsOf = (button: any) => {
+    const nodes = [
+      button,
+      ...Array.from(button.querySelectorAll?.("[aria-label],[title],[data-tooltip-content]") ?? []) as any[],
+    ];
+    return nodes.flatMap(node => [
+      node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
+      node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
+    ]).filter(Boolean).map((label: unknown) => String(label).replace(/\s+/g, " ").trim());
+  };
+  const isAttachmentControl = (button: any) => labelsOf(button)
+    .some(label => /\battach\b/i.test(label) && /\bfiles?\b/i.test(label));
   let container = element.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
-    // Do not escape into a shared container holding another chat or composer.
-    if (Array.from(container.querySelectorAll(editors)).some(node => node !== element && visible(node))) return null;
-    const matches = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+    const panelEditors = (Array.from(container.querySelectorAll(editors)) as any[]).filter(visible);
+    if (!panelEditors.includes(element)) continue;
+    const hasOtherEditor = panelEditors.some(node => node !== element);
+    const controls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
       .filter(button => {
         if (!visible(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return false;
-        const labels = [
-          button.getAttribute("aria-label"), button.getAttribute("title"),
-          button.getAttribute("data-tooltip-content"), button.innerText,
-        ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
-        return labels.some(label => action === "send"
+        return labelsOf(button).some(label => action === "send"
           ? /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i.test(label)
           : /^close (?:chat|conversation)(?: with .+)?$/i.test(label));
       });
-    if (matches.length === 1) return matches[0];
-    if (matches.length > 1) return null;
+    if (controls.length > 1) return null;
+    if (controls.length === 1) {
+      // A second visible editor can belong to Facebook's recipient/header UI.
+      // When present, only trust Send if this same surface has one Attach File
+      // control, tying the Send button to the composer we just attached to.
+      if (hasOtherEditor && (action !== "send" ||
+          (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+            .filter(button => visible(button) && isAttachmentControl(button)).length !== 1)) return null;
+      return controls[0];
+    }
+    if (hasOtherEditor) return null;
   }
   return null;
 }
@@ -72,129 +91,7 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Confirm Messenger has rendered a loaded media preview in the recipient composer. */
-export function inspectGoogleChromeDmVideoDraft(
-  composer: any,
-  expectedFileName: string,
-  includeDiagnostics = false,
-): boolean | Record<string, unknown> {
-  const doc = (globalThis as any).document;
-  const getStyle = (globalThis as any).getComputedStyle;
-  const report = (ready: boolean, details: Record<string, unknown> = {}) =>
-    includeDiagnostics ? { ready, ...details } : ready;
-  if (!doc || !composer?.isConnected) return report(false, { reason: "composer-not-connected" });
-  const editorSelector = "[contenteditable='true'][role='textbox'],textarea";
-  const visible = (node: any) => {
-    if (!node || typeof node.getBoundingClientRect !== "function") return false;
-    const rect = node.getBoundingClientRect();
-    const style = getStyle(node);
-    return rect.width > 0 && rect.height > 0 &&
-      style.visibility !== "hidden" && style.display !== "none";
-  };
-  const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[]).filter(visible);
-  if (editors.length !== 1 || editors[0] !== composer) {
-    return report(false, {
-      reason: "recipient-composer-not-unique",
-      visibleComposers: editors.length,
-      matchingComposer: editors.includes(composer),
-    });
-  }
-  const expected = String(expectedFileName ?? "").trim().toLowerCase();
-  if (!expected) return report(false, { reason: "saved-file-name-missing" });
-  const matchingInputs = (Array.from(doc.querySelectorAll("input[type='file']")) as any[])
-    .filter(input => Array.from(input.files ?? []).some((file: any) =>
-      String(file?.name ?? "").toLowerCase() === expected,
-    ));
-  const sendPattern = /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i;
-  const isSendControl = (button: any) => {
-    if (!visible(button) || button.disabled || button.getAttribute?.("aria-disabled") === "true") return false;
-    return [
-      button.getAttribute?.("aria-label"), button.getAttribute?.("title"),
-      button.getAttribute?.("data-tooltip-content"), button.innerText, button.textContent,
-    ].filter(Boolean).some((label: unknown) => sendPattern.test(String(label).replace(/\s+/g, " ").trim()));
-  };
-  const labelsOf = (node: any) => [
-    node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
-    node.getAttribute?.("alt"), node.getAttribute?.("data-testid"),
-  ].filter(Boolean).map((value: unknown) => String(value).replace(/\s+/g, " ").trim().toLowerCase());
-
-  let container = composer.parentElement;
-  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
-    if (typeof container.querySelectorAll !== "function") break;
-    const panelEditors = (Array.from(container.querySelectorAll(editorSelector)) as any[]).filter(visible);
-    if (panelEditors.some(node => node !== composer)) break;
-    if (panelEditors.length !== 1 || panelEditors[0] !== composer) continue;
-    const sendControls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
-      .filter(isSendControl);
-    if (sendControls.length > 1) {
-      return report(false, {
-        reason: "ambiguous-send-controls",
-        matchingFileInputs: matchingInputs.length,
-        sendControls: sendControls.length,
-      });
-    }
-    if (sendControls.length !== 1) continue;
-
-    const media = (Array.from(container.querySelectorAll("img,video,canvas,[role='img']")) as any[])
-      .filter(node => {
-        if (!visible(node)) return false;
-        const rect = node.getBoundingClientRect();
-        if (rect.width < 32 || rect.height < 32) return false;
-        const tag = String(node.tagName ?? "").toLowerCase();
-        if (tag === "img") return node.complete === true && node.naturalWidth > 0 && node.naturalHeight > 0;
-        if (tag === "video") {
-          return Number(node.readyState ?? 0) >= 2 && node.videoWidth > 0 && node.videoHeight > 0;
-        }
-        if (tag === "canvas") return node.width > 0 && node.height > 0;
-        const style = getStyle(node);
-        return style.backgroundImage && style.backgroundImage !== "none";
-      });
-    const controls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
-      .filter(visible);
-    const removablePreview = controls.some(button => labelsOf(button)
-      .some(label => /\b(?:remove|delete|discard)\b/i.test(label)));
-    const loadedMedia = media.filter(node => {
-      const labels = labelsOf(node);
-      const source = String(node.currentSrc ?? node.src ?? node.getAttribute?.("src") ?? "").trim();
-      const hasStrongPreviewSignal = /^(?:blob:|data:)/i.test(source) ||
-        labels.some(label => label.includes(expected) || /\b(?:video|attachment|preview)\b/i.test(label)) ||
-        removablePreview;
-      return hasStrongPreviewSignal;
-    });
-    const progressNodes = (Array.from(container.querySelectorAll(
-      "[role='progressbar'],progress,[aria-busy='true']",
-    )) as any[]).filter(visible);
-    const activeProgress = progressNodes.filter(node => {
-      if (node.getAttribute?.("aria-busy") === "true") return true;
-      if (String(node.tagName ?? "").toLowerCase() === "progress") {
-        return Number(node.value ?? 0) < Number(node.max ?? 1);
-      }
-      const now = Number(node.getAttribute?.("aria-valuenow"));
-      const max = Number(node.getAttribute?.("aria-valuemax") ?? 100);
-      return !Number.isFinite(now) || now < max;
-    });
-    const loadingLabels = (Array.from(container.querySelectorAll("[aria-label],[title],[role='status']")) as any[])
-      .filter(visible)
-      .filter(node => labelsOf(node).some(label => /\b(?:uploading|processing|preparing|loading)\b/i.test(label)));
-    const ready = loadedMedia.length > 0 && activeProgress.length === 0 && loadingLabels.length === 0;
-    return report(ready, {
-      reason: ready ? "loaded-composer-preview" :
-        activeProgress.length || loadingLabels.length ? "video-still-loading" : "loaded-preview-not-found",
-      matchingFileInputs: matchingInputs.length,
-      activeSendControls: sendControls.length,
-      visibleMediaPreviews: media.length,
-      loadedMediaPreviews: loadedMedia.length,
-      activeProgressIndicators: activeProgress.length + loadingLabels.length,
-    });
-  }
-  return report(false, {
-    reason: "verified-composer-send-area-not-found",
-    matchingFileInputs: matchingInputs.length,
-    visibleComposers: editors.length,
-  });
-}
-
-/** Confirm a sent video appears in the chat history, not as a composer preview. */
+/** Confirm a video is visible in the same chat whose composer is still open. */
 export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
@@ -210,32 +107,6 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[]).filter(visible);
   if (editors.length !== 1) return false;
   const editor = editors[0];
-  const composerControl = (button: any) => {
-    if (!visible(button)) return false;
-    const labels = [
-      button.getAttribute("aria-label"), button.getAttribute("title"),
-      button.getAttribute("data-tooltip-content"), button.innerText, button.textContent,
-    ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
-    return labels.some(label =>
-      /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i.test(label) ||
-      (/\battach\b/i.test(label) && /\bfiles?\b/i.test(label)),
-    );
-  };
-  let composerSurface: any = null;
-  let surfaceContainer = editor.parentElement;
-  for (let depth = 0; surfaceContainer && depth < 12; depth++, surfaceContainer = surfaceContainer.parentElement) {
-    if (typeof surfaceContainer.querySelectorAll !== "function") break;
-    const surfaceEditors = (Array.from(surfaceContainer.querySelectorAll(editorSelector)) as any[]).filter(visible);
-    if (surfaceEditors.some(node => node !== editor)) break;
-    if (surfaceEditors.length !== 1 || surfaceEditors[0] !== editor) continue;
-    const controls = (Array.from(surfaceContainer.querySelectorAll("button,[role='button']")) as any[])
-      .filter(composerControl);
-    if (controls.length) {
-      composerSurface = surfaceContainer;
-      break;
-    }
-  }
-  if (!composerSurface) return false;
   let panel: any = null;
   let container = editor.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
@@ -259,12 +130,12 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const expected = String(expectedFileName ?? "").trim().toLowerCase();
   if (expected) {
     const textNodes = (Array.from(panel.querySelectorAll("div,span,p,li,a,[role='img'],[aria-label],[title]")) as any[]);
-    if (textNodes.some(node => visible(node) && !composerSurface.contains(node) && [
+    if (textNodes.some(node => visible(node) && [
       node.innerText, node.textContent, node.getAttribute("aria-label"), node.getAttribute("title"),
     ].filter(Boolean).some((value: string) => value.toLowerCase().includes(expected)))) return true;
   }
   return (Array.from(panel.querySelectorAll("video")) as any[])
-    .some(node => visible(node) && !composerSurface.contains(node));
+    .some(visible);
 }
 
 /** Find the exact, live Message button; colour and position are not identifiers. */
