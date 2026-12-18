@@ -673,3 +673,17 @@ mtime_ms = 1797594390392
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c646ae50-64d8-4c20-b4d2-c08d4f10f6d1/b1832241-e968-4b02-866a-916222920bfa"
 storage_version_token = "1797594445787486"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Sz2ssBiit8Rwg7Q-t-9pG"
+uri = "file://generated-artifacts/google-chrome-monotonic-wait-hotpatch.zip"
+type = "unspecified"
+title = "Monotonic Google Chrome delay hot patch"
+description = "API-only patch for Send DMs waits and timing logs. Contains one replacement dist/server/index.mjs; no README."
+logical_id = "95927e41-dfcb-42b4-8320-369e0727e07f"
+content_hash = "sha256:55c3742a82bac392c2da78b5f36e54bf32afd8124f5c5f2812fcfd5f21f779b0"
+size = 2066404
+mtime_ms = 1797636302861
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/95927e41-dfcb-42b4-8320-369e0727e07f/4ca6a15c-c26c-4585-ae41-c94a0e25f9ac"
+storage_version_token = "1797636310960673"
+content_type = "application/octet-stream"
