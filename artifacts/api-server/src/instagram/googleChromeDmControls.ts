@@ -72,7 +72,53 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Verify the file chooser populated a video input while the recipient composer remains live. */
+/** Find Messenger's unique live file input that accepts video without opening the OS picker. */
+export function findGoogleChromeDmVideoFileInput(composer: any): any {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc || !composer?.isConnected) return false;
+  const editors = (Array.from(doc.querySelectorAll(
+    "[contenteditable='true'][role='textbox'],textarea",
+  )) as any[]).filter((node: any) => {
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return rect.width > 0 && rect.height > 0 &&
+      style.visibility !== "hidden" && style.display !== "none";
+  });
+  if (editors.length !== 1 || editors[0] !== composer) return false;
+
+  const inputs = Array.from(doc.querySelectorAll("input[type='file']")) as any[];
+  const acceptsVideo = (input: any) => {
+    if (input.disabled) return false;
+    const accept = String(input.getAttribute("accept") ?? "").trim().toLowerCase();
+    if (!accept) return inputs.length === 1;
+    return accept.split(",").some((entry: string) => {
+      const type = entry.trim();
+      return type === "*/*" || type === "video/*" ||
+        /^video\/[a-z0-9.+-]+$/.test(type) ||
+        /\.(?:mp4|m4v|mov|webm|mkv|avi|3gp)$/i.test(type);
+    });
+  };
+  const candidates = inputs.filter(acceptsVideo);
+  return candidates.length === 1 ? candidates[0] : false;
+}
+
+/** Report only non-sensitive file-input metadata when a unique video input is unavailable. */
+export function diagnoseGoogleChromeDmVideoFileInputs(): Record<string, unknown> {
+  const doc = (globalThis as any).document;
+  if (!doc) return { inputCount: 0, inputs: [] };
+  const inputs = Array.from(doc.querySelectorAll("input[type='file']")) as any[];
+  return {
+    inputCount: inputs.length,
+    inputs: inputs.slice(0, 8).map(input => ({
+      accept: String(input.getAttribute("accept") ?? "").slice(0, 160),
+      disabled: Boolean(input.disabled),
+      multiple: Boolean(input.multiple),
+    })),
+  };
+}
+
+/** Verify a direct file-input upload while the recipient composer remains live. */
 export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;

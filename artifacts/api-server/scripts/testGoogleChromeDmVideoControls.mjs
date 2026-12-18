@@ -6,12 +6,12 @@ const browserSessionSource = await fs.readFile(
   new URL("../src/instagram/browserSession.ts", import.meta.url),
   "utf8",
 );
-assert.match(browserSessionSource, /recipientPage\.off\("filechooser", chooserListener\)/,
-  "file chooser cleanup must use Puppeteer's supported off() API");
-assert.doesNotMatch(browserSessionSource, /recipientPage as any\)\.removeListener\("filechooser"/,
-  "do not call the unavailable removeListener() API on Puppeteer Page");
-assert.match(browserSessionSource, /file chooser accepted/,
-  "the debug log must confirm the browser accepted the selected file");
+assert.match(browserSessionSource, /videoInput\.uploadFile\(options\.videoPath\)/,
+  "send the saved video through the live file input directly");
+assert.doesNotMatch(browserSessionSource, /chooser\.accept\(\[options\.videoPath\]\)/,
+  "do not open a native file chooser to select the saved video");
+assert.doesNotMatch(browserSessionSource, /recipientPage\.once\("filechooser"/,
+  "do not click through Facebook's native file chooser in the DM attachment flow");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -25,12 +25,16 @@ const { outputFiles } = result;
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`;
 const controls = await import(moduleUrl);
 const {
+  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
+  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
 } = controls;
 for (const fn of [
+  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
+  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
 ]) {
@@ -81,6 +85,37 @@ try {
       : [];
   assert.equal(findGoogleChromeDmAttachFileControl(composer), tooltipAttach,
     "find the attachment control when Facebook labels a child tooltip rather than the button");
+
+  const videoInput = makeNode({ accept: "image/*,video/*" });
+  videoInput.type = "file";
+  globalThis.document = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "input[type='file']"
+        ? [videoInput]
+        : [],
+  };
+  assert.equal(findGoogleChromeDmVideoFileInput(composer), videoInput,
+    "select the unique file input that accepts video without opening a chooser");
+  const imageOnlyInput = makeNode({ accept: "image/*" });
+  globalThis.document = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "input[type='file']"
+        ? [videoInput, imageOnlyInput]
+        : [],
+  };
+  assert.equal(findGoogleChromeDmVideoFileInput(composer), videoInput,
+    "ignore unrelated image-only inputs");
+  globalThis.document = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "input[type='file']"
+        ? [videoInput, makeNode({ accept: "video/*" })]
+        : [],
+  };
+  assert.equal(findGoogleChromeDmVideoFileInput(composer), false,
+    "refuse to upload when multiple file inputs accept video");
 
   const duplicateAttach = makeNode({ "aria-label": "Attach a file" });
   panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"

@@ -17,9 +17,11 @@ import { LEAKS_PAGE_HTML } from "./leaksPage";
 import {
   closeGoogleChromeDmChats,
   diagnoseGoogleChromeDmMessageTarget,
+  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
   findGoogleChromeDmControl,
   findGoogleChromeDmMessageButton,
+  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
   isGoogleChromeDmSignupControl,
@@ -7227,37 +7229,32 @@ export async function runGoogleChromeDm(
             break;
           }
 
-          let chooserTimer: any = null;
-          let chooserListener: ((chooser: any) => void) | null = null;
           let attachmentError = "";
-          pendingFileChoosers.delete(profileId);
-          automatedFileChooserPages.add(recipientPage);
+          await attachButtonHandle?.dispose().catch(() => {});
+          const videoInputHandle = await recipientPage.waitForFunction(
+            findGoogleChromeDmVideoFileInput,
+            { timeout: 8_000, polling: 100 },
+            composer,
+          ).catch(() => null);
+          const videoInput = videoInputHandle?.asElement();
+          if (!videoInput) {
+            const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmVideoFileInputs)
+              .catch(() => ({ error: "could not inspect file inputs" }));
+            attachmentError = `Messenger did not expose one unambiguous video file input (${JSON.stringify(diagnostics)}).`;
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: ${attachmentError}`, "browser");
+          }
           try {
-            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: opening Facebook's file chooser for "${attachedVideoFileName}"`, "browser");
-            const chooserPromise = new Promise<any>((resolve, reject) => {
-              chooserListener = (chooser: any) => {
-                if (chooserTimer) clearTimeout(chooserTimer);
-                resolve(chooser);
-              };
-              recipientPage.once("filechooser", chooserListener);
-              chooserTimer = setTimeout(
-                () => reject(new Error("Facebook did not open the video file chooser.")),
-                10_000,
-              );
-            });
-            await attachButton.click();
-            const chooser = await chooserPromise;
-            await chooser.accept([options.videoPath]);
-            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook's file chooser accepted "${attachedVideoFileName}"`, "browser");
+            if (!attachmentError && videoInput) {
+              log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: loading saved video "${attachedVideoFileName}" directly into Messenger's file input; not opening the Windows picker`, "browser");
+              await videoInput.uploadFile(options.videoPath);
+              log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: saved video loaded directly into Messenger's file input`, "browser");
+            }
           } catch (error: any) {
-            attachmentError = String(error?.message ?? "The video could not be selected.")
+            attachmentError = String(error?.message ?? "The saved video could not be loaded into Messenger.")
               .replace(options.videoPath, "[saved video]");
-            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: file chooser failed: ${attachmentError}`, "browser");
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: direct video upload failed: ${attachmentError}`, "browser");
           } finally {
-            if (chooserTimer) clearTimeout(chooserTimer);
-            if (chooserListener) recipientPage.off("filechooser", chooserListener);
-            automatedFileChooserPages.delete(recipientPage);
-            await attachButtonHandle?.dispose().catch(() => {});
+            await videoInputHandle?.dispose().catch(() => {});
           }
 
           if (!attachmentError) {

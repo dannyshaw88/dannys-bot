@@ -645,3 +645,17 @@ mtime_ms = 1797592144233
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2e54c169-a1bb-4a73-a3ac-93eef0153b0f/e9b00fba-ae66-4d38-a82a-bcd4ddc43dbb"
 storage_version_token = "1797592354955423"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ifOGBcCHlbCv0QVVXtsmG"
+uri = "file://generated-artifacts/google-chrome-video-direct-upload-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome direct video upload hot patch"
+description = "Replaces the Windows file-chooser flow with a direct upload of the saved video through Messenger's unique video-capable file input. One replacement index.mjs; no README."
+logical_id = "75ba0740-8b10-4832-a568-46bd80e9b97c"
+content_hash = "sha256:303041efea3b7cac404d5294c643e1ec8a8434418151b11d1b9e931f102744cd"
+size = 2066063
+mtime_ms = 1797593628436
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/75ba0740-8b10-4832-a568-46bd80e9b97c/18c66fdf-f0dd-44ea-801e-342112847d5d"
+storage_version_token = "1797593680020943"
+content_type = "application/octet-stream"
