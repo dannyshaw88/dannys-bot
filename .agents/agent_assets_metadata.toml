@@ -743,3 +743,17 @@ mtime_ms = 1797630573522
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9bdd2f87-07ad-4a4f-b90c-66a0534272fb/c0c85881-a6c0-41d1-9c6a-66adadff09e6"
 storage_version_token = "1797630608045378"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "VJciBtKZ54yWIjT_b9zFE"
+uri = "file://generated-artifacts/hotpatch/google-chrome-dm-message-button-fix.zip"
+type = "unspecified"
+title = "Google Chrome Message-button fix"
+description = "API-only hot patch: recognizes one exact visible Message link/button and logs candidate tags when lookup fails."
+logical_id = "77ee3d81-e285-4cff-ab61-959ac5548269"
+content_hash = "sha256:391ed6aa24242ed6b71756bfd734b8dafe78d3f6c12b51420ed1597bc5d21832"
+size = 2066947
+mtime_ms = 1797631173649
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/77ee3d81-e285-4cff-ab61-959ac5548269/26370917-8df3-4cae-8e30-95ce3c43fbf3"
+storage_version_token = "1797631186652571"
+content_type = "application/octet-stream"

@@ -88,3 +88,7 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - In Google Chrome Send DMs, wait exactly 10 seconds after clicking the selected user's Message control before checking the composer. The separate 30-second upload wait starts only after the video is confirmed attached.
 - **Why:** the user explicitly requires this order and does not want lookup timeouts mistaken for media-upload delays.
 - **How to apply:** keep the 10-second settle and the 30-second post-attachment wait as separate, single waits; log selector timeouts as limits, not sleeps.
+
+- Facebook group-member profile pages may omit `<main>` and expose the exact Message action as a link; resolve one visible exact-label action across buttons, role-buttons, and links, and never infer it from the blue Add Friend control.
+- **Why:** the latest Windows log showed `hasMain=false`, the blue Add Friend action, and a visible Message control, while the button-only lookup exhausted all attempts without clicking it.
+- **How to apply:** allow a unique exact Message link outside `<main>`; reject ambiguous candidates and log their tag/count for diagnosis.
