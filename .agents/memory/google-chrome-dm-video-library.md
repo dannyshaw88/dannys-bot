@@ -19,6 +19,10 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - **Why:** page-wide editor counts and checking only `input.files` both blocked Send despite a visible video draft.
 - **How to apply:** identify the panel from its supplied composer and matching close control, then inspect that panel's file input or nearby media preview; reject distant profile imagery.
 
+- After confirming a video draft, wait 30 seconds before pressing Send.
+- **Why:** the user wants Facebook to have time to upload the attached video before submission.
+- **How to apply:** keep the delay in Google Chrome Send DMs only, log start and completion, and let Stop interrupt the wait.
+
 - Remember the PC folder used to choose the reusable video and reopen the picker there.
 - **Why:** the Windows picker initially opened the user's home folder, away from the video's location.
 - **How to apply:** let the user choose or enter the folder, persist it across runs, and use it as the file picker's starting location.

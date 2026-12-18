@@ -8,6 +8,11 @@ const browserSessionSource = await fs.readFile(
 );
 assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
+const videoConfirmedAt = browserSessionSource.indexOf("the selected video is present in the recipient's composer");
+const uploadWaitAt = browserSessionSource.indexOf("await waitForGoogleChromeDmCheckpoint(30, isStopped);");
+const sendClickAt = browserSessionSource.indexOf("clicking Send in the matching conversation");
+assert.ok(videoConfirmedAt >= 0 && videoConfirmedAt < uploadWaitAt && uploadWaitAt < sendClickAt,
+  "wait 30 seconds after confirming the attached video and before clicking Send");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],

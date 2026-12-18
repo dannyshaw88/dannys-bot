@@ -701,3 +701,17 @@ mtime_ms = 1797606258407
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dd37e165-9715-4f69-9e4e-ce0e679e8ebf/573df682-bba3-4567-b2af-5594784c3c82"
 storage_version_token = "1797606278242533"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "O0JpWVpctQh_elfyxZExH"
+uri = "file://generated-artifacts/google-chrome-send-dms-video-upload-wait.zip"
+type = "unspecified"
+title = "Google Chrome video upload wait hot patch"
+description = "Waits 30 seconds after the video is confirmed in the recipient's chat and before Send; Stop can interrupt the wait."
+logical_id = "8ab0cce6-fb13-44ab-a541-f6fd3439034e"
+content_hash = "sha256:d83692814a11191e453f92c875d7d3092fd0a32b5813c484a152342b99b4c80c"
+size = 2066591
+mtime_ms = 1797619813031
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8ab0cce6-fb13-44ab-a541-f6fd3439034e/866da7d0-d2d5-42cf-a30b-dc327ec3d991"
+storage_version_token = "1797619825175616"
+content_type = "application/octet-stream"
