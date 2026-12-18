@@ -7291,6 +7291,21 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds for the attached video to upload before Send`,
+            "browser",
+          );
+          await waitForGoogleChromeDmCheckpoint(30, isStopped);
+          if (isStopped()) {
+            result.stopped = true;
+            logUserOutcome(candidate, "STOPPED", "Stop was pressed while waiting for the attached video to upload; no message was sent.", "stop");
+            emit("Stopped while waiting for the attached video to upload. No message was sent.", "stop");
+            break;
+          }
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second video upload wait completed`,
+            "browser",
+          );
         }
 
         if (message) {
