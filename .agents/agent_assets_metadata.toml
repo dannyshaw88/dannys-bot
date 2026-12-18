@@ -659,3 +659,17 @@ mtime_ms = 1797593628436
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/75ba0740-8b10-4832-a568-46bd80e9b97c/18c66fdf-f0dd-44ea-801e-342112847d5d"
 storage_version_token = "1797593680020943"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "tPGpCKOaDtLNe_8hT9gJ3"
+uri = "file://generated-artifacts/google-chrome-send-dms-attach-media-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome Attach Media hot patch"
+description = "New API and frontend hot patch. Replaces the folder-plus-list controls with one video picker, clicks Facebook's live Attach Media button, and selects the saved file through an intercepted chooser. Contains only dist/server/index.mjs and dist/frontend/public; no README."
+logical_id = "c646ae50-64d8-4c20-b4d2-c08d4f10f6d1"
+content_hash = "sha256:70566a0019ef8e283b33003b4d30585a0be06efdff9a3104c9a1e6d61f27c818"
+size = 11427300
+mtime_ms = 1797594390392
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c646ae50-64d8-4c20-b4d2-c08d4f10f6d1/b1832241-e968-4b02-866a-916222920bfa"
+storage_version_token = "1797594445787486"
+content_type = "application/octet-stream"

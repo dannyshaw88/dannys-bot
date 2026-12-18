@@ -6,12 +6,8 @@ const browserSessionSource = await fs.readFile(
   new URL("../src/instagram/browserSession.ts", import.meta.url),
   "utf8",
 );
-assert.match(browserSessionSource, /videoInput\.uploadFile\(options\.videoPath\)/,
-  "send the saved video through the live file input directly");
-assert.doesNotMatch(browserSessionSource, /chooser\.accept\(\[options\.videoPath\]\)/,
-  "do not open a native file chooser to select the saved video");
-assert.doesNotMatch(browserSessionSource, /recipientPage\.once\("filechooser"/,
-  "do not click through Facebook's native file chooser in the DM attachment flow");
+assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
+  "the Send DMs flow must click Attach Media and select the saved video through the chooser");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -25,22 +21,72 @@ const { outputFiles } = result;
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`;
 const controls = await import(moduleUrl);
 const {
-  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
-  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
 } = controls;
 for (const fn of [
-  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
-  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
 ]) {
   assert.equal(typeof new Function(`return (${fn.toString()})`)(), "function",
     "page-evaluated functions must remain self-contained after serialization");
 }
+
+const chooserBuild = await build({
+  entryPoints: [new URL("../src/instagram/googleChromeDmFileChooser.ts", import.meta.url).pathname],
+  bundle: true,
+  write: false,
+  platform: "node",
+  format: "esm",
+  logLevel: "silent",
+});
+const chooserModuleUrl = `data:text/javascript;base64,${Buffer.from(chooserBuild.outputFiles[0].text).toString("base64")}`;
+const { attachGoogleChromeDmVideo } = await import(chooserModuleUrl);
+const calls = [];
+const stages = [];
+const listeners = new Map();
+const fakeSession = {
+  on: (event, listener) => listeners.set(event, listener),
+  off: (event, listener) => {
+    if (listeners.get(event) === listener) listeners.delete(event);
+  },
+  send: async (method, params) => {
+    calls.push({ method, params });
+    return {};
+  },
+  detach: async () => { calls.push({ method: "detach" }); },
+};
+let attachClicked = false;
+await attachGoogleChromeDmVideo(
+  { createCDPSession: async () => fakeSession },
+  {
+    click: async () => {
+      const interceptEnabled = calls.some(call =>
+        call.method === "Page.setInterceptFileChooserDialog" && call.params?.enabled === true,
+      );
+      assert.equal(interceptEnabled, true, "intercept the chooser before clicking Attach Media");
+      attachClicked = true;
+      listeners.get("Page.fileChooserOpened")?.({ backendNodeId: 77, mode: "selectSingle" });
+    },
+  },
+  "C:\\Videos\\repeat-me.mp4",
+  stage => stages.push(stage),
+);
+assert.equal(attachClicked, true);
+assert.deepEqual(
+  calls.find(call => call.method === "DOM.setFileInputFiles"),
+  {
+    method: "DOM.setFileInputFiles",
+    params: { backendNodeId: 77, files: ["C:\\Videos\\repeat-me.mp4"] },
+  },
+  "select the saved PC file on the exact input Facebook opened");
+assert.equal(calls.some(call =>
+  call.method === "Page.setInterceptFileChooserDialog" && call.params?.enabled === false,
+), true, "release chooser interception after the file has been selected");
+assert.ok(stages.includes("chooser-opened"));
+assert.ok(stages.includes("saved-file-selected"));
 
 const oldDocument = globalThis.document;
 const oldGetComputedStyle = globalThis.getComputedStyle;
@@ -85,37 +131,6 @@ try {
       : [];
   assert.equal(findGoogleChromeDmAttachFileControl(composer), tooltipAttach,
     "find the attachment control when Facebook labels a child tooltip rather than the button");
-
-  const videoInput = makeNode({ accept: "image/*,video/*" });
-  videoInput.type = "file";
-  globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [videoInput]
-        : [],
-  };
-  assert.equal(findGoogleChromeDmVideoFileInput(composer), videoInput,
-    "select the unique file input that accepts video without opening a chooser");
-  const imageOnlyInput = makeNode({ accept: "image/*" });
-  globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [videoInput, imageOnlyInput]
-        : [],
-  };
-  assert.equal(findGoogleChromeDmVideoFileInput(composer), videoInput,
-    "ignore unrelated image-only inputs");
-  globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [videoInput, makeNode({ accept: "video/*" })]
-        : [],
-  };
-  assert.equal(findGoogleChromeDmVideoFileInput(composer), false,
-    "refuse to upload when multiple file inputs accept video");
 
   const duplicateAttach = makeNode({ "aria-label": "Attach a file" });
   panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"

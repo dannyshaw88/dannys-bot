@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, FolderOpen } from "lucide-react";
+import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -11,18 +11,9 @@ const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
 type DebugEntry = { at: number; kind: DebugKind; message: string };
 type SavedVideo = { fileName: string; sizeBytes: number };
-type VideoFileChoice = { filePath: string; fileName: string; sizeBytes: number };
 
 function formatVideoSize(sizeBytes: number): string {
   return `${(sizeBytes / 1_000_000).toFixed(2)} MB`;
-}
-
-function parentDirectoryOf(filePath: string): string {
-  const separatorIndex = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
-  if (separatorIndex < 0) return "";
-  if (separatorIndex === 0) return filePath.slice(0, 1);
-  if (separatorIndex === 2 && /^[a-z]:/i.test(filePath)) return filePath.slice(0, 3);
-  return filePath.slice(0, separatorIndex);
 }
 
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
@@ -97,13 +88,10 @@ export function GoogleChromeController() {
   const [delayMin, setDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
   const [delayMax, setDelayMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMaxSeconds", "60");
   const [attachVideoEnabled, setAttachVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.attachVideo", false);
-  const [videoFolder, setVideoFolder] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.videoFolder", "");
   const [progress, setProgress] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.progress", "");
   const [nextRunAt, setNextRunAt] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.nextRunAt", "");
   const [savedVideo, setSavedVideo] = useState<SavedVideo | null>(null);
   const [videoBusy, setVideoBusy] = useState(false);
-  const [videoFileChoices, setVideoFileChoices] = useState<VideoFileChoice[]>([]);
-  const [videoPickerOpen, setVideoPickerOpen] = useState(false);
 
   const runLock = useRef(false);
   const debugScrollRef = useRef<HTMLDivElement>(null);
@@ -129,68 +117,30 @@ export function GoogleChromeController() {
     return () => window.removeEventListener("focus", refreshSavedVideo);
   }, [refreshSavedVideo]);
 
-  const loadVideoChoices = useCallback(async () => {
-    if (!isDesktopApp) {
+  const chooseAndSaveVideo = useCallback(async () => {
+    const electronApi = (window as any).electronAPI;
+    if (typeof electronApi?.openMediaFileDialog !== "function") {
       toast({
         title: "Open Aura Farming on your PC",
-        description: "The reusable video library is available in the installed Windows app.",
-        variant: "destructive",
-      });
-      return;
-    }
-    if (!videoFolder.trim()) {
-      toast({
-        title: "Choose the video folder first",
-        description: "Select the PC folder that contains your video, then choose the video from the list.",
+        description: "Choose a reusable video from the installed Windows app.",
         variant: "destructive",
       });
       return;
     }
     setVideoBusy(true);
     try {
-      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video/files`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderPath: videoFolder.trim() }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The selected folder could not be read.");
-      const choices = Array.isArray(data.files)
-        ? data.files.filter((file: any): file is VideoFileChoice =>
-            typeof file?.filePath === "string" &&
-            typeof file?.fileName === "string" &&
-            Number.isFinite(file?.sizeBytes))
-        : [];
-      if (!choices.length) {
-        toast({
-          title: "No supported videos found",
-          description: "That folder has no MP4, MOV, M4V, 3GP, 3G2, WebM, or MKV files.",
-        });
-        return;
-      }
-      setVideoFileChoices(choices);
-      setVideoPickerOpen(true);
-    } catch (error: any) {
-      toast({
-        title: "Could not read video folder",
-        description: error?.message ?? "Check that the folder path is correct.",
-        variant: "destructive",
-      });
-    } finally {
-      setVideoBusy(false);
-    }
-  }, [isDesktopApp, toast, videoFolder]);
-
-  const saveSelectedVideo = useCallback(async (selectedFile: VideoFileChoice) => {
-    setVideoPickerOpen(false);
-    setVideoBusy(true);
-    const selectedDirectory = parentDirectoryOf(selectedFile.filePath);
-    if (selectedDirectory) setVideoFolder(selectedDirectory);
-    try {
+      const selection = await electronApi.openMediaFileDialog({ videoOnly: true });
+      if (selection?.canceled) return;
+      const filePath = typeof selection?.filePath === "string"
+        ? selection.filePath
+        : typeof selection?.files?.[0]?.filePath === "string"
+          ? selection.files[0].filePath
+          : "";
+      if (!filePath) throw new Error("The video file picker did not return a selected file.");
       const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filePath: selectedFile.filePath }),
+        body: JSON.stringify({ filePath }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The video could not be saved.");
@@ -209,24 +159,7 @@ export function GoogleChromeController() {
     } finally {
       setVideoBusy(false);
     }
-  }, [setAttachVideoEnabled, setVideoFolder, toast]);
-
-  const chooseVideoFolder = useCallback(async () => {
-    const electronApi = (window as any).electronAPI;
-    if (typeof electronApi?.openFolderDialog !== "function") return;
-    try {
-      const selection = await electronApi.openFolderDialog(videoFolder.trim() || undefined);
-      if (!selection?.canceled && typeof selection?.folder === "string") {
-        setVideoFolder(selection.folder);
-      }
-    } catch (error: any) {
-      toast({
-        title: "Could not select video folder",
-        description: error?.message ?? "The folder could not be selected.",
-        variant: "destructive",
-      });
-    }
-  }, [setVideoFolder, toast, videoFolder]);
+  }, [setAttachVideoEnabled, toast]);
 
   const removeSavedVideo = useCallback(async () => {
     setVideoBusy(true);
@@ -817,35 +750,16 @@ export function GoogleChromeController() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <Input
-                    value={videoFolder}
-                    onChange={event => setVideoFolder(event.target.value)}
-                    placeholder="Choose the folder containing your video"
-                    aria-label="Google Chrome video folder"
-                    disabled={videoBusy || chromeRunActive || hasScheduledRun}
-                    className="min-w-[240px] flex-1"
-                  />
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => void chooseVideoFolder()}
-                    disabled={!isDesktopApp || videoBusy || chromeRunActive || hasScheduledRun}
-                    data-testid="button-google-chrome-dm-choose-video-folder"
-                  >
-                    <FolderOpen className="mr-2 h-3.5 w-3.5" />
-                    Choose folder
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void loadVideoChoices()}
+                    onClick={() => void chooseAndSaveVideo()}
                     disabled={!isDesktopApp || videoBusy || chromeRunActive || hasScheduledRun}
                     data-testid="button-google-chrome-dm-choose-video"
                   >
                     <Paperclip className="mr-2 h-3.5 w-3.5" />
-                    {videoBusy ? "Loading…" : savedVideo ? "Replace saved video" : "Choose video"}
+                    {videoBusy ? "Choosing…" : savedVideo ? "Replace video" : "Choose video"}
                   </Button>
                   {savedVideo && (
                     <Button
@@ -862,7 +776,7 @@ export function GoogleChromeController() {
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Choose the folder containing your video, then select it from the list. The folder is remembered for next time. Maximum 25 MB. The original file is not changed.
+                  Choose one video file. Aura Farming keeps a local copy and reuses it for each new Send DMs message. Maximum 25 MB; the original file is not changed.
                 </p>
                 {(chromeRunActive || hasScheduledRun) && (
                   <p className="text-xs text-muted-foreground">Stop the active or scheduled run before changing video settings.</p>
@@ -923,39 +837,6 @@ export function GoogleChromeController() {
           </div>
           <div className="flex justify-end border-t pt-3 shrink-0">
             <Button onClick={() => setSettingsOpen(false)}>Done</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={videoPickerOpen} onOpenChange={setVideoPickerOpen}>
-        <DialogContent className="max-h-[80vh] max-w-xl overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>Choose a video from this folder</DialogTitle>
-          </DialogHeader>
-          <p className="break-all text-xs text-muted-foreground">{videoFolder}</p>
-          <div className="max-h-[55vh] space-y-2 overflow-y-auto">
-            {videoFileChoices.map(file => {
-              const withinLimit = file.sizeBytes > 0 && file.sizeBytes <= 25_000_000;
-              return (
-                <Button
-                  key={file.filePath}
-                  type="button"
-                  variant="outline"
-                  className="h-auto w-full justify-start whitespace-normal py-3 text-left"
-                  disabled={!withinLimit || videoBusy}
-                  onClick={() => void saveSelectedVideo(file)}
-                  data-testid="button-google-chrome-dm-select-video-file"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-all">{file.fileName}</span>
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      {formatVideoSize(file.sizeBytes)}
-                      {!withinLimit && " · must be over 0 and no more than 25 MB"}
-                    </span>
-                  </span>
-                </Button>
-              );
-            })}
           </div>
         </DialogContent>
       </Dialog>

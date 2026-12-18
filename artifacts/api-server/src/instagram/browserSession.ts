@@ -17,16 +17,15 @@ import { LEAKS_PAGE_HTML } from "./leaksPage";
 import {
   closeGoogleChromeDmChats,
   diagnoseGoogleChromeDmMessageTarget,
-  diagnoseGoogleChromeDmVideoFileInputs,
   findGoogleChromeDmAttachFileControl,
   findGoogleChromeDmControl,
   findGoogleChromeDmMessageButton,
-  findGoogleChromeDmVideoFileInput,
   inspectGoogleChromeDmSentVideo,
   inspectGoogleChromeDmVideoDraft,
   isGoogleChromeDmSignupControl,
   isGoogleChromeDmWhatsappControl,
 } from "./googleChromeDmControls";
+import { attachGoogleChromeDmVideo } from "./googleChromeDmFileChooser";
 import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import {
@@ -7230,31 +7229,25 @@ export async function runGoogleChromeDm(
           }
 
           let attachmentError = "";
-          await attachButtonHandle?.dispose().catch(() => {});
-          const videoInputHandle = await recipientPage.waitForFunction(
-            findGoogleChromeDmVideoFileInput,
-            { timeout: 8_000, polling: 100 },
-            composer,
-          ).catch(() => null);
-          const videoInput = videoInputHandle?.asElement();
-          if (!videoInput) {
-            const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmVideoFileInputs)
-              .catch(() => ({ error: "could not inspect file inputs" }));
-            attachmentError = `Messenger did not expose one unambiguous video file input (${JSON.stringify(diagnostics)}).`;
-            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: ${attachmentError}`, "browser");
-          }
           try {
-            if (!attachmentError && videoInput) {
-              log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: loading saved video "${attachedVideoFileName}" directly into Messenger's file input; not opening the Windows picker`, "browser");
-              await videoInput.uploadFile(options.videoPath);
-              log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: saved video loaded directly into Messenger's file input`, "browser");
-            }
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: clicking Messenger's live Attach Media control and selecting saved video "${attachedVideoFileName}"`, "browser");
+            await attachGoogleChromeDmVideo(
+              recipientPage,
+              attachButton,
+              options.videoPath,
+              (stage, details = {}) => {
+                log(
+                  `[googleChromeDm:${profileId}] ${expectedProfileKey}: video attachment macro ${stage}${Object.keys(details).length ? ` ${JSON.stringify(details)}` : ""}`,
+                  "browser",
+                );
+              },
+            );
           } catch (error: any) {
             attachmentError = String(error?.message ?? "The saved video could not be loaded into Messenger.")
               .replace(options.videoPath, "[saved video]");
-            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: direct video upload failed: ${attachmentError}`, "browser");
+            log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Attach Media file selection failed: ${attachmentError}`, "browser");
           } finally {
-            await videoInputHandle?.dispose().catch(() => {});
+            await attachButtonHandle?.dispose().catch(() => {});
           }
 
           if (!attachmentError) {
