@@ -1534,7 +1534,10 @@ globalThis.__chromeDmFixture = {
   windowSelection: "selected",
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
-    if (!stopped()) checkpointWaits.push(seconds);
+    if (!stopped()) {
+      checkpointWaits.push(seconds);
+      if (seconds === 10) events.push("post-message-wait");
+    }
   },
   reject,
   wait: async (seconds, stopped) => {
@@ -1626,7 +1629,7 @@ for (const stage of [
     line.includes(`Workflow render probe ${stage}:`) && line.includes('"taskDeltaMs"')),
   `record renderer workload at ${stage}`);
 }
-assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
+assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
 assert.equal(viewportScreenshotCount + chatScreenshotCount, 0, "the background-safe workflow does not request compositor screenshots");
 assert.equal(globalThis.__chromeDmFixture.pausedScreencastProfiles.size, 0, "resume browser streaming after the run exits");
 assert.equal(followersReturnCount - followersReturnsBefore, 0,
@@ -1641,10 +1644,12 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+assert.equal(checkpointWaits[2], 10,
+  "wait exactly 10 seconds after Message before starting composer checks");
+assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
-  "poll for the recipient composer for at most 30 seconds after the initial pause");
+  "poll for the recipient composer for at most 30 seconds after the fixed 10-second Message wait");
 assert.equal(editor.isConnected, false);
 assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 {
@@ -1732,7 +1737,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(withoutTesseract.sent, 1,
     "a Facebook DOM-confirmed empty chat can be typed into and sent without the Tesseract executable");
   assert.equal(sentMessageText, "Local fixture only", "the intended text was in the composer when Send was clicked");
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
   assert(!events.includes("chat-ocr"), "skip OCR entirely when Facebook confirms the chat is empty");
   screenshotOcrUnavailable = false;
   fixtureCandidates = [
@@ -2254,13 +2259,17 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-    "wait 5–10 randomized seconds after returning to the configured Followers URL");
+  assert.equal(checkpointWaits[2], 10,
+    "wait exactly 10 seconds after the first Message click");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
+    "wait 5–10 randomized seconds after returning to the configured Followers URL");
+  assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[4] >= 3 && checkpointWaits[4] <= 5,
+  assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert(checkpointWaits[5] >= 5 && checkpointWaits[5] <= 10,
+  assert.equal(checkpointWaits[6], 10,
+    "wait exactly 10 seconds after the second Message click");
+  assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
   assert(incremental.attemptedUrls[0].endsWith("id=910"));
@@ -2283,7 +2292,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve a detached Message button and use one fresh native click");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-detached", "message", "history", "composer", "send", "render", "close",
+    "navigate", "navigate", "message-detached", "message", "post-message-wait", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -2295,7 +2304,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve and retry a Message control with no clickable point");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-not-clickable", "message", "history", "composer", "send", "render", "close",
+    "navigate", "navigate", "message-not-clickable", "message", "post-message-wait", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -2307,7 +2316,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(delayed.sent, 1, "continue looking for the profile Message control after repeated timeouts");
   assert.equal(delayedMessageButtonWaits, 4);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
   messageButtonAvailableAfterTimeouts = 0;
 }
 {
@@ -2322,7 +2331,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(noComposer.attempted, 1, "skip only the profile whose composer never renders");
   assert.equal(noComposer.failed, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait"]);
   assert.equal(composerWaitTimeouts[0], 30_000,
     "bound the additional readiness polling window to 30 seconds");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
@@ -2351,8 +2360,8 @@ assert.equal(gaps.length, 1, "one random gap between two successful messages");
 assert(gaps[0].seconds >= 0.03 && gaps[0].seconds <= 0.05);
 assert(gaps[0].elapsed >= 29);
 assert.deepEqual(events, [
-  "navigate", "navigate", "message", "history", "composer", "send", "render", "close",
-  "navigate", "delay", "navigate", "message", "history", "composer", "send", "render", "close", "navigate",
+  "navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close",
+  "navigate", "delay", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close", "navigate",
 ]);
 fixtureCandidates = [
   { url: "https://www.facebook.com/profile.php?id=123", name: "Haven rose", photoUrl },
@@ -2506,7 +2515,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close", "navigate"],
+  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "close", "navigate"],
     "close the chat window opened for the skipped existing conversation");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes('User outcome "Haven rose"') && line.includes("SKIPPED — Facebook showed existing conversation messages")),

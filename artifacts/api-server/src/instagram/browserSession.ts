@@ -6869,7 +6869,13 @@ export async function runGoogleChromeDm(
           chatMayBeOpen = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          if (isStopped()) break;
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting exactly 10 seconds after Message before checking the composer`, "browser");
+          await waitForGoogleChromeDmCheckpoint(10, isStopped);
+          if (isStopped()) {
+            result.stopped = true;
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 10-second post-Message wait completed`, "browser");
           await captureWorkflowProbe("message-clicked", candidate.name);
         } catch (error: any) {
           stopChatNetworkTrace?.();
@@ -6975,11 +6981,11 @@ export async function runGoogleChromeDm(
         break;
       }
       log(
-        `[googleChromeDm:${profileId}] ${expectedProfileKey}: polling for the recipient's composer ` +
-        `for up to 30 seconds after the initial Message wait`,
+        `[googleChromeDm:${profileId}] ${expectedProfileKey}: starting composer detection with a 30-second timeout ` +
+        `after the 10-second post-Message wait`,
         "browser",
       );
-      emit("Checking for the selected user's chat; continuing as soon as its composer is ready (up to 30 more seconds).");
+      emit("The 10-second wait is complete; checking for the selected user's composer.");
       if (isStopped()) {
         result.stopped = true;
         break;

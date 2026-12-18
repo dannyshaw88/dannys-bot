@@ -84,3 +84,7 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - Facebook can open a recipient chat that explicitly says the person cannot access the chat until their next Messenger login, without rendering any composer. Detect the exact notice on the visible recipient chat panel before waiting for a composer, then close the panel/tab, mark only that user handled, and continue to the next user.
 - **Why:** the normal composer wait timed out on this Facebook notice and stopped the Google Chrome DM run.
 - **How to apply:** require both the unavailable-chat text and the recipient identity within a visible panel with its own close control; never send, and do not mistake it for an empty conversation.
+
+- In Google Chrome Send DMs, wait exactly 10 seconds after clicking the selected user's Message control before checking the composer. The separate 30-second upload wait starts only after the video is confirmed attached.
+- **Why:** the user explicitly requires this order and does not want lookup timeouts mistaken for media-upload delays.
+- **How to apply:** keep the 10-second settle and the 30-second post-attachment wait as separate, single waits; log selector timeouts as limits, not sleeps.
