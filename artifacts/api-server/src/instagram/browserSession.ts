@@ -1,5 +1,6 @@
 import type { Browser, Page } from "puppeteer";
 import type { ServerResponse } from "http";
+import { performance } from "node:perf_hooks";
 import https from "https";
 import WebSocket from "ws";
 import { generateTotp } from "./totp";
@@ -5493,10 +5494,14 @@ export async function runGoogleChromeDm(
   const waitAtRandomCheckpoint = async (minSeconds: number, maxSeconds: number, stage: string) => {
     const seconds = minSeconds + Math.random() * (maxSeconds - minSeconds);
     emit(`Waiting ${seconds.toFixed(1)} seconds ${stage} (randomized ${minSeconds}–${maxSeconds} seconds).`);
-    const waitStartedAt = Date.now();
+    const waitStartedAt = performance.now();
     await waitForGoogleChromeDmCheckpoint(seconds, isStopped);
+    const elapsedMs = Math.round(performance.now() - waitStartedAt);
+    const targetMs = seconds * 1000;
+    const completed = elapsedMs >= targetMs - 50;
+    const status = completed ? "completed" : isStopped() ? "interrupted by Stop" : "ended early";
     log(
-      `[googleChromeDm:${profileId}] Random wait ${stage} completed after ${Date.now() - waitStartedAt}ms ` +
+      `[googleChromeDm:${profileId}] Random wait ${stage} ${status} after ${elapsedMs}ms ` +
       `(target=${seconds.toFixed(2)}s, range=${minSeconds}-${maxSeconds}s).`,
       "browser",
     );
