@@ -45,6 +45,7 @@ import {
   clearGoogleChromeDmVideo,
   getGoogleChromeDmVideo,
   GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
+  listGoogleChromeDmVideoFiles,
   saveGoogleChromeDmVideo,
 } from "../instagram/googleChromeDmVideoLibrary";
 import {
@@ -5273,6 +5274,33 @@ export async function registerInstagramRoutes(
       sizeBytes: video?.sizeBytes ?? null,
       maxSizeBytes: GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
     });
+  });
+
+  app.post("/api/browser/:profileId/send-dms/video/files", async (req, res): Promise<void> => {
+    const profileId = Number(req.params.profileId);
+    if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      res.status(404).json({ ok: false, error: "Video attachments are only available for standalone Google Chrome." });
+      return;
+    }
+    if (!process.env.EB_IPC_PORT) {
+      res.status(400).json({ ok: false, error: "Choose videos from the installed Aura Farming desktop app." });
+      return;
+    }
+    const folderPath = typeof req.body?.folderPath === "string" ? req.body.folderPath.trim() : "";
+    if (!folderPath) {
+      res.status(400).json({ ok: false, error: "Choose the PC folder that contains your video first." });
+      return;
+    }
+    try {
+      const files = await listGoogleChromeDmVideoFiles(folderPath);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ok: true, files });
+    } catch (error: any) {
+      res.status(400).json({
+        ok: false,
+        error: String(error?.message ?? "The selected video folder could not be read.").slice(0, 300),
+      });
+    }
   });
 
   app.post("/api/browser/:profileId/send-dms/video", async (req, res): Promise<void> => {

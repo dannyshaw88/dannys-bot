@@ -26,6 +26,17 @@ try {
   await fs.writeFile(modulePath, buildResult.outputFiles[0].text);
   const library = await import(pathToFileURL(modulePath).href);
 
+  await fs.writeFile(path.join(sourceDir, "clip-10.mov"), Buffer.from("ten"));
+  await fs.writeFile(path.join(sourceDir, "clip-2.mp4"), Buffer.from("two"));
+  await fs.writeFile(path.join(sourceDir, "cover.jpg"), Buffer.from("not a video"));
+  await fs.mkdir(path.join(sourceDir, "nested"), { recursive: true });
+  await fs.writeFile(path.join(sourceDir, "nested", "hidden.mp4"), Buffer.from("nested"));
+  const listed = await library.listGoogleChromeDmVideoFiles(sourceDir);
+  assert.deepEqual(listed.map(file => file.fileName), ["clip-2.mp4", "clip-10.mov"],
+    "the selected folder lists supported video files in natural order without descending into subfolders");
+  await assert.rejects(library.listGoogleChromeDmVideoFiles("relative-folder"), /absolute PC folder path/);
+  await assert.rejects(library.listGoogleChromeDmVideoFiles(path.join(root, "missing")), /folder is not available/);
+
   const sourcePath = path.join(sourceDir, "repeat-me.mp4");
   await fs.writeFile(sourcePath, Buffer.from("video bytes"));
   const saved = await library.saveGoogleChromeDmVideo(sourcePath);

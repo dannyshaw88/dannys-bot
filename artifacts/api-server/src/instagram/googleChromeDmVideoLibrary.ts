@@ -14,6 +14,8 @@ export type GoogleChromeDmVideo = {
   sizeBytes: number;
 };
 
+export type GoogleChromeDmVideoFile = GoogleChromeDmVideo;
+
 type StoredVideoMetadata = {
   storedFileName: string;
   fileName: string;
@@ -56,6 +58,31 @@ export function getGoogleChromeDmVideo(): GoogleChromeDmVideo | null {
   } catch {
     return null;
   }
+}
+
+export async function listGoogleChromeDmVideoFiles(folderPath: string): Promise<GoogleChromeDmVideoFile[]> {
+  if (!path.isAbsolute(folderPath)) {
+    throw new Error("Choose an absolute PC folder path.");
+  }
+  const folderStat = await fs.promises.stat(folderPath).catch(() => null);
+  if (!folderStat?.isDirectory()) {
+    throw new Error("The selected video folder is not available.");
+  }
+
+  const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
+  const files = await Promise.all(entries.map(async entry => {
+    if (!entry.isFile() || !ALLOWED_VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+      return null;
+    }
+    const filePath = path.join(folderPath, entry.name);
+    const stat = await fs.promises.stat(filePath).catch(() => null);
+    if (!stat?.isFile()) return null;
+    return { filePath, fileName: entry.name, sizeBytes: stat.size };
+  }));
+
+  return files
+    .filter((file): file is GoogleChromeDmVideoFile => file !== null)
+    .sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 export async function saveGoogleChromeDmVideo(sourcePath: string): Promise<GoogleChromeDmVideo> {

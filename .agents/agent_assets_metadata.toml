@@ -617,3 +617,17 @@ mtime_ms = 1797546425166
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/7070d214-5001-4660-8501-b224b3267b44/a76a2a37-d26b-47c8-b54e-53668395adbf"
 storage_version_token = "1797546454654270"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zYfEF74Nm6xhQZzza-VIz"
+uri = "file://generated-artifacts/google-chrome-video-folder-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome video-folder hot patch"
+description = "Windows patch for selecting a PC folder and choosing a supported video from its file list. No README is included."
+logical_id = "d8530576-1e76-43ec-88aa-4a70f8a3c67e"
+content_hash = "sha256:3a423313d74d6ebc754024a29e538a5186e0b5d69673a46ab323a9d687191032"
+size = 11427376
+mtime_ms = 1797590096428
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d8530576-1e76-43ec-88aa-4a70f8a3c67e/609f06a8-350b-4d67-935d-9100437af746"
+storage_version_token = "1797590144768516"
+content_type = "application/octet-stream"
