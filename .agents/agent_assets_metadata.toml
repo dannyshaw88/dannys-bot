@@ -631,3 +631,17 @@ mtime_ms = 1797590096428
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d8530576-1e76-43ec-88aa-4a70f8a3c67e/609f06a8-350b-4d67-935d-9100437af746"
 storage_version_token = "1797590144768516"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "D6y4NCjmYZ6e4WQk5O3we"
+uri = "file://generated-artifacts/google-chrome-video-chooser-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome video attachment hot patch"
+description = "API-only fix for the file-chooser cleanup failure shown in the latest Send DMs log. Contains one replacement index.mjs and no README."
+logical_id = "2e54c169-a1bb-4a73-a3ac-93eef0153b0f"
+content_hash = "sha256:64c358bd7269126b65023c55cac1f0fd0a81b5b578634cefb0b0fcafde517dbe"
+size = 2065789
+mtime_ms = 1797592144233
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2e54c169-a1bb-4a73-a3ac-93eef0153b0f/e9b00fba-ae66-4d38-a82a-bcd4ddc43dbb"
+storage_version_token = "1797592354955423"
+content_type = "application/octet-stream"
