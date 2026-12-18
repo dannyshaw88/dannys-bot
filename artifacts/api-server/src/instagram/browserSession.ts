@@ -1,6 +1,5 @@
 import type { Browser, Page } from "puppeteer";
 import type { ServerResponse } from "http";
-import { performance } from "node:perf_hooks";
 import https from "https";
 import WebSocket from "ws";
 import { generateTotp } from "./totp";
@@ -27,7 +26,7 @@ import {
   isGoogleChromeDmWhatsappControl,
 } from "./googleChromeDmControls";
 import { attachGoogleChromeDmVideo } from "./googleChromeDmFileChooser";
-import { waitForGoogleChromeDmDelay } from "./googleChromeDmDelay";
+import { waitForGoogleChromeDmDelay, type GoogleChromeDmDelayResult } from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import {
   captureGoogleChromeDmFollowersScroll,
@@ -5233,8 +5232,11 @@ export function releaseGoogleChromeDmRun(profileId: number, run: { stopped: bool
   if (activeGoogleChromeDmRuns.get(profileId) === run) activeGoogleChromeDmRuns.delete(profileId);
 }
 
-async function waitForGoogleChromeDmCheckpoint(seconds: number, isStopped: () => boolean): Promise<void> {
-  await waitForGoogleChromeDmDelay(seconds, isStopped);
+async function waitForGoogleChromeDmCheckpoint(
+  seconds: number,
+  isStopped: () => boolean,
+): Promise<GoogleChromeDmDelayResult> {
+  return waitForGoogleChromeDmDelay(seconds, isStopped);
 }
 
 export function stopGoogleChromeDmRun(profileId: number): boolean {
@@ -5494,15 +5496,18 @@ export async function runGoogleChromeDm(
   const waitAtRandomCheckpoint = async (minSeconds: number, maxSeconds: number, stage: string) => {
     const seconds = minSeconds + Math.random() * (maxSeconds - minSeconds);
     emit(`Waiting ${seconds.toFixed(1)} seconds ${stage} (randomized ${minSeconds}–${maxSeconds} seconds).`);
-    const waitStartedAt = performance.now();
-    await waitForGoogleChromeDmCheckpoint(seconds, isStopped);
-    const elapsedMs = Math.round(performance.now() - waitStartedAt);
+    const delayResult = await waitForGoogleChromeDmCheckpoint(seconds, isStopped);
+    const elapsedMs = Math.round(delayResult.elapsedMs);
     const targetMs = seconds * 1000;
     const completed = elapsedMs >= targetMs - 50;
-    const status = completed ? "completed" : isStopped() ? "interrupted by Stop" : "ended early";
+    const status = delayResult.interrupted
+      ? "interrupted by Stop"
+      : completed
+        ? "completed"
+        : "ended early";
     log(
       `[googleChromeDm:${profileId}] Random wait ${stage} ${status} after ${elapsedMs}ms ` +
-      `(target=${seconds.toFixed(2)}s, range=${minSeconds}-${maxSeconds}s).`,
+      `(target=${seconds.toFixed(2)}s, range=${minSeconds}-${maxSeconds}s, timerSlices=${delayResult.timerSlices}).`,
       "browser",
     );
     if (isStopped()) result.stopped = true;

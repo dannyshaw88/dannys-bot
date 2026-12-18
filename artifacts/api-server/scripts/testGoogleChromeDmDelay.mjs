@@ -13,31 +13,43 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(result.outputFiles[
 const { waitForGoogleChromeDmDelay } = await import(moduleUrl);
 
 const originalDateNow = Date.now;
+const originalSetTimeout = globalThis.setTimeout;
 let wallClockCalls = 0;
 Date.now = () => {
   wallClockCalls++;
   return originalDateNow() + wallClockCalls * 5_000;
 };
-const monotonicStart = performance.now();
+let timerCalls = 0;
+globalThis.setTimeout = (callback, _delay, ...args) => {
+  timerCalls++;
+  return originalSetTimeout(callback, 1, ...args);
+};
+const monotonicStart = process.hrtime.bigint();
+let delayResult;
 try {
-  await waitForGoogleChromeDmDelay(0.18, () => false);
+  delayResult = await waitForGoogleChromeDmDelay(0.18, () => false);
 } finally {
   Date.now = originalDateNow;
+  globalThis.setTimeout = originalSetTimeout;
 }
-const elapsedMs = performance.now() - monotonicStart;
+const elapsedMs = Number(process.hrtime.bigint() - monotonicStart) / 1_000_000;
 assert.ok(elapsedMs >= 160, `wait ended too early after ${elapsedMs.toFixed(0)}ms`);
 assert.ok(elapsedMs < 1_000, `short wait took too long (${elapsedMs.toFixed(0)}ms)`);
 assert.equal(wallClockCalls, 0, "wait duration must not depend on the adjustable system clock");
+assert.ok(timerCalls > 50, `expected early timer callbacks to be measured, got ${timerCalls}`);
+assert.ok(delayResult.timerSlices > 50, `expected repeated timer slices, got ${delayResult.timerSlices}`);
+assert.equal(delayResult.interrupted, false);
+assert.ok(delayResult.elapsedMs >= 160, `reported wait ended too early after ${delayResult.elapsedMs.toFixed(0)}ms`);
 
 let stopped = false;
-const stopTimer = setTimeout(() => { stopped = true; }, 80);
-const stopStart = performance.now();
+const stopTimer = originalSetTimeout(() => { stopped = true; }, 80);
+const stopStart = process.hrtime.bigint();
 await waitForGoogleChromeDmDelay(2, () => stopped);
-clearTimeout(stopTimer);
-const stopElapsedMs = performance.now() - stopStart;
+originalSetTimeout.clearTimeout?.(stopTimer);
+const stopElapsedMs = Number(process.hrtime.bigint() - stopStart) / 1_000_000;
 assert.ok(stopElapsedMs >= 60 && stopElapsedMs < 350,
   `Stop should interrupt a long wait promptly, elapsed=${stopElapsedMs.toFixed(0)}ms`);
 
 console.log(
-  `PASS: delay uses monotonic elapsed time (${elapsedMs.toFixed(0)}ms) and remains responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
+  `PASS: delay uses process.hrtime (${elapsedMs.toFixed(0)}ms, ${timerCalls} timer slices) and remains responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
 );
