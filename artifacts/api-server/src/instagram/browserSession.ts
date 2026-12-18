@@ -21,6 +21,7 @@ import {
   findGoogleChromeDmControl,
   findGoogleChromeDmMessageButton,
   inspectGoogleChromeDmSentVideo,
+  inspectGoogleChromeDmVideoDraft,
   isGoogleChromeDmSignupControl,
   isGoogleChromeDmWhatsappControl,
 } from "./googleChromeDmControls";
@@ -6854,7 +6855,7 @@ export async function runGoogleChromeDm(
           chatMayBeOpen = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          await waitAtRandomCheckpoint(10, 15, "after clicking Message");
+          await waitAtRandomCheckpoint(5, 10, "after clicking Message");
           if (isStopped()) break;
           await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
@@ -6933,23 +6934,19 @@ export async function runGoogleChromeDm(
           const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
             .replace(/\s+/g, " ").trim().toLowerCase();
           const main = doc?.querySelector("main,[role='main']");
-          const visibleMessages = (Array.from(doc?.querySelectorAll("button,[role='button']") ?? []) as any[])
+          const messageCount = main ? (Array.from(main.querySelectorAll("button,[role='button']")) as any[])
             .filter(button => {
               const rect = button.getBoundingClientRect();
               const style = styleOf(button);
               if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
               return [button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText]
                 .filter(Boolean).some((label: string) => /^message$/i.test(label.replace(/\s+/g, " ").trim()));
-            });
-          const messageCountInMain = main
-            ? visibleMessages.filter(button => main.contains(button)).length
-            : null;
+            }).length : 0;
           return {
             readyState: doc?.readyState ?? "unknown",
             hasMain: !!main,
             profileNameMatched: !!main && normalize(main.innerText || "").includes(normalize(expectedName)),
-            visibleMessageButtons: visibleMessages.length,
-            visibleMessageButtonsInMain: messageCountInMain,
+            visibleMessageButtons: messageCount,
           };
         }, candidate.name).catch(() => null);
         const lookupElapsed = Date.now() - messageButtonWaitStartedAt;
@@ -7268,6 +7265,19 @@ export async function runGoogleChromeDm(
               if (!composer) attachmentError = "The recipient's composer was not usable after video selection.";
             }
           }
+          if (!attachmentError) {
+            const videoDraftHandle = await recipientPage.waitForFunction(
+              inspectGoogleChromeDmVideoDraft,
+              { timeout: 15_000, polling: 200 },
+              composer,
+              attachedVideoFileName,
+            ).catch(() => null);
+            const videoDraftSelected = videoDraftHandle
+              ? await videoDraftHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+              : false;
+            await videoDraftHandle?.dispose().catch(() => {});
+            if (!videoDraftSelected) attachmentError = "Facebook did not confirm the selected video in the recipient's composer.";
+          }
           if (attachmentError) {
             result.failed++;
             logUserOutcome(
@@ -7280,7 +7290,7 @@ export async function runGoogleChromeDm(
             emit(`${attachmentError} Nothing was sent to this recipient.`, "fail");
             break;
           }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: selected video; continuing to the matching Send control`, "browser");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
         }
 
         if (message) {
@@ -7347,8 +7357,27 @@ export async function runGoogleChromeDm(
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
         }
 
+        if (options.videoPath) {
+          const videoStillSelected = await recipientPage.evaluate(
+            inspectGoogleChromeDmVideoDraft,
+            composer,
+            attachedVideoFileName,
+          ).then((value: unknown) => value === true).catch(() => false);
+          if (!videoStillSelected) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The video was no longer present in the composer; nothing was sent.",
+              "fail",
+            );
+            emit("The selected video disappeared before Send; no message was sent.", "fail");
+            break;
+          }
+        }
+
         const sendButtonHandle = await recipientPage.waitForFunction(
-          findGoogleChromeDmControl, { timeout: 15_000, polling: 100 }, composer, "send",
+          findGoogleChromeDmControl, { timeout: 5_000, polling: 100 }, composer, "send",
         ).catch(() => null);
         const sendElement = sendButtonHandle?.asElement();
         if (!sendElement) {
@@ -7363,7 +7392,6 @@ export async function runGoogleChromeDm(
           emit("No unambiguous Send button was found in the selected user's conversation.");
           break;
         }
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: exact Send control found in the recipient's composer`, "browser");
         if (isStopped()) {
           result.stopped = true;
           logUserOutcome(candidate, "STOPPED", "Stop was pressed before the Send button was clicked; no message was sent.", "stop");
@@ -7381,8 +7409,7 @@ export async function runGoogleChromeDm(
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before Send`, "browser");
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: clicking Send in the matching conversation`, "browser");
         sendMayHaveBeenTriggered = true;
-        await sendElement.click({ delay: 100 });
-        log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Send mouse click dispatched`, "browser");
+        await sendElement.click();
         await captureWorkflowProbe("send-clicked");
         await sendButtonHandle!.dispose();
 

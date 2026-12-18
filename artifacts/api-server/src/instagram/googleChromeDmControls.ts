@@ -5,48 +5,29 @@
 export function findGoogleChromeDmControl(element: any, action: "send" | "close"): any {
   const getStyle = (globalThis as any).getComputedStyle;
   const visible = (node: any) => {
-    if (!node || typeof node.getBoundingClientRect !== "function") return false;
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
   const editors = "[contenteditable='true'][role='textbox'],textarea";
-  const labelsOf = (button: any) => {
-    const nodes = [
-      button,
-      ...Array.from(button.querySelectorAll?.("[aria-label],[title],[data-tooltip-content]") ?? []) as any[],
-    ];
-    return nodes.flatMap(node => [
-      node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
-      node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
-    ]).filter(Boolean).map((label: unknown) => String(label).replace(/\s+/g, " ").trim());
-  };
-  const isAttachmentControl = (button: any) => labelsOf(button)
-    .some(label => /\battach\b/i.test(label) && /\bfiles?\b/i.test(label));
   let container = element.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
-    const panelEditors = (Array.from(container.querySelectorAll(editors)) as any[]).filter(visible);
-    if (!panelEditors.includes(element)) continue;
-    const hasOtherEditor = panelEditors.some(node => node !== element);
-    const controls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+    // Do not escape into a shared container holding another chat or composer.
+    if (Array.from(container.querySelectorAll(editors)).some(node => node !== element && visible(node))) return null;
+    const matches = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
       .filter(button => {
         if (!visible(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return false;
-        return labelsOf(button).some(label => action === "send"
+        const labels = [
+          button.getAttribute("aria-label"), button.getAttribute("title"),
+          button.getAttribute("data-tooltip-content"), button.innerText,
+        ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
+        return labels.some(label => action === "send"
           ? /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i.test(label)
           : /^close (?:chat|conversation)(?: with .+)?$/i.test(label));
       });
-    if (controls.length > 1) return null;
-    if (controls.length === 1) {
-      // A second visible editor can belong to Facebook's recipient/header UI.
-      // When present, only trust Send if this same surface has one Attach File
-      // control, tying the Send button to the composer we just attached to.
-      if (hasOtherEditor && (action !== "send" ||
-          (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
-            .filter(button => visible(button) && isAttachmentControl(button)).length !== 1)) return null;
-      return controls[0];
-    }
-    if (hasOtherEditor) return null;
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return null;
   }
   return null;
 }
@@ -91,7 +72,30 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Confirm a video is visible in chat history, not in the message composer. */
+/** Verify the selected video input belongs to the still-live recipient composer. */
+export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName: string): boolean {
+  const doc = (globalThis as any).document;
+  const getStyle = (globalThis as any).getComputedStyle;
+  if (!doc || !composer?.isConnected) return false;
+  const editors = (Array.from(doc.querySelectorAll(
+    "[contenteditable='true'][role='textbox'],textarea",
+  )) as any[]).filter((node: any) => {
+    const rect = node.getBoundingClientRect();
+    const style = getStyle(node);
+    return rect.width > 0 && rect.height > 0 &&
+      style.visibility !== "hidden" && style.display !== "none";
+  });
+  if (editors.length !== 1 || editors[0] !== composer) return false;
+  const expected = String(expectedFileName ?? "").trim().toLowerCase();
+  if (!expected) return false;
+  const matchingInputs = (Array.from(doc.querySelectorAll("input[type='file']")) as any[])
+    .filter(input => Array.from(input.files ?? []).some((file: any) =>
+      String(file?.name ?? "").toLowerCase() === expected,
+    ));
+  return matchingInputs.length === 1;
+}
+
+/** Confirm a sent video is visible in the same chat whose composer is still open. */
 export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
@@ -107,32 +111,6 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[]).filter(visible);
   if (editors.length !== 1) return false;
   const editor = editors[0];
-  const composerControl = (button: any) => {
-    if (!visible(button)) return false;
-    const labels = [
-      button.getAttribute("aria-label"), button.getAttribute("title"),
-      button.getAttribute("data-tooltip-content"), button.innerText, button.textContent,
-    ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
-    return labels.some(label =>
-      /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i.test(label) ||
-      (/\battach\b/i.test(label) && /\bfiles?\b/i.test(label)),
-    );
-  };
-  let composerSurface: any = null;
-  let surfaceContainer = editor.parentElement;
-  for (let depth = 0; surfaceContainer && depth < 12; depth++, surfaceContainer = surfaceContainer.parentElement) {
-    if (typeof surfaceContainer.querySelectorAll !== "function") break;
-    const surfaceEditors = (Array.from(surfaceContainer.querySelectorAll(editorSelector)) as any[]).filter(visible);
-    if (surfaceEditors.some(node => node !== editor)) break;
-    if (surfaceEditors.length !== 1 || surfaceEditors[0] !== editor) continue;
-    const controls = (Array.from(surfaceContainer.querySelectorAll("button,[role='button']")) as any[])
-      .filter(composerControl);
-    if (controls.length) {
-      composerSurface = surfaceContainer;
-      break;
-    }
-  }
-  if (!composerSurface) return false;
   let panel: any = null;
   let container = editor.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
@@ -156,12 +134,12 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const expected = String(expectedFileName ?? "").trim().toLowerCase();
   if (expected) {
     const textNodes = (Array.from(panel.querySelectorAll("div,span,p,li,a,[role='img'],[aria-label],[title]")) as any[]);
-    if (textNodes.some(node => visible(node) && !composerSurface.contains(node) && [
+    if (textNodes.some(node => visible(node) && [
       node.innerText, node.textContent, node.getAttribute("aria-label"), node.getAttribute("title"),
     ].filter(Boolean).some((value: string) => value.toLowerCase().includes(expected)))) return true;
   }
   return (Array.from(panel.querySelectorAll("video")) as any[])
-    .some(node => visible(node) && !composerSurface.contains(node));
+    .some(visible);
 }
 
 /** Find the exact, live Message button; colour and position are not identifiers. */
@@ -170,6 +148,7 @@ export function findGoogleChromeDmMessageButton(): any {
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
   const controls = "button,[role='button']";
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
@@ -181,32 +160,17 @@ export function findGoogleChromeDmMessageButton(): any {
     node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
     node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
   ].filter(Boolean).some((value: unknown) => /^message$/i.test(String(value).replace(/\s+/g, " ").trim()));
-  const editorSelector = "[contenteditable='true'][role='textbox'],textarea";
-  const visibleEditors = (Array.from(doc.querySelectorAll(editorSelector)) as any[])
-    .filter(node => typeof node.getBoundingClientRect === "function" && visible(node));
-  const openChatPanels: any[] = [];
-  for (const editor of visibleEditors) {
-    let container = editor.parentElement;
+  // A control inside an already-open chat belongs to that chat, not to the profile
+  // whose page is being read.
+  const insideOpenChat = (node: any) => {
+    let container = node?.parentElement;
     for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
       if (typeof container.querySelectorAll !== "function") continue;
-      const panelEditors = (Array.from(container.querySelectorAll(editorSelector)) as any[])
-        .filter(node => typeof node.getBoundingClientRect === "function" && visible(node));
-      if (panelEditors.some(node => node !== editor)) break;
-      const closeControls = (Array.from(container.querySelectorAll(controls)) as any[])
-        .filter(button => [
-          button.getAttribute?.("aria-label"), button.getAttribute?.("title"),
-          button.getAttribute?.("data-tooltip-content"), button.innerText,
-        ].filter(Boolean).some((label: string) =>
-          /^close (?:chat|conversation)(?: with .+)?$/i.test(label.replace(/\s+/g, " ").trim()),
-        ));
-      if (closeControls.length === 1) {
-        openChatPanels.push(container);
-        break;
-      }
-      if (closeControls.length > 1) break;
+      if ((Array.from(container.querySelectorAll(editors)) as any[]).some(editor =>
+        typeof editor.getBoundingClientRect === "function" && visible(editor))) return true;
     }
-  }
-  const insideOpenChat = (node: any) => openChatPanels.some(panel => panel.contains?.(node));
+    return false;
+  };
   const main = typeof doc?.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
   const messageControls = (Array.from(doc.querySelectorAll(controls)) as any[])
     .filter(node => typeof node.getBoundingClientRect === "function" && visible(node) &&

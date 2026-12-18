@@ -231,4 +231,3 @@ The server debug export records UiAutomator2 input and execution timing, but not
 - Do not skip any file during imports — every file matters for git
 - Never push to GitHub unless the user explicitly says to
 - Keep progress updates minimal; do the work first and provide a concise overview at the end
-- When the user asks to revert the latest patch, revert that patch before pursuing related debugging; do not substitute a different fix

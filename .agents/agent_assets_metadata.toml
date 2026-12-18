@@ -673,17 +673,3 @@ mtime_ms = 1797594390392
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c646ae50-64d8-4c20-b4d2-c08d4f10f6d1/b1832241-e968-4b02-866a-916222920bfa"
 storage_version_token = "1797594445787486"
 content_type = "application/octet-stream"
-
-[[outputs]]
-id = "VGbVVQie49PQYertQPhV6"
-uri = "file://generated-artifacts/google-chrome-message-button-hotpatch.zip"
-type = "unspecified"
-title = "Google Chrome video-send hot patch"
-description = "API-only bundle. Fully exit Aura Farming, back up and replace resources/app/dist/server/index.mjs, then restart Aura Farming."
-logical_id = "2a419d4c-7ee8-48db-ad2c-6d905b0e109c"
-content_hash = "sha256:e543557199d4abaf00c1b9160fa9af80166971ef5637cc39002e017de9a4c2b0"
-size = 2066385
-mtime_ms = 1797635111373
-storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2a419d4c-7ee8-48db-ad2c-6d905b0e109c/519bfe02-e852-4ae9-9a4c-e4454b95ead5"
-storage_version_token = "1797635133306363"
-content_type = "application/octet-stream"

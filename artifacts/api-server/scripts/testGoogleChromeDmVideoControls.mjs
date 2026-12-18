@@ -8,12 +8,6 @@ const browserSessionSource = await fs.readFile(
 );
 assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
-assert.match(browserSessionSource, /findGoogleChromeDmControl, \{ timeout: 15_000, polling: 100 \}, composer, "send"/,
-  "wait for Send in the selected recipient's composer after video selection");
-assert.match(browserSessionSource, /sendElement\.click\(\{ delay: 100 \}\)/,
-  "dispatch a deliberate mouse click on the located Send control");
-assert.doesNotMatch(browserSessionSource, /inspectGoogleChromeDmVideoDraft/,
-  "video readiness checks must not stop the required Send click");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -28,13 +22,13 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text
 const controls = await import(moduleUrl);
 const {
   findGoogleChromeDmAttachFileControl,
-  findGoogleChromeDmControl,
   inspectGoogleChromeDmSentVideo,
+  inspectGoogleChromeDmVideoDraft,
 } = controls;
 for (const fn of [
   findGoogleChromeDmAttachFileControl,
-  findGoogleChromeDmControl,
   inspectGoogleChromeDmSentVideo,
+  inspectGoogleChromeDmVideoDraft,
 ]) {
   assert.equal(typeof new Function(`return (${fn.toString()})`)(), "function",
     "page-evaluated functions must remain self-contained after serialization");
@@ -100,7 +94,6 @@ const visibleStyle = { display: "block", visibility: "visible" };
 const makeNode = (labels = {}) => ({
   disabled: false,
   isConnected: true,
-  tagName: "DIV",
   innerText: "",
   textContent: "",
   style: visibleStyle,
@@ -148,68 +141,38 @@ try {
   assert.equal(findGoogleChromeDmAttachFileControl(composer), false,
     "do not choose an ambiguous attachment button");
 
-  const sendButton = makeNode();
-  const sendTooltip = makeNode({ title: "Press Enter to send" });
-  sendButton.querySelectorAll = selector => selector === "[aria-label],[title],[data-tooltip-content]"
-    ? [sendTooltip] : [];
-  const attachButton = makeNode({ "aria-label": "Attach a file" });
-  const secondaryEditor = makeNode();
-  const sendSurface = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer, secondaryEditor]
-      : selector === "button,[role='button']" ? [sendButton, attachButton] : [],
-  };
-  composer.parentElement = sendSurface;
-  assert.equal(findGoogleChromeDmControl(composer, "send"), sendButton,
-    "find the Send tooltip nested inside its button even with Facebook's extra visible editor");
-  sendSurface.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-    ? [composer, secondaryEditor]
-    : selector === "button,[role='button']"
-      ? [sendButton, attachButton, makeNode({ title: "Attach a file" })] : [];
-  assert.equal(findGoogleChromeDmControl(composer, "send"), null,
-    "do not guess between ambiguous Attach controls when another editor is visible");
-
-  const close = makeNode({ "aria-label": "Close chat" });
-  const sentSend = makeNode({ "aria-label": "Send" });
-  const sentAttach = makeNode({ "aria-label": "Attach a file" });
-  const draftVideo = makeNode();
-  draftVideo.tagName = "VIDEO";
-  const outgoingVideo = makeNode();
-  outgoingVideo.tagName = "VIDEO";
-  const footer = {
-    parentElement: null,
+  const selectedFile = { name: "repeat-me.mp4" };
+  const fileInput = { files: [selectedFile] };
+  globalThis.document = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer]
-      : selector === "button,[role='button']" ? [sentSend, sentAttach] : [],
-    contains: node => [composer, sentSend, sentAttach, draftVideo].includes(node),
+      : selector === "input[type='file']"
+        ? [fileInput]
+        : [],
   };
-  const panelVideoNodes = [draftVideo];
-  const chatPanel = {
-    querySelectorAll: selector => {
-      if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-      if (selector === "button,[role='button']") return [close, sentSend, sentAttach];
-      if (selector.startsWith("div,span,p,a")) return [];
-      if (selector === "video") return panelVideoNodes;
-      return [];
-    },
-  };
-  footer.parentElement = chatPanel;
-  composer.parentElement = footer;
-  globalThis.document = { querySelectorAll: () => [composer] };
-  assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
-    "a video still attached beside the Send control is not a sent message");
-  panelVideoNodes.push(outgoingVideo);
-  assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), true,
-    "confirm the outgoing video outside the composer");
-  panelVideoNodes.splice(0);
-  chatPanel.querySelectorAll = selector => {
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
+
+  const close = makeNode({ "aria-label": "Close chat" });
+  const video = makeNode();
+  panel.querySelectorAll = selector => {
     if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-    if (selector === "button,[role='button']") return [close, sentSend, sentAttach];
+    if (selector === "button,[role='button']") return [close];
+    if (selector.startsWith("div,span,p,a")) return [];
+    if (selector === "video") return [video];
+    return [];
+  };
+  globalThis.document = { querySelectorAll: () => [composer] };
+  assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), true,
+    "confirm a video element inside the same chat panel");
+  panel.querySelectorAll = selector => {
+    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
+    if (selector === "button,[role='button']") return [close];
     return [];
   };
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
     "do not confirm a sent video when no attachment is rendered");
-  console.log("PASS: Google Chrome clicks Send after file selection without auto-closing on the draft preview.");
+  console.log("PASS: Google Chrome locates the recipient's file control and confirms selected/sent video state.");
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;
