@@ -673,3 +673,17 @@ mtime_ms = 1797594390392
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c646ae50-64d8-4c20-b4d2-c08d4f10f6d1/b1832241-e968-4b02-866a-916222920bfa"
 storage_version_token = "1797594445787486"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "TkfH-0PuuFB8e-r7SgA42"
+uri = "file://generated-artifacts/google-chrome-send-dms-send-button-fix.zip"
+type = "unspecified"
+title = "Google Chrome Send DMs hot patch"
+description = "Fixes video-draft verification so Send can continue after Facebook clears its file input."
+logical_id = "ec5f4c6a-5ab4-4486-87a5-d6e970fc3b3f"
+content_hash = "sha256:6cfd8777e90696c4e805907520f0daf77a4d8c1f3cef961198b686042d65123a"
+size = 2066524
+mtime_ms = 1797605568371
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ec5f4c6a-5ab4-4486-87a5-d6e970fc3b3f/2a14df24-7aec-4f2e-b421-d41d5e1951fa"
+storage_version_token = "1797605592969692"
+content_type = "application/octet-stream"

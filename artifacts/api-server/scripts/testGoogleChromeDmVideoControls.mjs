@@ -143,6 +143,16 @@ try {
 
   const selectedFile = { name: "repeat-me.mp4" };
   const fileInput = { files: [selectedFile] };
+  const closeButton = makeNode({ "aria-label": "Close chat" });
+  const preview = makeNode();
+  composer.getBoundingClientRect = () => ({ left: 0, right: 300, top: 460, bottom: 490, width: 300, height: 30 });
+  preview.getBoundingClientRect = () => ({ left: 20, right: 100, top: 370, bottom: 450, width: 80, height: 80 });
+  panel.querySelectorAll = selector => {
+    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
+    if (selector === "button,[role='button']") return [closeButton];
+    if (selector === "img,video,[role='img']") return [preview];
+    return [];
+  };
   globalThis.document = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer]
@@ -152,6 +162,18 @@ try {
   };
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
+  globalThis.document = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "input[type='file']"
+        ? [{ files: [] }]
+        : [],
+  };
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
+    "confirm Facebook's rendered attachment preview after it clears the file input");
+  preview.getBoundingClientRect = () => ({ left: 20, right: 100, top: 50, bottom: 100, width: 80, height: 80 });
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), false,
+    "do not mistake a distant profile/chat image for the queued attachment");
 
   const close = makeNode({ "aria-label": "Close chat" });
   const video = makeNode();
