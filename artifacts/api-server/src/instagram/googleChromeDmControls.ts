@@ -91,7 +91,7 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Confirm a video is visible in the same chat whose composer is still open. */
+/** Confirm a video is visible in chat history, not in the message composer. */
 export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
@@ -107,6 +107,32 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[]).filter(visible);
   if (editors.length !== 1) return false;
   const editor = editors[0];
+  const composerControl = (button: any) => {
+    if (!visible(button)) return false;
+    const labels = [
+      button.getAttribute("aria-label"), button.getAttribute("title"),
+      button.getAttribute("data-tooltip-content"), button.innerText, button.textContent,
+    ].filter(Boolean).map((label: string) => label.replace(/\s+/g, " ").trim());
+    return labels.some(label =>
+      /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i.test(label) ||
+      (/\battach\b/i.test(label) && /\bfiles?\b/i.test(label)),
+    );
+  };
+  let composerSurface: any = null;
+  let surfaceContainer = editor.parentElement;
+  for (let depth = 0; surfaceContainer && depth < 12; depth++, surfaceContainer = surfaceContainer.parentElement) {
+    if (typeof surfaceContainer.querySelectorAll !== "function") break;
+    const surfaceEditors = (Array.from(surfaceContainer.querySelectorAll(editorSelector)) as any[]).filter(visible);
+    if (surfaceEditors.some(node => node !== editor)) break;
+    if (surfaceEditors.length !== 1 || surfaceEditors[0] !== editor) continue;
+    const controls = (Array.from(surfaceContainer.querySelectorAll("button,[role='button']")) as any[])
+      .filter(composerControl);
+    if (controls.length) {
+      composerSurface = surfaceContainer;
+      break;
+    }
+  }
+  if (!composerSurface) return false;
   let panel: any = null;
   let container = editor.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
@@ -130,12 +156,12 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const expected = String(expectedFileName ?? "").trim().toLowerCase();
   if (expected) {
     const textNodes = (Array.from(panel.querySelectorAll("div,span,p,li,a,[role='img'],[aria-label],[title]")) as any[]);
-    if (textNodes.some(node => visible(node) && [
+    if (textNodes.some(node => visible(node) && !composerSurface.contains(node) && [
       node.innerText, node.textContent, node.getAttribute("aria-label"), node.getAttribute("title"),
     ].filter(Boolean).some((value: string) => value.toLowerCase().includes(expected)))) return true;
   }
   return (Array.from(panel.querySelectorAll("video")) as any[])
-    .some(visible);
+    .some(node => visible(node) && !composerSurface.contains(node));
 }
 
 /** Find the exact, live Message button; colour and position are not identifiers. */

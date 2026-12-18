@@ -170,31 +170,46 @@ try {
     "do not guess between ambiguous Attach controls when another editor is visible");
 
   const close = makeNode({ "aria-label": "Close chat" });
-  const video = makeNode();
-  video.tagName = "VIDEO";
-  const panelVideoNodes = [video];
+  const sentSend = makeNode({ "aria-label": "Send" });
+  const sentAttach = makeNode({ "aria-label": "Attach a file" });
+  const draftVideo = makeNode();
+  draftVideo.tagName = "VIDEO";
+  const outgoingVideo = makeNode();
+  outgoingVideo.tagName = "VIDEO";
+  const footer = {
+    parentElement: null,
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "button,[role='button']" ? [sentSend, sentAttach] : [],
+    contains: node => [composer, sentSend, sentAttach, draftVideo].includes(node),
+  };
+  const panelVideoNodes = [draftVideo];
   const chatPanel = {
     querySelectorAll: selector => {
       if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-      if (selector === "button,[role='button']") return [close];
+      if (selector === "button,[role='button']") return [close, sentSend, sentAttach];
       if (selector.startsWith("div,span,p,a")) return [];
       if (selector === "video") return panelVideoNodes;
       return [];
     },
   };
-  composer.parentElement = chatPanel;
+  footer.parentElement = chatPanel;
+  composer.parentElement = footer;
   globalThis.document = { querySelectorAll: () => [composer] };
+  assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
+    "a video still attached beside the Send control is not a sent message");
+  panelVideoNodes.push(outgoingVideo);
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), true,
-    "confirm a video element in the recipient chat");
+    "confirm the outgoing video outside the composer");
   panelVideoNodes.splice(0);
   chatPanel.querySelectorAll = selector => {
     if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-    if (selector === "button,[role='button']") return [close];
+    if (selector === "button,[role='button']") return [close, sentSend, sentAttach];
     return [];
   };
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
     "do not confirm a sent video when no attachment is rendered");
-  console.log("PASS: Google Chrome clicks Send after file selection and finds nested Send labels.");
+  console.log("PASS: Google Chrome clicks Send after file selection without auto-closing on the draft preview.");
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;
