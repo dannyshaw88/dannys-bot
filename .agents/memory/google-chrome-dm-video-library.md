@@ -19,6 +19,10 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - **Why:** page-wide editor counts and checking only `input.files` both blocked Send despite a visible video draft.
 - **How to apply:** identify the panel from its supplied composer and matching close control, then inspect that panel's file input or nearby media preview; reject distant profile imagery.
 
+- For video sends, start the requested 30-second idle immediately after the recipient composer confirms the attached video, before caption entry, then continue toward Send.
+- **Why:** the user explicitly wants a full 30-second settle after attachment, not an unrelated delay while the chat composer is still loading.
+- **How to apply:** keep the timer on the confirmed-attachment path only; do not start it while opening or locating a chat.
+
 - Remember the PC folder used to choose the reusable video and reopen the picker there.
 - **Why:** the Windows picker initially opened the user's home folder, away from the video's location.
 - **How to apply:** let the user choose or enter the folder, persist it across runs, and use it as the file picker's starting location.

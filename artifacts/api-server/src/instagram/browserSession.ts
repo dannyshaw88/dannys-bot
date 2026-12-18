@@ -7291,6 +7291,26 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds immediately after video attachment, before caption entry and Send`,
+            "browser",
+          );
+          emit(`Video attached for ${expectedProfileKey}; waiting 30 seconds before continuing.`);
+          const settleUntil = Date.now() + 30_000;
+          while (!isStopped() && Date.now() < settleUntil) {
+            await new Promise<void>(resolve => setTimeout(resolve, Math.min(250, settleUntil - Date.now())));
+          }
+          if (isStopped()) {
+            result.stopped = true;
+            logUserOutcome(
+              candidate,
+              "STOPPED",
+              "Stop was pressed during the 30-second wait after video attachment; no message was sent.",
+              "stop",
+            );
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second post-attachment wait complete`, "browser");
         }
 
         if (message) {
@@ -7374,29 +7394,6 @@ export async function runGoogleChromeDm(
             emit("The selected video disappeared before Send; no message was sent.", "fail");
             break;
           }
-        }
-
-        if (options.videoPath) {
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds after video attachment before Send`,
-            "browser",
-          );
-          emit(`Video attached for ${expectedProfileKey}; waiting 30 seconds before sending.`);
-          const settleUntil = Date.now() + 30_000;
-          while (!isStopped() && Date.now() < settleUntil) {
-            await new Promise<void>(resolve => setTimeout(resolve, Math.min(250, settleUntil - Date.now())));
-          }
-          if (isStopped()) {
-            result.stopped = true;
-            logUserOutcome(
-              candidate,
-              "STOPPED",
-              "Stop was pressed during the 30-second video attachment wait; no message was sent.",
-              "stop",
-            );
-            break;
-          }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second video settle complete`, "browser");
         }
 
         const sendButtonHandle = await recipientPage.waitForFunction(
