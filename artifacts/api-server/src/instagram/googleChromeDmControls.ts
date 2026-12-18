@@ -72,7 +72,12 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Verify the selected video input belongs to the still-live recipient composer. */
+/**
+ * Verify the selected video belongs to the still-live recipient composer.
+ * Messenger may consume and clear the file input once it has rendered the
+ * attachment preview; in that state its enabled Send control is the durable
+ * indication that the selected file is now a sendable draft.
+ */
 export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
@@ -92,7 +97,41 @@ export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName:
     .filter(input => Array.from(input.files ?? []).some((file: any) =>
       String(file?.name ?? "").toLowerCase() === expected,
     ));
-  return matchingInputs.length === 1;
+  if (matchingInputs.length === 1) return true;
+  if (matchingInputs.length > 1) return false;
+
+  const isSendControl = (button: any) => {
+    if (!button || button.disabled || button.getAttribute?.("aria-disabled") === "true") return false;
+    const rect = button.getBoundingClientRect();
+    const style = getStyle(button);
+    if (!rect.width || !rect.height || style.visibility === "hidden" || style.display === "none") return false;
+    return [
+      button.getAttribute?.("aria-label"), button.getAttribute?.("title"),
+      button.getAttribute?.("data-tooltip-content"), button.innerText, button.textContent,
+    ].filter(Boolean).some((label: unknown) =>
+      /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send)$/i
+        .test(String(label).replace(/\s+/g, " ").trim()),
+    );
+  };
+  let container = composer.parentElement;
+  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
+    if (typeof container.querySelectorAll !== "function") continue;
+    const panelEditors = (Array.from(container.querySelectorAll(
+      "[contenteditable='true'][role='textbox'],textarea",
+    )) as any[]).filter((node: any) => {
+      const rect = node.getBoundingClientRect();
+      const style = getStyle(node);
+      return rect.width > 0 && rect.height > 0 &&
+        style.visibility !== "hidden" && style.display !== "none";
+    });
+    if (panelEditors.some(node => node !== composer)) break;
+    if (panelEditors.length !== 1 || panelEditors[0] !== composer) continue;
+    const sendControls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
+      .filter(isSendControl);
+    if (sendControls.length === 1) return true;
+    if (sendControls.length > 1) return false;
+  }
+  return false;
 }
 
 /** Confirm a sent video is visible in the same chat whose composer is still open. */

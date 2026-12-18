@@ -153,8 +153,30 @@ try {
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
 
+  const send = makeNode({ "aria-label": "Send" });
+  const sendPanel = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "button,[role='button']" ? [send] : [],
+  };
+  composer.parentElement = sendPanel;
+  globalThis.document = {
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+      ? [composer]
+      : selector === "input[type='file']" ? [] : [],
+  };
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
+    "accept Messenger's active Send control after it consumes the selected file input");
+  const like = makeNode({ "aria-label": "Send a like" });
+  sendPanel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
+    ? [composer]
+    : selector === "button,[role='button']" ? [like] : [];
+  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), false,
+    "do not mistake the empty-composer Like button for a sendable attachment");
+
   const close = makeNode({ "aria-label": "Close chat" });
   const video = makeNode();
+  composer.parentElement = panel;
   panel.querySelectorAll = selector => {
     if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
     if (selector === "button,[role='button']") return [close];
