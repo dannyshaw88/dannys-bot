@@ -5678,10 +5678,9 @@ export async function runGoogleChromeDm(
     if (key) processedUrlByKey.set(key, cleanUrl(value));
     result.processedUrls = [...processedUrlByKey.values()].slice(-5000);
   };
-  // Profile tab opened for the user currently being processed. Preserve it only
-  // when Facebook's chat opened but composer readiness could not be confirmed.
+  // Profile tab opened for the user currently being processed. Declared out here so
+  // the run's finally block can always close it, even on an unexpected throw.
   let dmWorkTab: Page | null = null;
-  let preserveRecipientTabForComposerFailure = false;
   pausedScreencastProfiles.add(profileId);
   try {
     appendGoogleChromeDmDiagnostic(profileId, "run-engine-start", {
@@ -6459,14 +6458,6 @@ export async function runGoogleChromeDm(
     // when the session is back on the Followers tab, false when that tab is no
     // longer available (the caller then falls back to reloading the configured URL).
     const closeDmWorkTab = async (stage: string) => {
-      if (preserveRecipientTabForComposerFailure && dmWorkTab && !dmWorkTab.isClosed()) {
-        log(
-          `[googleChromeDm:${profileId}] Keeping the recipient tab open ${stage}; ` +
-          `the Message click opened a chat but its composer could not be confirmed`,
-          "browser",
-        );
-        return false;
-      }
       const workTab = dmWorkTab;
       if (workTab) {
         // The chat belonged to the closed tab's page, so nothing is left docked
@@ -6510,12 +6501,7 @@ export async function runGoogleChromeDm(
     // Profiles whose conversation could not be classified are skipped for the rest of
     // this run (never sent to, never retried in a loop) without ending it.
     const unconfirmedThisRun = new Set<string>();
-    while (
-      !isStopped() &&
-      result.sent < targetSends &&
-      !stopAfterProfileIdentityMismatch &&
-      !preserveRecipientTabForComposerFailure
-    ) {
+    while (!isStopped() && result.sent < targetSends && !stopAfterProfileIdentityMismatch) {
       let candidate: {
         url: string; name: string; photoUrl?: string; photoPending?: boolean;
       } | null = null;
@@ -6869,14 +6855,9 @@ export async function runGoogleChromeDm(
           chatMayBeOpen = true;
           messageClickedAt = Date.now();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting exactly 10 seconds after Message before checking the composer`, "browser");
-          await waitForGoogleChromeDmCheckpoint(10, isStopped);
-          if (isStopped()) {
-            result.stopped = true;
-            break;
-          }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 10-second post-Message wait completed`, "browser");
-          await captureWorkflowProbe("message-clicked", candidate.name);
+          await waitAtRandomCheckpoint(5, 10, "after clicking Message");
+          if (isStopped()) break;
+          await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
           stopChatNetworkTrace?.();
           stopChatNetworkTrace = null;
@@ -6981,11 +6962,11 @@ export async function runGoogleChromeDm(
         break;
       }
       log(
-        `[googleChromeDm:${profileId}] ${expectedProfileKey}: starting composer detection with a 30-second timeout ` +
-        `after the 10-second post-Message wait`,
+        `[googleChromeDm:${profileId}] ${expectedProfileKey}: polling for the recipient's composer ` +
+        `for up to 30 seconds after the initial Message wait`,
         "browser",
       );
-      emit("The 10-second wait is complete; checking for the selected user's composer.");
+      emit("Checking for the selected user's chat; continuing as soon as its composer is ready (up to 30 more seconds).");
       if (isStopped()) {
         result.stopped = true;
         break;
@@ -7028,17 +7009,15 @@ export async function runGoogleChromeDm(
         const detail = diagnostics
           ? ` [composer diagnostics: path=${diagnostics.path || "unknown"}, visibleEditors=${diagnostics.visibleEditors}, supportedEditors=${diagnostics.supportedEditors}, recipientLabelEditors=${diagnostics.recipientLabelEditors}, visibleCloseControls=${diagnostics.visibleCloseControls}, recipientHeaderMatched=${diagnostics.recipientHeaderMatched}]`
           : " [composer diagnostics unavailable]";
-        preserveRecipientTabForComposerFailure = messageButtonClicked &&
-          !recipientPage.isClosed();
         logUserOutcome(
           candidate,
           "FAILED",
-          `Facebook did not confirm the recipient's message field; no attachment or message was attempted.${detail}`,
+          `Facebook did not render a recipient-matched message field within the readiness window; no text was entered.${detail}`,
           "fail",
         );
         emit(
-          `The selected user's chat opened, but its composer was not confirmed. ` +
-          `${preserveRecipientTabForComposerFailure ? "The run stopped with that tab left open; no attachment or message was attempted." : "The browser tab had already closed."}${detail}`,
+          `The selected user's message field did not finish rendering; no text was entered. ` +
+          `Skipping this profile and continuing toward the ${targetSends}-message target.${detail}`,
           "fail",
         );
         break;
@@ -7079,14 +7058,9 @@ export async function runGoogleChromeDm(
           "The recipient-matched message field disappeared or could not be confirmed on recheck; no text was entered.",
           "fail",
         );
-        preserveRecipientTabForComposerFailure = messageButtonClicked &&
-          !recipientPage.isClosed();
-        emit(
-          `The selected user's message field could not be confirmed; no text was entered. ` +
-          `${preserveRecipientTabForComposerFailure ? "The run stopped with the recipient tab left open." : "The browser tab had already closed."}`,
-          "fail",
-        );
-        break;
+        emit("The selected user's message field could not be confirmed; no text was entered.");
+        await closeDmWorkTab("after an unusable chat panel");
+        continue;
       }
       let composer = composerHandle.asElement();
       if (!composer) {
@@ -7099,18 +7073,13 @@ export async function runGoogleChromeDm(
           "The message field handle was not usable after it was found; no text was entered.",
           "fail",
         );
-        preserveRecipientTabForComposerFailure = messageButtonClicked &&
-          !recipientPage.isClosed();
-        emit(
-          `The selected user's message field could not be confirmed; no text was entered. ` +
-          `${preserveRecipientTabForComposerFailure ? "The run stopped with the recipient tab left open." : "The browser tab had already closed."}`,
-          "fail",
-        );
-        break;
+        emit("The selected user's message field could not be confirmed; no text was entered.");
+        await closeDmWorkTab("after an unusable chat panel");
+        continue;
       }
       log(
         `[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient-specific composer confirmed ` +
-        `${Date.now() - composerWaitStartedAt}ms after the Message click ` +
+        `${Date.now() - composerWaitStartedAt}ms after the initial 30-second wait ` +
         `(${Date.now() - messageClickedAt}ms after Message click).`,
         "browser",
       );
@@ -7322,21 +7291,6 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting 30 seconds for the attached video to upload before Send`,
-            "browser",
-          );
-          await waitForGoogleChromeDmCheckpoint(30, isStopped);
-          if (isStopped()) {
-            result.stopped = true;
-            logUserOutcome(candidate, "STOPPED", "Stop was pressed while waiting for the attached video to upload; no message was sent.", "stop");
-            emit("Stopped while waiting for the attached video to upload. No message was sent.", "stop");
-            break;
-          }
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second video upload wait completed`,
-            "browser",
-          );
         }
 
         if (message) {
@@ -7609,9 +7563,7 @@ export async function runGoogleChromeDm(
           `toward the ${targetSends}-message target (${result.sent} confirmed).`,
           "step",
         );
-        if (!preserveRecipientTabForComposerFailure) {
-          await closeDmWorkTab("after an unsuccessful profile attempt");
-        }
+        await closeDmWorkTab("after an unsuccessful profile attempt");
       }
       if (isStopped()) {
         result.stopped = true;
@@ -7650,22 +7602,18 @@ export async function runGoogleChromeDm(
       markProcessed(candidate.url);
       unconfirmedThisRun.add(attemptedProfileKey);
       emit(
-        preserveRecipientTabForComposerFailure
-          ? `${candidate.name} was not sent; the run stopped and left the recipient tab open for inspection.`
-          : `${candidate.name} was not sent; skipping this profile and continuing toward ` +
-            `the ${targetSends}-message target (${result.sent} confirmed).`,
+        `${candidate.name} was not sent; skipping this profile and continuing toward ` +
+        `the ${targetSends}-message target (${result.sent} confirmed).`,
         "step",
       );
-      if (!preserveRecipientTabForComposerFailure) {
-        await closeDmWorkTab("after an unsuccessful profile attempt");
-      }
+      await closeDmWorkTab("after an unsuccessful profile attempt");
     }
-    // Return to Followers after the user is finished, except when composer
-    // readiness failed and the recipient tab must remain open for inspection.
-    if (!preserveRecipientTabForComposerFailure) {
-      await closeDmWorkTab("when the selected user was finished");
+    // Every exit from the loop above lands here — including the break that ends the
+    // run — so the profile tab is always closed and the Followers tab is active
+    // again before the next user is scanned.
+    await closeDmWorkTab("when the selected user was finished");
     }
-    }
+
     const continuationOnly =
       result.attempted === 0 && result.totalEligible === 0 && previouslyProcessed.size > 0;
     if (isStopped()) {
@@ -7751,28 +7699,17 @@ export async function runGoogleChromeDm(
     throw error;
   } finally {
     if (dmWorkTab) {
+      // Never leave this run's profile tab open behind the Followers list, even
+      // when the run threw before it could be closed.
       const workTab = dmWorkTab;
-      if (preserveRecipientTabForComposerFailure && !workTab.isClosed()) {
-        const workIndex = session.pages.indexOf(workTab);
-        if (workIndex >= 0) session.activePage = workIndex;
-        session.page = workTab;
-        session.lastUrl = "";
-        log(
-          `[googleChromeDm:${profileId}] Composer readiness failed; preserving the open recipient tab ` +
-          `for inspection instead of closing it`,
-          "browser",
-        );
+      dmWorkTab = null;
+      const survivors = session.pages.filter(page => page !== workTab);
+      try { await workTab.close(); } catch {}
+      if (survivors.length) {
+        session.pages = survivors;
+        if (session.activePage >= survivors.length) session.activePage = survivors.length - 1;
+        if (session.page === workTab) session.page = survivors[session.activePage] ?? survivors[0];
         sendTabsUpdate(profileId);
-      } else {
-        dmWorkTab = null;
-        const survivors = session.pages.filter(page => page !== workTab);
-        try { await workTab.close(); } catch {}
-        if (survivors.length) {
-          session.pages = survivors;
-          if (session.activePage >= survivors.length) session.activePage = survivors.length - 1;
-          if (session.page === workTab) session.page = survivors[session.activePage] ?? survivors[0];
-          sendTabsUpdate(profileId);
-        }
       }
     }
     for (const cleanup of [...activeChatTraceCleanups]) cleanup();

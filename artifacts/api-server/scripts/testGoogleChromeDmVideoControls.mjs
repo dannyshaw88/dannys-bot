@@ -8,11 +8,6 @@ const browserSessionSource = await fs.readFile(
 );
 assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
-const videoConfirmedAt = browserSessionSource.indexOf("the selected video is present in the recipient's composer");
-const uploadWaitAt = browserSessionSource.indexOf("await waitForGoogleChromeDmCheckpoint(30, isStopped);");
-const sendClickAt = browserSessionSource.indexOf("clicking Send in the matching conversation");
-assert.ok(videoConfirmedAt >= 0 && videoConfirmedAt < uploadWaitAt && uploadWaitAt < sendClickAt,
-  "wait 30 seconds after confirming the attached video and before clicking Send");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -148,35 +143,15 @@ try {
 
   const selectedFile = { name: "repeat-me.mp4" };
   const fileInput = { files: [selectedFile] };
-  const closeButton = makeNode({ "aria-label": "Close chat" });
-  const preview = makeNode();
-  composer.getBoundingClientRect = () => ({ left: 0, right: 300, top: 460, bottom: 490, width: 300, height: 30 });
-  preview.getBoundingClientRect = () => ({ left: 20, right: 100, top: 370, bottom: 450, width: 80, height: 80 });
-  panel.querySelectorAll = selector => {
-    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
-    if (selector === "button,[role='button']") return [closeButton];
-    if (selector === "input[type='file']") return [fileInput];
-    if (selector === "img,video,[role='img']") return [preview];
-    return [];
-  };
   globalThis.document = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
-      : selector === "input[type='file']" ? [fileInput] : [],
+      ? [composer]
+      : selector === "input[type='file']"
+        ? [fileInput]
+        : [],
   };
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
-  fileInput.files = [];
-  globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
-      : selector === "input[type='file']" ? [{ files: [] }] : [],
-  };
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
-    "confirm Facebook's rendered attachment preview after it clears the file input");
-  preview.getBoundingClientRect = () => ({ left: 20, right: 100, top: 50, bottom: 100, width: 80, height: 80 });
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), false,
-    "do not mistake a distant profile/chat image for the queued attachment");
 
   const close = makeNode({ "aria-label": "Close chat" });
   const video = makeNode();

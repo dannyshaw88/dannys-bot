@@ -19,17 +19,22 @@ export function findGoogleChromeDmComposer(expectedName: string): any {
     return label === expected || label.startsWith(`${expected} active now`) ||
       label.startsWith(`${expected} active`) || label.startsWith(`${expected} available`);
   };
-  // Facebook group-member conversations can expose the message editor as a
-  // contenteditable DIV without role="textbox" and without a Close chat button.
-  const editorSelector = "[contenteditable='true'],textarea";
-  const editors = Array.from(doc.querySelectorAll(editorSelector)) as any[];
+  const closePattern = /^close (?:chat|conversation)(?: with .+)?$/i;
+  const editors = Array.from(doc.querySelectorAll("[contenteditable='true'][role='textbox'],textarea")) as any[];
   const matched: any[] = [];
   for (const editor of editors) {
     if (!visible(editor)) continue;
     let panel = editor.parentElement;
     for (let depth = 0; panel && depth < 12; depth++, panel = panel.parentElement) {
-      const panelEditors = (Array.from(panel.querySelectorAll(editorSelector)) as any[]).filter(visible);
+      const panelEditors = (Array.from(panel.querySelectorAll(
+        "[contenteditable='true'][role='textbox'],textarea",
+      )) as any[]).filter(visible);
       if (panelEditors.length !== 1 || panelEditors[0] !== editor) continue;
+      const controls = (Array.from(panel.querySelectorAll("button,[role='button']")) as any[])
+        .filter(button => visible(button) && [
+          button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText,
+        ].some(label => closePattern.test(String(label ?? "").replace(/\s+/g, " ").trim())));
+      if (controls.length !== 1) continue;
       const labels = Array.from(panel.querySelectorAll(
         "h1,h2,h3,h4,h5,h6,[role='heading'],button,[role='button'],[title],[aria-label]",
       )) as any[];
@@ -37,13 +42,10 @@ export function findGoogleChromeDmComposer(expectedName: string): any {
         node.getAttribute("aria-label"), node.getAttribute("title"), node.innerText, node.textContent,
       ].some(value => matchesHeader(String(value ?? ""))));
       const leadingText = String(panel.innerText || "").replace(/^\s+/, "");
-      const recipientMatched = headerMatches || matchesHeader(leadingText.split(/\n/u, 1)[0] ?? "");
-      // Some Facebook chat layouts omit a close control. The matching recipient
-      // heading and a unique editor in this same panel are the required evidence.
-      if (recipientMatched) {
+      if (headerMatches || matchesHeader(leadingText.split(/\n/u, 1)[0] ?? "")) {
         matched.push(editor);
-        break;
       }
+      break;
     }
   }
   return matched.length === 1 ? matched[0] : false;
@@ -85,7 +87,7 @@ export function diagnoseGoogleChromeDmComposer(expectedName: string): {
     "[contenteditable='true'],[role='textbox'],textarea,input",
   ) as any[]).filter(visible);
   const supported = editors.filter(element =>
-    element.matches?.("[contenteditable='true'],textarea"),
+    element.matches?.("[contenteditable='true'][role='textbox'],textarea"),
   );
   const recipientLabels = supported.filter(element => {
     const label = [

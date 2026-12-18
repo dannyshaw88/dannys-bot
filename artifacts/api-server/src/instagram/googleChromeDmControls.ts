@@ -77,64 +77,22 @@ export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName:
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
   if (!doc || !composer?.isConnected) return false;
-  const visible = (node: any) => {
+  const editors = (Array.from(doc.querySelectorAll(
+    "[contenteditable='true'][role='textbox'],textarea",
+  )) as any[]).filter((node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
-  };
-
-  // Messenger may have several chats/editors open. Identify this recipient's
-  // panel from the supplied composer and its own close control; never require
-  // the whole Facebook page to contain only one editor.
-  const composerRect = composer.getBoundingClientRect();
-  let container = composer.parentElement;
-  let chatPanel: any = null;
-  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
-    const visibleEditors = (Array.from(container.querySelectorAll(
-      "[contenteditable='true'][role='textbox'],textarea",
-    )) as any[]).filter(visible);
-    if (visibleEditors.length !== 1 || visibleEditors[0] !== composer) continue;
-    const closeControls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
-      .filter(button => visible(button) && [
-        button.getAttribute("aria-label"), button.getAttribute("title"),
-        button.getAttribute("data-tooltip-content"), button.innerText,
-      ].filter(Boolean).some((label: string) =>
-        /^close (?:chat|conversation)(?: with .+)?$/i.test(label.replace(/\s+/g, " ").trim()),
-      ));
-    if (closeControls.length === 1) {
-      chatPanel = container;
-      break;
-    }
-  }
-  if (!chatPanel) return false;
-
+  });
+  if (editors.length !== 1 || editors[0] !== composer) return false;
   const expected = String(expectedFileName ?? "").trim().toLowerCase();
   if (!expected) return false;
-  const populatedInputs = (Array.from(chatPanel.querySelectorAll("input[type='file']")) as any[])
-    .filter(input => Array.from(input.files ?? []).length > 0);
-  const matchingInputs = populatedInputs
+  const matchingInputs = (Array.from(doc.querySelectorAll("input[type='file']")) as any[])
     .filter(input => Array.from(input.files ?? []).some((file: any) =>
       String(file?.name ?? "").toLowerCase() === expected,
     ));
-  if (matchingInputs.length === 1) return true;
-  if (populatedInputs.length > 0) return false;
-
-  // Facebook consumes the selected File into its React draft and may clear
-  // input.files immediately. In that state, the rendered attachment preview
-  // adjacent to this composer is the durable evidence that the video is queued.
-  const previews = (Array.from(chatPanel.querySelectorAll("img,video,[role='img']")) as any[])
-    .filter(node => {
-      if (!visible(node)) return false;
-      const rect = node.getBoundingClientRect();
-      const size = Math.min(rect.width, rect.height);
-      const nearComposer = rect.bottom <= composerRect.top + 72 &&
-        rect.bottom >= composerRect.top - 300 &&
-        rect.right >= composerRect.left - 24 &&
-        rect.left <= composerRect.right + 24;
-      return size >= 32 && nearComposer;
-    });
-  return previews.length > 0;
+  return matchingInputs.length === 1;
 }
 
 /** Confirm a sent video is visible in the same chat whose composer is still open. */

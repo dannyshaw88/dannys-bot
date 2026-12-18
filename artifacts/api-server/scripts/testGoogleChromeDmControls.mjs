@@ -153,13 +153,6 @@ const personalizationCode = await transform(personalizationSource, { loader: "ts
 const personalizationModule = await import(
   `data:text/javascript;base64,${Buffer.from(personalizationCode.code).toString("base64")}`,
 );
-const payloadSource = await fs.readFile(
-  new URL("../src/instagram/googleChromeDmPayload.ts", import.meta.url), "utf8",
-);
-const payloadCode = await transform(payloadSource, { loader: "ts", format: "esm" });
-const payloadModule = await import(
-  `data:text/javascript;base64,${Buffer.from(payloadCode.code).toString("base64")}`,
-);
 const composerBuild = await build({
   entryPoints: [fileURLToPath(new URL("../src/instagram/googleChromeDmComposer.ts", import.meta.url))],
   bundle: true, write: false, platform: "node", format: "esm", logLevel: "silent",
@@ -580,9 +573,6 @@ class Node {
     if (name === "aria-disabled") return this.ariaDisabled ? "true" : null;
     return null;
   }
-  matches(selector) {
-    return selector.includes("contenteditable") && this.kind === "editor";
-  }
   contains(node) {
     return this.children.some(child => child === node || child.contains?.(node));
   }
@@ -792,23 +782,9 @@ globalThis.getComputedStyle = node => node.style;
   const root = new Node("container", "", [chat, otherChat]);
   globalThis.document = { querySelectorAll: selector => root.querySelectorAll(selector) };
   assert.equal(findComposer("Haven rose"), false, "two matching chats are ambiguous");
-  const unlabelledEditor = new Node("editor");
-  const unlabelledChat = new Node("container", "Maria Rodriguez\nMessage", [
-    new Node("heading", "Maria Rodriguez"), unlabelledEditor,
-  ]);
-  globalThis.document = { querySelectorAll: selector => unlabelledChat.querySelectorAll(selector) };
-  assert.equal(findComposer("Maria Rodriguez"), unlabelledEditor,
-    "accept Facebook's contenteditable editor when it has no textbox role or close button");
-  assert.equal(findComposer("Another recipient"), false,
-    "an unlabelled editor still requires the selected recipient's own header");
-  const unlabelledDiagnostics = diagnoseComposer("Maria Rodriguez");
-  assert.equal(unlabelledDiagnostics.visibleEditors, 1);
-  assert.equal(unlabelledDiagnostics.supportedEditors, 1,
-    "diagnostics recognize a contenteditable editor without role=textbox");
-  assert.equal(unlabelledDiagnostics.visibleCloseControls, 0,
-    "diagnostics expose the real Facebook variant without a close control");
-  assert.equal(unlabelledDiagnostics.recipientHeaderMatched, true);
-  console.log("PASS: recipient-matched Facebook composer works with an unlabelled contenteditable and no close button; wrong and ambiguous chats rejected.");
+  const oldDocument = globalThis.document;
+  globalThis.document = oldDocument;
+  console.log("PASS: composer matched by exact conversation header when Facebook omits the recipient-specific input label; wrong and ambiguous chats rejected.");
 }
 {
   const oldDocument = globalThis.document;
@@ -817,7 +793,7 @@ globalThis.getComputedStyle = node => node.style;
     getBoundingClientRect: () => ({ width: 20, height: 20 }),
     getAttribute: name => name === "role" ? "textbox"
       : name === "aria-label" ? "Write to Haven rose" : null,
-    matches: selector => selector.includes("[contenteditable='true']"),
+    matches: selector => selector.includes("[contenteditable='true'][role='textbox']"),
   };
   const close = {
     innerText: "", style: { visibility: "visible", display: "block" },
@@ -1348,12 +1324,8 @@ const page = {
     if (text.includes("requestAnimationFrame")) return;
     if (text.includes("visibleEditors") && text.includes("recipientHeaderMatched")) {
       return {
-        path: "/groups/163355225925739/user/700/",
-        visibleEditors: globalThis.__chromeDmFixture.composerUnavailable ? 1 : 0,
-        supportedEditors: globalThis.__chromeDmFixture.composerUnavailable ? 1 : 0,
-        recipientLabelEditors: 0,
-        visibleCloseControls: globalThis.__chromeDmFixture.composerUnavailable ? 0 : 1,
-        recipientHeaderMatched: true,
+        path: "/profile.php", visibleEditors: 0, supportedEditors: 0,
+        recipientLabelEditors: 0, visibleCloseControls: 1, recipientHeaderMatched: true,
       };
     }
     if (text.includes("domContentLoadedEventEnd") && text.includes("readyState")) {
@@ -1521,7 +1493,6 @@ globalThis.__chromeDmFixture = {
   sentModule: { inspectGoogleChromeDmSentMessage: inspectSent, clickGoogleChromeDmSend: clickSend, diagnoseGoogleChromeDmSendState: diagnoseSend },
   screenshotModule: dispatcherScreenshotModule,
   personalizationModule,
-  payloadModule,
   page, find: (_handle, action) => find(editor, action),
   findMessageButton, findGoogleChromeDmMessageButton: findMessageButton, isSignupControl, isWhatsappControl,
   browser,
@@ -1534,10 +1505,7 @@ globalThis.__chromeDmFixture = {
   windowSelection: "selected",
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
-    if (!stopped()) {
-      checkpointWaits.push(seconds);
-      if (seconds === 10) events.push("post-message-wait");
-    }
+    if (!stopped()) checkpointWaits.push(seconds);
   },
   reject,
   wait: async (seconds, stopped) => {
@@ -1561,7 +1529,6 @@ const captureGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.captur
 const restoreGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.restoreFollowersScroll;
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
-const { hasGoogleChromeDmSendContent, normalizeGoogleChromeDmMessages } = globalThis.__chromeDmFixture.payloadModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
 const isGoogleChromeDmSignupControl = globalThis.__chromeDmFixture.isSignupControl;
 const isGoogleChromeDmWhatsappControl = globalThis.__chromeDmFixture.isWhatsappControl;
@@ -1622,14 +1589,14 @@ assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
 for (const stage of [
   "before-configured-url", "configured-url-domcontentloaded", "initial-followers-collected",
   "before-profile-navigation", "profile-domcontentloaded", "before-message-click",
-  "message-clicked", "message-chat-ready", "chat-history-checked",
+  "message-click-plus-wait", "message-chat-ready", "chat-history-checked",
   "composer-typed", "send-clicked", "followers-return-domcontentloaded", "followers-return-settled",
 ]) {
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes(`Workflow render probe ${stage}:`) && line.includes('"taskDeltaMs"')),
   `record renderer workload at ${stage}`);
 }
-assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
+assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
 assert.equal(viewportScreenshotCount + chatScreenshotCount, 0, "the background-safe workflow does not request compositor screenshots");
 assert.equal(globalThis.__chromeDmFixture.pausedScreencastProfiles.size, 0, "resume browser streaming after the run exits");
 assert.equal(followersReturnCount - followersReturnsBefore, 0,
@@ -1644,12 +1611,12 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert.equal(checkpointWaits[2], 10,
-  "wait exactly 10 seconds after Message before starting composer checks");
+assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+  "wait 5–10 randomized seconds after clicking Message, before sending");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
-  "poll for the recipient composer for at most 30 seconds after the fixed 10-second Message wait");
+  "poll for the recipient composer for at most 30 seconds after the initial pause");
 assert.equal(editor.isConnected, false);
 assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 {
@@ -1737,7 +1704,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   assert.equal(withoutTesseract.sent, 1,
     "a Facebook DOM-confirmed empty chat can be typed into and sent without the Tesseract executable");
   assert.equal(sentMessageText, "Local fixture only", "the intended text was in the composer when Send was clicked");
-  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
   assert(!events.includes("chat-ocr"), "skip OCR entirely when Facebook confirms the chat is empty");
   screenshotOcrUnavailable = false;
   fixtureCandidates = [
@@ -2259,16 +2226,16 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert.equal(checkpointWaits[2], 10,
-    "wait exactly 10 seconds after the first Message click");
+  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+    "wait 5–10 randomized seconds after the Message click");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
   assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
   assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert.equal(checkpointWaits[6], 10,
-    "wait exactly 10 seconds after the second Message click");
+  assert(checkpointWaits[6] >= 5 && checkpointWaits[6] <= 10,
+    "wait 5–10 randomized seconds after the later Message click");
   assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
@@ -2292,7 +2259,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve a detached Message button and use one fresh native click");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-detached", "message", "post-message-wait", "history", "composer", "send", "render", "close",
+    "navigate", "navigate", "message-detached", "message", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -2304,7 +2271,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(retried.sent, 1, "re-resolve and retry a Message control with no clickable point");
   assert.deepEqual(events, [
-    "navigate", "navigate", "message-not-clickable", "message", "post-message-wait", "history", "composer", "send", "render", "close",
+    "navigate", "navigate", "message-not-clickable", "message", "history", "composer", "send", "render", "close",
   ]);
 }
 {
@@ -2316,7 +2283,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(delayed.sent, 1, "continue looking for the profile Message control after repeated timeouts");
   assert.equal(delayedMessageButtonWaits, 4);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
   messageButtonAvailableAfterTimeouts = 0;
 }
 {
@@ -2331,17 +2298,13 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   });
   assert.equal(noComposer.attempted, 1, "skip only the profile whose composer never renders");
   assert.equal(noComposer.failed, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait"]);
+  assert.deepEqual(events, ["navigate", "navigate", "message"]);
   assert.equal(composerWaitTimeouts[0], 30_000,
     "bound the additional readiness polling window to 30 seconds");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("preserving the open recipient tab")),
-  "keep the recipient tab open for inspection when composer readiness fails");
-  assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("visibleEditors=1") && line.includes("visibleCloseControls=0")),
+    line.includes("Skipping this profile and continuing") &&
+    line.includes("visibleEditors=0") && line.includes("visibleCloseControls=1")),
   "record actionable composer diagnostics without exposing message text or recipient names");
-  assert.equal(workTabClosed, false,
-    "leave the chat tab open and stop when the Message click did not yield a verified composer");
   globalThis.__chromeDmFixture.composerUnavailable = false;
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
@@ -2359,9 +2322,9 @@ assert.equal(two.sent, 2);
 assert.equal(gaps.length, 1, "one random gap between two successful messages");
 assert(gaps[0].seconds >= 0.03 && gaps[0].seconds <= 0.05);
 assert(gaps[0].elapsed >= 29);
-assert.deepEqual(events, [
-  "navigate", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close",
-  "navigate", "delay", "navigate", "message", "post-message-wait", "history", "composer", "send", "render", "close", "navigate",
+  assert.deepEqual(events, [
+  "navigate", "navigate", "message", "history", "composer", "send", "render", "close",
+  "delay", "navigate", "message", "history", "composer", "send", "render", "close",
 ]);
 fixtureCandidates = [
   { url: "https://www.facebook.com/profile.php?id=123", name: "Haven rose", photoUrl },
@@ -2393,7 +2356,7 @@ for (const mode of [{ girlsOnly: true }, { excludedNameTokens: ["sebastian"] }])
     line.includes('"Alice Smith"') && line.includes("A loaded, non-placeholder profile picture is required")),
   "include the failed photo requirement beside the user's name");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the outgoing message")),
+    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the exact outgoing message")),
   "record the final confirmed-send outcome for the eligible user");
 }
 console.log("PASS: real dispatcher with Girls Only (new and legacy clients) sends solely to Haven rose; excludes all other screenshot examples and a female-name profile without a photo.");
@@ -2515,7 +2478,7 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   const oldThread = await runWith(600, "existing");
   assert.equal(oldThread.sent, 0);
   assert.equal(oldThread.skipped, 1);
-  assert.deepEqual(events, ["navigate", "navigate", "message", "post-message-wait", "history", "close", "navigate"],
+  assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"],
     "close the chat window opened for the skipped existing conversation");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes('User outcome "Haven rose"') && line.includes("SKIPPED — Facebook showed existing conversation messages")),
