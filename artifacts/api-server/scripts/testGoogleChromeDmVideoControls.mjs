@@ -10,15 +10,15 @@ assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
 const attachmentConfirmedAt = browserSessionSource.indexOf("the selected video is present in the recipient's composer");
 const composerOpenedAt = browserSessionSource.indexOf("recipient-specific composer confirmed");
-const captionEntryAt = browserSessionSource.indexOf("if (message) {", composerOpenedAt);
-const attachActionAt = browserSessionSource.indexOf("attachGoogleChromeDmVideo(", captionEntryAt);
-const settleWaitAt = browserSessionSource.indexOf("waiting 30 seconds immediately after video attachment");
+const attachActionAt = browserSessionSource.indexOf("attachGoogleChromeDmVideo(", composerOpenedAt);
+const captionEntryAt = browserSessionSource.indexOf("if (message) {", attachActionAt);
+const settleWaitAt = browserSessionSource.indexOf("waiting 30 seconds after video attachment and message preparation");
 const sendClickAt = browserSessionSource.indexOf("clicking Send in the matching conversation", settleWaitAt);
-assert(composerOpenedAt >= 0 && captionEntryAt > composerOpenedAt &&
-  attachActionAt > captionEntryAt &&
-  attachmentConfirmedAt > attachActionAt && settleWaitAt > attachmentConfirmedAt &&
+assert(composerOpenedAt >= 0 && attachActionAt > composerOpenedAt &&
+  attachmentConfirmedAt > attachActionAt && captionEntryAt > attachmentConfirmedAt &&
+  settleWaitAt > captionEntryAt &&
   sendClickAt > settleWaitAt,
-"the order must be open composer, enter any caption, attach/confirm video, wait 30 seconds, then Send");
+"the order must be open composer, attach/confirm video, enter any caption, wait 30 seconds, then Send");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -121,7 +121,7 @@ try {
   const attach = makeNode({ title: "Attach a file up to 25 MB" });
   const panel = {
     parentElement: null,
-    querySelectorAll: selector => selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']"
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer]
       : selector === "button,[role='button']"
         ? [attach]
@@ -135,7 +135,7 @@ try {
   const tooltipAttach = makeNode();
   const tooltip = makeNode({ title: "Attach a file up to 25 MB" });
   tooltipAttach.querySelectorAll = () => [tooltip];
-  panel.querySelectorAll = selector => selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']"
+  panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
     ? [composer]
     : selector === "button,[role='button']"
       ? [tooltipAttach]
@@ -144,7 +144,7 @@ try {
     "find the attachment control when Facebook labels a child tooltip rather than the button");
 
   const duplicateAttach = makeNode({ "aria-label": "Attach a file" });
-  panel.querySelectorAll = selector => selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']"
+  panel.querySelectorAll = selector => selector === "[contenteditable='true'][role='textbox'],textarea"
     ? [composer]
     : selector === "button,[role='button']"
       ? [attach, duplicateAttach]
@@ -159,14 +159,14 @@ try {
   composer.getBoundingClientRect = () => ({ left: 0, right: 300, top: 460, bottom: 490, width: 300, height: 30 });
   preview.getBoundingClientRect = () => ({ left: 20, right: 100, top: 370, bottom: 450, width: 80, height: 80 });
   panel.querySelectorAll = selector => {
-    if (selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']") return [composer];
+    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
     if (selector === "button,[role='button']") return [closeButton];
     if (selector === "input[type='file']") return [fileInput];
     if (selector === "img,video,[role='img']") return [preview];
     return [];
   };
   globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']"
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
       : selector === "input[type='file']" ? [fileInput] : [],
   };
@@ -174,7 +174,7 @@ try {
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
   fileInput.files = [];
   globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']"
+    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
       : selector === "input[type='file']" ? [{ files: [] }] : [],
   };
@@ -187,7 +187,7 @@ try {
   const close = makeNode({ "aria-label": "Close chat" });
   const video = makeNode();
   panel.querySelectorAll = selector => {
-    if (selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']") return [composer];
+    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
     if (selector === "button,[role='button']") return [close];
     if (selector.startsWith("div,span,p,a")) return [];
     if (selector === "video") return [video];
@@ -197,7 +197,7 @@ try {
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), true,
     "confirm a video element inside the same chat panel");
   panel.querySelectorAll = selector => {
-    if (selector === "[contenteditable='true'],[role='textbox'],textarea,input[type='text']") return [composer];
+    if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
     if (selector === "button,[role='button']") return [close];
     return [];
   };

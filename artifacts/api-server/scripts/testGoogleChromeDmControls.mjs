@@ -561,11 +561,6 @@ class Node {
     this.kind = kind;
     this.label = label;
     this.children = children;
-    this.isConnected = true;
-    if (kind === "editor") {
-      this.tagName = "DIV";
-      this.isContentEditable = true;
-    }
     this.style = { visibility: "visible", display: "block" };
     for (const child of children) child.parentElement = this;
   }
@@ -574,8 +569,6 @@ class Node {
   }
   getAttribute(name) {
     if (name === "aria-label") return this.label;
-    if (name === "contenteditable" && this.kind === "editor") return "true";
-    if (name === "role" && this.kind === "editor") return "textbox";
     if (name === "title") return this.title ?? null;
     if (name === "aria-disabled") return this.ariaDisabled ? "true" : null;
     return null;
@@ -588,7 +581,7 @@ class Node {
     for (const node of this.children) {
       if (selector.includes("[role='listitem']")
         ? ["text", "row", "span", "heading", "button"].includes(node.kind)
-        : selector.includes("contenteditable") || selector.includes("[role='textbox']") ? node.kind === "editor"
+        : selector.includes("contenteditable") ? node.kind === "editor"
         : selector.includes("h1,") ? node.kind === "heading" || node.kind === "button"
         : selector.includes("button") ? node.kind === "button"
         : false) matches.push(node);
@@ -783,15 +776,6 @@ globalThis.getComputedStyle = node => node.style;
   assert.equal(findComposer("Haven rose"), editor,
     "find recipient chat by heading even when composer has no Write to label");
   assert.equal(findComposer("Someone else"), false, "never reuse a different recipient's composer");
-  const compatibleEditor = new Node("editor");
-  const attachAction = new Node("button", "Attach a file up to 25 MB");
-  const recipientHeading = new Node("heading", "Haven rose");
-  const chatWithoutCloseLabel = new Node("container", "Haven rose", [
-    recipientHeading, attachAction, compatibleEditor,
-  ]);
-  globalThis.document = { querySelectorAll: selector => chatWithoutCloseLabel.querySelectorAll(selector) };
-  assert.equal(findComposer("Haven rose"), compatibleEditor,
-    "accept a writable recipient chat composer with its live Attach control even if Facebook omits a Close chat label");
   const secondEditor = new Node("editor");
   const otherHeading = new Node("heading", "Haven rose");
   const otherChat = new Node("container", "Haven rose", [otherHeading, new Node("button", "Close chat"), secondEditor]);
