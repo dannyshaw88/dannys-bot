@@ -26,8 +26,11 @@ globalThis.setTimeout = (callback, _delay, ...args) => {
 };
 const monotonicStart = process.hrtime.bigint();
 let delayResult;
+const observedSlices = [];
 try {
-  delayResult = await waitForGoogleChromeDmDelay(0.18, () => false);
+  delayResult = await waitForGoogleChromeDmDelay(0.18, () => false, slice => {
+    observedSlices.push(slice.timerSlices);
+  });
 } finally {
   Date.now = originalDateNow;
   globalThis.setTimeout = originalSetTimeout;
@@ -38,6 +41,7 @@ assert.ok(elapsedMs < 1_000, `short wait took too long (${elapsedMs.toFixed(0)}m
 assert.equal(wallClockCalls, 0, "wait duration must not depend on the adjustable system clock");
 assert.ok(timerCalls > 50, `expected early timer callbacks to be measured, got ${timerCalls}`);
 assert.ok(delayResult.timerSlices > 50, `expected repeated timer slices, got ${delayResult.timerSlices}`);
+assert.deepEqual(observedSlices, Array.from({ length: delayResult.timerSlices }, (_, index) => index + 1));
 assert.equal(delayResult.interrupted, false);
 assert.ok(delayResult.elapsedMs >= 160, `reported wait ended too early after ${delayResult.elapsedMs.toFixed(0)}ms`);
 

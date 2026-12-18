@@ -26,7 +26,11 @@ import {
   isGoogleChromeDmWhatsappControl,
 } from "./googleChromeDmControls";
 import { attachGoogleChromeDmVideo } from "./googleChromeDmFileChooser";
-import { waitForGoogleChromeDmDelay, type GoogleChromeDmDelayResult } from "./googleChromeDmDelay";
+import {
+  waitForGoogleChromeDmDelay,
+  type GoogleChromeDmDelayResult,
+  type GoogleChromeDmDelaySlice,
+} from "./googleChromeDmDelay";
 import { googleChromeGirlsOnlyRejection } from "./googleChromeDmEligibility";
 import {
   captureGoogleChromeDmFollowersScroll,
@@ -5235,8 +5239,9 @@ export function releaseGoogleChromeDmRun(profileId: number, run: { stopped: bool
 async function waitForGoogleChromeDmCheckpoint(
   seconds: number,
   isStopped: () => boolean,
+  onSlice?: (slice: GoogleChromeDmDelaySlice) => void | Promise<void>,
 ): Promise<GoogleChromeDmDelayResult> {
-  return waitForGoogleChromeDmDelay(seconds, isStopped);
+  return waitForGoogleChromeDmDelay(seconds, isStopped, onSlice);
 }
 
 export function stopGoogleChromeDmRun(profileId: number): boolean {
@@ -5493,10 +5498,15 @@ export async function runGoogleChromeDm(
     }
     return userStopped;
   };
-  const waitAtRandomCheckpoint = async (minSeconds: number, maxSeconds: number, stage: string) => {
+  const waitAtRandomCheckpoint = async (
+    minSeconds: number,
+    maxSeconds: number,
+    stage: string,
+    onSlice?: (slice: GoogleChromeDmDelaySlice) => void | Promise<void>,
+  ) => {
     const seconds = minSeconds + Math.random() * (maxSeconds - minSeconds);
     emit(`Waiting ${seconds.toFixed(1)} seconds ${stage} (randomized ${minSeconds}–${maxSeconds} seconds).`);
-    const delayResult = await waitForGoogleChromeDmCheckpoint(seconds, isStopped);
+    const delayResult = await waitForGoogleChromeDmCheckpoint(seconds, isStopped, onSlice);
     const elapsedMs = Math.round(delayResult.elapsedMs);
     const targetMs = seconds * 1000;
     const completed = elapsedMs >= targetMs - 50;
@@ -6335,6 +6345,10 @@ export async function runGoogleChromeDm(
     // A Messenger panel also survives browser Back, so a chat opened for one
     // profile stays docked over the next one unless it is closed here.
     let chatMayBeOpen = false;
+    let messageClickMonotonicAt: bigint | null = null;
+    const elapsedSinceMessageClickMs = () => messageClickMonotonicAt === null
+      ? null
+      : Math.round(Number(process.hrtime.bigint() - messageClickMonotonicAt) / 1_000_000);
     const closeOpenChats = async (stage: string) => {
       let clicked = 0;
       let remaining = 0;
@@ -6435,6 +6449,13 @@ export async function runGoogleChromeDm(
           "browser",
         );
         const workTab = await (session.browser as any).newPage({ background }) as Page;
+        workTab.once("close", () => {
+          log(
+            `[googleChromeDm:${profileId}] Recipient profile tab emitted a close event; ` +
+            `elapsedSinceMessageClickMs=${elapsedSinceMessageClickMs() ?? "n/a"}.`,
+            "browser",
+          );
+        });
         await installGoogleChromeDmBackgroundVisibility(workTab, profileId);
         const tabMeta = buildUAMetadata(session.userAgent);
         await (tabMeta ? workTab.setUserAgent(session.userAgent, tabMeta as any) : workTab.setUserAgent(session.userAgent));
@@ -6470,6 +6491,11 @@ export async function runGoogleChromeDm(
     const closeDmWorkTab = async (stage: string) => {
       const workTab = dmWorkTab;
       if (workTab) {
+        log(
+          `[googleChromeDm:${profileId}] Recipient profile tab close requested: ${stage}; ` +
+          `elapsedSinceMessageClickMs=${elapsedSinceMessageClickMs() ?? "n/a"}.`,
+          "browser",
+        );
         // The chat belonged to the closed tab's page, so nothing is left docked
         // over the Followers list.
         chatMayBeOpen = false;
@@ -6864,8 +6890,20 @@ export async function runGoogleChromeDm(
           messageButtonClicked = true;
           chatMayBeOpen = true;
           messageClickedAt = Date.now();
+          messageClickMonotonicAt = process.hrtime.bigint();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          await waitAtRandomCheckpoint(5, 10, "after clicking Message");
+          const messageWaitProbeSlices = new Set([1, 2, 4, 8, 16]);
+          await waitAtRandomCheckpoint(5, 10, "after clicking Message", async ({ elapsedMs, timerSlices }) => {
+            if (!messageWaitProbeSlices.has(timerSlices)) return;
+            const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmComposer, candidate.name)
+              .catch(() => null);
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: live chat probe after ` +
+              `${Math.round(elapsedMs)}ms (timerSlices=${timerSlices}, pageClosed=${recipientPage.isClosed()}): ` +
+              `${JSON.stringify(diagnostics)}`,
+              "browser",
+            );
+          });
           if (isStopped()) break;
           await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {

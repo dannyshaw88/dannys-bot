@@ -6,9 +6,15 @@ export type GoogleChromeDmDelayResult = {
   interrupted: boolean;
 };
 
+export type GoogleChromeDmDelaySlice = {
+  elapsedMs: number;
+  timerSlices: number;
+};
+
 export async function waitForGoogleChromeDmDelay(
   seconds: number,
   isStopped: () => boolean,
+  onSlice?: (slice: GoogleChromeDmDelaySlice) => void | Promise<void>,
 ): Promise<GoogleChromeDmDelayResult> {
   const start = process.hrtime.bigint();
   const targetMs = Math.max(0, seconds * 1000);
@@ -26,6 +32,12 @@ export async function waitForGoogleChromeDmDelay(
     }
     await new Promise(resolve => setTimeout(resolve, Math.min(250, remaining)));
     timerSlices++;
+    if (onSlice) {
+      await onSlice({
+        elapsedMs: Number(process.hrtime.bigint() - start) / 1_000_000,
+        timerSlices,
+      });
+    }
   }
   return {
     targetMs,

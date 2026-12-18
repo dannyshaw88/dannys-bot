@@ -701,3 +701,17 @@ mtime_ms = 1797636617397
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e6a8d98c-aa39-4f59-b130-97ea40423aaa/0b1933a3-d6ea-475e-b6e4-6f8478fff154"
 storage_version_token = "1797636625251082"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "qbNOYGbWyGS_dYdU4YbYk"
+uri = "file://generated-artifacts/google-chrome-chat-close-diagnostics-hotpatch.zip"
+type = "unspecified"
+title = "Chat-close timing diagnostic hot patch"
+description = "API-only replacement for dist/server/index.mjs. Captures live composer state at approximately 0.25, 0.5, 1, 2, and 4 seconds after clicking Message, and logs explicit recipient-tab close requests/events."
+logical_id = "b71237f1-78a1-411b-b434-735e8fda5959"
+content_hash = "sha256:de8fe3af23f8a4f19ef639d4d811f0978a5827d6f436fbf298279803d5ad4051"
+size = 2066829
+mtime_ms = 1797637156381
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b71237f1-78a1-411b-b434-735e8fda5959/9475cfbd-1cd4-4977-b6cd-86c151f12275"
+storage_version_token = "1797637162518648"
+content_type = "application/octet-stream"
