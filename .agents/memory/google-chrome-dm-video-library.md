@@ -15,9 +15,9 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - **Why:** saving the file without separately enabling its attachment led to text-only sends.
 - **How to apply:** selecting the local video must persist both the saved file and the enabled attachment setting; keep an explicit checkbox so the user can later opt out.
 
-- Facebook may clear the file input after consuming the selected file; verify the rendered media preview beside that exact chat composer before allowing Send.
-- **Why:** the visible video draft was present, but checking only `input.files` blocked Send before the click.
-- **How to apply:** accept either the expected selected filename or a nearby visible media preview inside the uniquely identified recipient chat panel; reject distant profile imagery.
+- Facebook may clear the file input after consuming the selected file, and several chats may have visible editors; verify the rendered media preview inside the selected recipient's panel before allowing Send.
+- **Why:** page-wide editor counts and checking only `input.files` both blocked Send despite a visible video draft.
+- **How to apply:** identify the panel from its supplied composer and matching close control, then inspect that panel's file input or nearby media preview; reject distant profile imagery.
 
 - Remember the PC folder used to choose the reusable video and reopen the picker there.
 - **Why:** the Windows picker initially opened the user's home folder, away from the video's location.

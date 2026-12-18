@@ -150,24 +150,22 @@ try {
   panel.querySelectorAll = selector => {
     if (selector === "[contenteditable='true'][role='textbox'],textarea") return [composer];
     if (selector === "button,[role='button']") return [closeButton];
+    if (selector === "input[type='file']") return [fileInput];
     if (selector === "img,video,[role='img']") return [preview];
     return [];
   };
   globalThis.document = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [fileInput]
-        : [],
+      ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
+      : selector === "input[type='file']" ? [fileInput] : [],
   };
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
+  fileInput.files = [];
   globalThis.document = {
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [{ files: [] }]
-        : [],
+      ? [composer, makeNode(), makeNode(), makeNode(), makeNode()]
+      : selector === "input[type='file']" ? [{ files: [] }] : [],
   };
   assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true,
     "confirm Facebook's rendered attachment preview after it clears the file input");

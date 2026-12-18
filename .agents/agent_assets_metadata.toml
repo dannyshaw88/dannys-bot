@@ -687,3 +687,17 @@ mtime_ms = 1797605568371
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ec5f4c6a-5ab4-4486-87a5-d6e970fc3b3f/2a14df24-7aec-4f2e-b421-d41d5e1951fa"
 storage_version_token = "1797605592969692"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "qZn0muydMEQmiaBeSrwvI"
+uri = "file://generated-artifacts/google-chrome-send-dms-chat-scoped-video-fix.zip"
+type = "unspecified"
+title = "Google Chrome chat-scoped video fix"
+description = "Scopes video-draft verification to the selected Messenger chat, even when Facebook has several visible editors."
+logical_id = "dd37e165-9715-4f69-9e4e-ce0e679e8ebf"
+content_hash = "sha256:5773d7b9e046fe5e68a3330b20997f580850d9bca58ed82da11ab9be7f55e7d5"
+size = 2066484
+mtime_ms = 1797606258407
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dd37e165-9715-4f69-9e4e-ce0e679e8ebf/573df682-bba3-4567-b2af-5594784c3c82"
+storage_version_token = "1797606278242533"
+content_type = "application/octet-stream"
