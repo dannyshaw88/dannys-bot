@@ -45,7 +45,7 @@ let stopped = false;
 const stopTimer = originalSetTimeout(() => { stopped = true; }, 80);
 const stopStart = process.hrtime.bigint();
 await waitForGoogleChromeDmDelay(2, () => stopped);
-originalSetTimeout.clearTimeout?.(stopTimer);
+clearTimeout(stopTimer);
 const stopElapsedMs = Number(process.hrtime.bigint() - stopStart) / 1_000_000;
 assert.ok(stopElapsedMs >= 60 && stopElapsedMs < 350,
   `Stop should interrupt a long wait promptly, elapsed=${stopElapsedMs.toFixed(0)}ms`);

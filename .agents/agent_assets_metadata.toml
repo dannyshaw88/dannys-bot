@@ -687,3 +687,17 @@ mtime_ms = 1797636302861
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/95927e41-dfcb-42b4-8320-369e0727e07f/4ca6a15c-c26c-4585-ae41-c94a0e25f9ac"
 storage_version_token = "1797636310960673"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "oatt6hW8NLbYWA6GuVavc"
+uri = "file://generated-artifacts/google-chrome-process-timer-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome process-timer hot patch"
+description = "API-only patch replacing dist/server/index.mjs. Uses process.hrtime to enforce wait duration and logs timerSlices for diagnosis."
+logical_id = "e6a8d98c-aa39-4f59-b130-97ea40423aaa"
+content_hash = "sha256:343bbac76258d3f3d9fcfd6a906d676cd5f99e7a2e56e009d2c6662659221474"
+size = 2066470
+mtime_ms = 1797636617397
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e6a8d98c-aa39-4f59-b130-97ea40423aaa/0b1933a3-d6ea-475e-b6e4-6f8478fff154"
+storage_version_token = "1797636625251082"
+content_type = "application/octet-stream"
