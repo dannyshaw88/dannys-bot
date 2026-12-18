@@ -7208,6 +7208,69 @@ export async function runGoogleChromeDm(
         await switchActiveTab(recipientPage);
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient tab activated immediately before composer input`, "browser");
 
+        if (message) {
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
+          await composer.click();
+          const focusedHandle = await recipientPage.waitForFunction((element: any) => {
+            const doc = (globalThis as any).document;
+            const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
+            if (!element?.isConnected || element.disabled || element.readOnly ||
+                element.getAttribute("aria-disabled") === "true") return false;
+            const rect = element.getBoundingClientRect();
+            const style = getStyle(element);
+            if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
+            const focused = doc.activeElement === element || element.contains(doc.activeElement);
+            const editable = element.matches("[contenteditable='true'],[role='textbox']") ||
+              element.tagName === "TEXTAREA" || (element.tagName === "INPUT" && element.type === "text");
+            return focused && editable;
+          }, { timeout: 8_000, polling: 100 }, composer).catch(() => null);
+          const composerFocused = focusedHandle
+            ? await focusedHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+            : false;
+          await focusedHandle?.dispose().catch(() => {});
+          if (!composerFocused) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The message field did not accept focus, so no text was sent.",
+              "fail",
+            );
+            emit(
+              `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
+              `toward the ${targetSends}-message target.`,
+            );
+            break;
+          }
+          await composer.type(message, { delay: 0 });
+          await captureWorkflowProbe("composer-typed");
+          const typedTextHandle = await recipientPage.waitForFunction((element: any, expectedText: string) => {
+            if (!element?.isConnected) return false;
+            const actual = String(element.innerText || element.textContent || element.value || "")
+              .replace(/\u200b/g, "").replace(/\r\n/g, "\n").trim();
+            return actual === expectedText;
+          }, { timeout: 5_000, polling: 100 }, composer, message).catch(() => null);
+          const typedTextMatches = typedTextHandle
+            ? await typedTextHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
+            : false;
+          await typedTextHandle?.dispose().catch(() => {});
+          if (!typedTextMatches) {
+            result.failed++;
+            logUserOutcome(
+              candidate,
+              "FAILED",
+              "The message text could not be verified in the selected user's composer; nothing was sent.",
+              "fail",
+            );
+            emit(
+              `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
+              `toward the ${targetSends}-message target.`,
+            );
+            break;
+          }
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
+        }
+
         if (options.videoPath) {
           const attachButtonHandle = await recipientPage.waitForFunction(
             findGoogleChromeDmAttachFileControl,
@@ -7311,70 +7374,6 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: 30-second post-attachment wait complete`, "browser");
-        }
-
-        if (message) {
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the composer to accept focus`, "browser");
-          await composer.click();
-          const focusedHandle = await recipientPage.waitForFunction((element: any) => {
-            const doc = (globalThis as any).document;
-            const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
-            if (!element?.isConnected || element.disabled || element.readOnly ||
-                element.getAttribute("aria-disabled") === "true") return false;
-            const rect = element.getBoundingClientRect();
-            const style = getStyle(element);
-            if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
-            const focused = doc.activeElement === element || element.contains(doc.activeElement);
-            const editable = element.matches("[contenteditable='true'][role='textbox']")
-              ? element.isContentEditable
-              : element.tagName === "TEXTAREA" && !element.readOnly;
-            return focused && editable;
-          }, { timeout: 8_000, polling: 100 }, composer).catch(() => null);
-          const composerFocused = focusedHandle
-            ? await focusedHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-            : false;
-          await focusedHandle?.dispose().catch(() => {});
-          if (!composerFocused) {
-            result.failed++;
-            logUserOutcome(
-              candidate,
-              "FAILED",
-              "The message field did not accept focus, so no text was sent.",
-              "fail",
-            );
-            emit(
-              `The message field was not writable; no text was sent. Skipping this profile and continuing ` +
-              `toward the ${targetSends}-message target.`,
-            );
-            break;
-          }
-          await composer.type(message, { delay: 0 });
-          await captureWorkflowProbe("composer-typed");
-          const typedTextHandle = await recipientPage.waitForFunction((element: any, expectedText: string) => {
-            if (!element?.isConnected) return false;
-            const actual = String(element.innerText || element.textContent || element.value || "")
-              .replace(/\u200b/g, "").replace(/\r\n/g, "\n").trim();
-            return actual === expectedText;
-          }, { timeout: 5_000, polling: 100 }, composer, message).catch(() => null);
-          const typedTextMatches = typedTextHandle
-            ? await typedTextHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-            : false;
-          await typedTextHandle?.dispose().catch(() => {});
-          if (!typedTextMatches) {
-            result.failed++;
-            logUserOutcome(
-              candidate,
-              "FAILED",
-              "The message text could not be verified in the selected user's composer; nothing was sent.",
-              "fail",
-            );
-            emit(
-              `The message text did not finish rendering; nothing was sent. Skipping this profile and continuing ` +
-              `toward the ${targetSends}-message target.`,
-            );
-            break;
-          }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
         }
 
         if (options.videoPath) {

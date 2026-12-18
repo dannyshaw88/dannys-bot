@@ -6,10 +6,17 @@
 export function findGoogleChromeDmComposer(expectedName: string): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
+  const editorSelector = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
     return !!rect.width && !!rect.height && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const writable = (node: any) => {
+    if (!node?.isConnected || node.disabled || node.readOnly || node.getAttribute("aria-disabled") === "true") return false;
+    if (node.getAttribute("contenteditable") === "true" || node.isContentEditable === true) return true;
+    if (node.getAttribute("role") === "textbox") return true;
+    return node.tagName === "TEXTAREA" || (node.tagName === "INPUT" && node.type === "text");
   };
   const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
     .replace(/\s+/g, " ").trim().toLowerCase();
@@ -20,21 +27,26 @@ export function findGoogleChromeDmComposer(expectedName: string): any {
       label.startsWith(`${expected} active`) || label.startsWith(`${expected} available`);
   };
   const closePattern = /^close (?:chat|conversation)(?: with .+)?$/i;
-  const editors = Array.from(doc.querySelectorAll("[contenteditable='true'][role='textbox'],textarea")) as any[];
+  const chatActionPattern = /^(?:send(?: message)?(?: \((?:press )?enter\))?|press enter to send|attach(?: a)? file(?: up to .+)?|attach media)$/i;
+  const editors = (Array.from(doc.querySelectorAll(editorSelector)) as any[])
+    .filter(editor => visible(editor) && writable(editor));
   const matched: any[] = [];
   for (const editor of editors) {
-    if (!visible(editor)) continue;
     let panel = editor.parentElement;
     for (let depth = 0; panel && depth < 12; depth++, panel = panel.parentElement) {
       const panelEditors = (Array.from(panel.querySelectorAll(
-        "[contenteditable='true'][role='textbox'],textarea",
-      )) as any[]).filter(visible);
+        editorSelector,
+      )) as any[]).filter(node => visible(node) && writable(node));
       if (panelEditors.length !== 1 || panelEditors[0] !== editor) continue;
       const controls = (Array.from(panel.querySelectorAll("button,[role='button']")) as any[])
-        .filter(button => visible(button) && [
+        .filter(button => visible(button));
+      const closeControls = controls.filter(button => [
           button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText,
         ].some(label => closePattern.test(String(label ?? "").replace(/\s+/g, " ").trim())));
-      if (controls.length !== 1) continue;
+      const hasChatAction = controls.some(button => [
+        button.getAttribute("aria-label"), button.getAttribute("title"),
+        button.getAttribute("data-tooltip-content"), button.innerText,
+      ].some(label => chatActionPattern.test(String(label ?? "").replace(/\s+/g, " ").trim())));
       const labels = Array.from(panel.querySelectorAll(
         "h1,h2,h3,h4,h5,h6,[role='heading'],button,[role='button'],[title],[aria-label]",
       )) as any[];
@@ -42,7 +54,8 @@ export function findGoogleChromeDmComposer(expectedName: string): any {
         node.getAttribute("aria-label"), node.getAttribute("title"), node.innerText, node.textContent,
       ].some(value => matchesHeader(String(value ?? ""))));
       const leadingText = String(panel.innerText || "").replace(/^\s+/, "");
-      if (headerMatches || matchesHeader(leadingText.split(/\n/u, 1)[0] ?? "")) {
+      const recipientMatches = headerMatches || matchesHeader(leadingText.split(/\n/u, 1)[0] ?? "");
+      if (recipientMatches && (closeControls.length === 1 || hasChatAction)) {
         matched.push(editor);
       }
       break;
