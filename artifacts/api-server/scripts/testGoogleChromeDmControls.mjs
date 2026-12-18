@@ -915,19 +915,6 @@ globalThis.getComputedStyle = node => node.style;
   globalThis.document.querySelectorAll = selector =>
     selector.includes("contenteditable") ? [] : profileButtons;
   assert.equal(findMessageButton(), false, "blue Follow/Add friend actions are never treated as Message");
-  const linkedMessage = makeButton("Message", "rgb(240, 242, 245)");
-  linkedMessage.tagName = "A";
-  globalThis.document = {
-    querySelector: () => null,
-    querySelectorAll: selector => selector.includes("a[href]") ? [linkedMessage] : [],
-  };
-  assert.equal(findMessageButton(), linkedMessage,
-    "find the unique exact Message link when Facebook omits a semantic main element");
-  const secondLinkedMessage = makeButton("Message", "rgb(240, 242, 245)");
-  secondLinkedMessage.tagName = "A";
-  globalThis.document.querySelectorAll = selector =>
-    selector.includes("a[href]") ? [linkedMessage, secondLinkedMessage] : [];
-  assert.equal(findMessageButton(), false, "ambiguous Message links are never guessed");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
   console.log("PASS: Facebook profile actions require one exact visible Message button, regardless of color.");

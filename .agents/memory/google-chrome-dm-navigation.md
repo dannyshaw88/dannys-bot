@@ -89,6 +89,6 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** the user explicitly requires this order and does not want lookup timeouts mistaken for media-upload delays.
 - **How to apply:** keep the 10-second settle and the 30-second post-attachment wait as separate, single waits; log selector timeouts as limits, not sleeps.
 
-- Facebook group-member profile pages may omit `<main>` and expose the exact Message action as a link; resolve one visible exact-label action across buttons, role-buttons, and links, and never infer it from the blue Add Friend control.
-- **Why:** the latest Windows log showed `hasMain=false`, the blue Add Friend action, and a visible Message control, while the button-only lookup exhausted all attempts without clicking it.
-- **How to apply:** allow a unique exact Message link outside `<main>`; reject ambiguous candidates and log their tag/count for diagnosis.
+- When changing Google Chrome Send-DMs timing, preserve the existing Message-button locator; do not broaden or replace it unless the user asks for that separate behavior change.
+- **Why:** the user reports that Message worked before the recent timing changes and did not request a locator change.
+- **How to apply:** keep the fixed 10-second settle after a successful Message click; keep locator changes separate and evidence-based.

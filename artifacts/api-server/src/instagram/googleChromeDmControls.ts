@@ -189,10 +189,7 @@ export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
-  // Facebook group-member profile pages may render Message as a plain link and
-  // omit a semantic <main>. Include links, then rely on exact labels and a unique
-  // visible candidate rather than on the tag or an assumed page landmark.
-  const controls = "button,[role='button'],a[href]";
+  const controls = "button,[role='button']";
   const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
@@ -374,7 +371,6 @@ export function diagnoseGoogleChromeDmMessageTarget(): Record<string, unknown> {
   ].filter(Boolean).map((value: unknown) => String(value).replace(/\s+/g, " ").trim());
   const nodes = (Array.from(doc.querySelectorAll(controls)) as any[])
     .filter(node => typeof node.getBoundingClientRect === "function" && visible(node));
-  const exactMessageNodes = nodes.filter(node => labelsOf(node).some(value => /^message$/i.test(value)));
   const blue = nodes.filter(isBlue);
   const main = typeof doc.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
   return {
@@ -384,9 +380,7 @@ export function diagnoseGoogleChromeDmMessageTarget(): Record<string, unknown> {
     blueControls: blue.length,
     blueLabels: blue.slice(0, 6).map(node => labelsOf(node)[0] ?? ""),
     blueInMain: main?.contains ? blue.some(node => main.contains(node)) : false,
-    messageControlVisible: exactMessageNodes.length > 0,
-    exactMessageCandidates: exactMessageNodes.length,
-    messageCandidateTags: exactMessageNodes.map(node => String(node.tagName ?? "unknown").toLowerCase()),
+    messageControlVisible: nodes.some(node => labelsOf(node).some(value => /^message$/i.test(value))),
     whatsappControlVisible: blue.some(node => labelsOf(node).some(value =>
       /^(?:send\s+|message\s+(?:on|via)\s+|chat\s+(?:on|via)\s+)?whats\s?app(?:\s+message)?$/i.test(value))),
     signupControlVisible: blue.some(node => labelsOf(node).some(value =>
