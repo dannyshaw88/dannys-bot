@@ -10,7 +10,7 @@ export function findGoogleChromeDmControl(element: any, action: "send" | "close"
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
-  const editors = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
   let container = element.parentElement;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
     // Do not escape into a shared container holding another chat or composer.
@@ -37,7 +37,7 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
   if (!doc || !composer?.isConnected) return false;
-  const editors = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
@@ -92,7 +92,7 @@ export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName:
   let chatPanel: any = null;
   for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
     const visibleEditors = (Array.from(container.querySelectorAll(
-      "[contenteditable='true'],[role='textbox'],textarea,input[type='text']",
+      "[contenteditable='true'][role='textbox'],textarea",
     )) as any[]).filter(visible);
     if (visibleEditors.length !== 1 || visibleEditors[0] !== composer) continue;
     const closeControls = (Array.from(container.querySelectorAll("button,[role='button']")) as any[])
@@ -142,7 +142,7 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle;
   if (!doc) return false;
-  const editorSelector = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
+  const editorSelector = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     if (!node || typeof node.getBoundingClientRect !== "function") return false;
     const rect = node.getBoundingClientRect();
@@ -190,7 +190,7 @@ export function findGoogleChromeDmMessageButton(): any {
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
   const controls = "button,[role='button']";
-  const editors = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
@@ -243,7 +243,7 @@ export function closeGoogleChromeDmChats(): { clicked: number; remaining: number
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
-  const editors = "[contenteditable='true'],[role='textbox'],textarea,input[type='text']";
+  const editors = "[contenteditable='true'][role='textbox'],textarea";
   const labelsOf = (node: any) => [
     node?.getAttribute?.("aria-label"), node?.getAttribute?.("title"),
     node?.getAttribute?.("data-tooltip-content"),
