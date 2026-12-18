@@ -673,3 +673,17 @@ mtime_ms = 1797594390392
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c646ae50-64d8-4c20-b4d2-c08d4f10f6d1/b1832241-e968-4b02-866a-916222920bfa"
 storage_version_token = "1797594445787486"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "VGbVVQie49PQYertQPhV6"
+uri = "file://generated-artifacts/google-chrome-message-button-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome Message Button Hot Patch"
+description = "API-only replacement bundle. The ZIP contains index.mjs for the Aura Farming installation folder."
+logical_id = "2a419d4c-7ee8-48db-ad2c-6d905b0e109c"
+content_hash = "sha256:ce5d5558947b980f75e94a562f9133d6a52d77b08d076f77d2a7cebea13630ab"
+size = 2066373
+mtime_ms = 1797632337813
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2a419d4c-7ee8-48db-ad2c-6d905b0e109c/320957dd-d820-4d84-994e-7cb59e2b509e"
+storage_version_token = "1797632366890456"
+content_type = "application/octet-stream"

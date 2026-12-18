@@ -6934,19 +6934,23 @@ export async function runGoogleChromeDm(
           const normalize = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
             .replace(/\s+/g, " ").trim().toLowerCase();
           const main = doc?.querySelector("main,[role='main']");
-          const messageCount = main ? (Array.from(main.querySelectorAll("button,[role='button']")) as any[])
+          const visibleMessages = (Array.from(doc?.querySelectorAll("button,[role='button']") ?? []) as any[])
             .filter(button => {
               const rect = button.getBoundingClientRect();
               const style = styleOf(button);
               if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") return false;
               return [button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText]
                 .filter(Boolean).some((label: string) => /^message$/i.test(label.replace(/\s+/g, " ").trim()));
-            }).length : 0;
+            });
+          const messageCountInMain = main
+            ? visibleMessages.filter(button => main.contains(button)).length
+            : null;
           return {
             readyState: doc?.readyState ?? "unknown",
             hasMain: !!main,
             profileNameMatched: !!main && normalize(main.innerText || "").includes(normalize(expectedName)),
-            visibleMessageButtons: messageCount,
+            visibleMessageButtons: visibleMessages.length,
+            visibleMessageButtonsInMain: messageCountInMain,
           };
         }, candidate.name).catch(() => null);
         const lookupElapsed = Date.now() - messageButtonWaitStartedAt;

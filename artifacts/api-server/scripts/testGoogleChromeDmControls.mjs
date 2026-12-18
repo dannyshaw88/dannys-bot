@@ -891,6 +891,44 @@ globalThis.getComputedStyle = node => node.style;
   globalThis.document.querySelectorAll = selector =>
     selector.includes("contenteditable") ? [] : profileButtons;
   assert.equal(findMessageButton(), false, "blue Follow/Add friend actions are never treated as Message");
+
+  const unrelatedComposer = {
+    style: { visibility: "visible", display: "block" },
+    getBoundingClientRect: () => ({ width: 220, height: 40 }),
+  };
+  const sharedPageShell = {
+    querySelectorAll: selector => selector.includes("contenteditable") ? [unrelatedComposer] : [],
+  };
+  const messageWithoutMain = makeButton("Message", "rgb(240, 242, 245)");
+  messageWithoutMain.parentElement = sharedPageShell;
+  globalThis.document = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes("contenteditable") ? [unrelatedComposer] : [messageWithoutMain],
+  };
+  assert.equal(
+    findMessageButton(),
+    messageWithoutMain,
+    "accept one exact Message button when Facebook omits main, even if an unrelated Messenger composer shares the page shell",
+  );
+  const openChatMessage = makeButton("Message", "rgb(240, 242, 245)");
+  const closeChat = makeButton("Close chat", "rgb(240, 242, 245)");
+  const openComposer = {
+    style: { visibility: "visible", display: "block" },
+    getBoundingClientRect: () => ({ width: 220, height: 40 }),
+  };
+  const openChatPanel = {
+    contains: node => [openChatMessage, closeChat, openComposer].includes(node),
+    querySelectorAll: selector => selector.includes("contenteditable")
+      ? [openComposer]
+      : [openChatMessage, closeChat],
+  };
+  openChatMessage.parentElement = openChatPanel;
+  openComposer.parentElement = openChatPanel;
+  globalThis.document.querySelectorAll = selector => selector.includes("contenteditable")
+    ? [openComposer]
+    : [openChatMessage, closeChat];
+  assert.equal(findMessageButton(), false,
+    "do not select a Message control that belongs to a verified open chat panel");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
   console.log("PASS: Facebook profile actions require one exact visible Message button, regardless of color.");
@@ -1516,6 +1554,11 @@ globalThis.__chromeDmFixture = {
   },
 };
 const prelude = `
+const normalizeGoogleChromeDmMessages = (messages, message) =>
+  Array.isArray(messages)
+    ? messages.filter(value => typeof value === "string" && value.trim())
+    : typeof message === "string" && message.trim() ? [message] : [];
+const hasGoogleChromeDmSendContent = (messages, videoPath) => messages.length > 0 || Boolean(videoPath);
 const waitForGoogleChromeDmFollowers = (read, stopped) => globalThis.__chromeDmFixture.waitFollowers(read, stopped, 1000, async () => {});
 const waitForGoogleChromeDmFollowersEnd = (probe, stopped, stableSamplesRequired) =>
   globalThis.__chromeDmFixture.waitFollowersEnd(probe, stopped, stableSamplesRequired, async () => {});
@@ -2356,7 +2399,7 @@ for (const mode of [{ girlsOnly: true }, { excludedNameTokens: ["sebastian"] }])
     line.includes('"Alice Smith"') && line.includes("A loaded, non-placeholder profile picture is required")),
   "include the failed photo requirement beside the user's name");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the exact outgoing message")),
+    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the outgoing message")),
   "record the final confirmed-send outcome for the eligible user");
 }
 console.log("PASS: real dispatcher with Girls Only (new and legacy clients) sends solely to Haven rose; excludes all other screenshot examples and a female-name profile without a photo.");

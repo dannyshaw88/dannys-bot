@@ -148,7 +148,6 @@ export function findGoogleChromeDmMessageButton(): any {
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
   const controls = "button,[role='button']";
-  const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
@@ -160,17 +159,32 @@ export function findGoogleChromeDmMessageButton(): any {
     node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
     node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
   ].filter(Boolean).some((value: unknown) => /^message$/i.test(String(value).replace(/\s+/g, " ").trim()));
-  // A control inside an already-open chat belongs to that chat, not to the profile
-  // whose page is being read.
-  const insideOpenChat = (node: any) => {
-    let container = node?.parentElement;
+  const editorSelector = "[contenteditable='true'][role='textbox'],textarea";
+  const visibleEditors = (Array.from(doc.querySelectorAll(editorSelector)) as any[])
+    .filter(node => typeof node.getBoundingClientRect === "function" && visible(node));
+  const openChatPanels: any[] = [];
+  for (const editor of visibleEditors) {
+    let container = editor.parentElement;
     for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
       if (typeof container.querySelectorAll !== "function") continue;
-      if ((Array.from(container.querySelectorAll(editors)) as any[]).some(editor =>
-        typeof editor.getBoundingClientRect === "function" && visible(editor))) return true;
+      const panelEditors = (Array.from(container.querySelectorAll(editorSelector)) as any[])
+        .filter(node => typeof node.getBoundingClientRect === "function" && visible(node));
+      if (panelEditors.some(node => node !== editor)) break;
+      const closeControls = (Array.from(container.querySelectorAll(controls)) as any[])
+        .filter(button => [
+          button.getAttribute?.("aria-label"), button.getAttribute?.("title"),
+          button.getAttribute?.("data-tooltip-content"), button.innerText,
+        ].filter(Boolean).some((label: string) =>
+          /^close (?:chat|conversation)(?: with .+)?$/i.test(label.replace(/\s+/g, " ").trim()),
+        ));
+      if (closeControls.length === 1) {
+        openChatPanels.push(container);
+        break;
+      }
+      if (closeControls.length > 1) break;
     }
-    return false;
-  };
+  }
+  const insideOpenChat = (node: any) => openChatPanels.some(panel => panel.contains?.(node));
   const main = typeof doc?.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
   const messageControls = (Array.from(doc.querySelectorAll(controls)) as any[])
     .filter(node => typeof node.getBoundingClientRect === "function" && visible(node) &&
