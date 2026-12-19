@@ -18,3 +18,7 @@ description: Product requirement for reusing one PC video in Google Chrome Send 
 - Remember the PC folder used to choose the reusable video and reopen the picker there.
 - **Why:** the Windows picker initially opened the user's home folder, away from the video's location.
 - **How to apply:** let the user choose or enter the folder, persist it across runs, and use it as the file picker's starting location.
+
+- Facebook can clear or replace the file input after accepting a video while the composer preview remains visible; `input.files` is not reliable proof of the draft attachment.
+- **Why:** the chooser reported a selected file and the Windows screenshot showed its thumbnail, but the later file-input-only check failed and blocked Send.
+- **How to apply:** after successful file selection, do not gate Send on `input.files`; use the live Send control in the same recipient composer and confirm delivery separately.

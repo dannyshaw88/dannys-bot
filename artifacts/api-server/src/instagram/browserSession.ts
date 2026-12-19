@@ -21,7 +21,6 @@ import {
   findGoogleChromeDmControl,
   findGoogleChromeDmMessageButton,
   inspectGoogleChromeDmSentVideo,
-  inspectGoogleChromeDmVideoDraft,
   isGoogleChromeDmSignupControl,
   isGoogleChromeDmWhatsappControl,
 } from "./googleChromeDmControls";
@@ -6893,16 +6892,16 @@ export async function runGoogleChromeDm(
           messageClickedAt = Date.now();
           messageClickMonotonicAt = process.hrtime.bigint();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          emit("Waiting one minute after clicking Message; logging PC and monotonic timing each second.");
+          emit("Waiting 20 seconds after clicking Message; logging PC and monotonic timing each second.");
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: one-minute Message wait started ` +
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: 20-second Message wait started ` +
             `PC local=${new Date().toLocaleString()}, PC UTC=${new Date().toISOString()}, ` +
             `monotonicMs=${Math.round(performance.now())}`,
             "browser",
           );
-          const messageWaitResult = await waitForGoogleChromeDmFixedDelay(60, tick => {
+          const messageWaitResult = await waitForGoogleChromeDmFixedDelay(20, tick => {
             log(
-              `[googleChromeDm:${profileId}] ${expectedProfileKey}: real-time wait tick ` +
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: Message wait tick ` +
               `${tick.tick}; PC local=${tick.pcLocalTime}; PC UTC=${tick.pcUtcTime}; ` +
               `wallElapsed=${tick.wallElapsedMs}ms; monotonicElapsed=${tick.monotonicElapsedMs}ms; ` +
               `wallVsMonotonicDrift=${tick.wallMonotonicDriftMs}ms`,
@@ -6910,7 +6909,7 @@ export async function runGoogleChromeDm(
             );
           });
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: one-minute Message wait finished ` +
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: 20-second Message wait finished ` +
             `${JSON.stringify(messageWaitResult)}`,
             "browser",
           );
@@ -7312,6 +7311,27 @@ export async function runGoogleChromeDm(
           }
 
           if (!attachmentError) {
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: video file selected; starting the fixed 20-second wait before Send`,
+              "browser",
+            );
+            const videoWaitResult = await waitForGoogleChromeDmFixedDelay(20, tick => {
+              log(
+                `[googleChromeDm:${profileId}] ${expectedProfileKey}: video wait tick ` +
+                `${tick.tick}; PC local=${tick.pcLocalTime}; PC UTC=${tick.pcUtcTime}; ` +
+                `wallElapsed=${tick.wallElapsedMs}ms; monotonicElapsed=${tick.monotonicElapsedMs}ms; ` +
+                `wallVsMonotonicDrift=${tick.wallMonotonicDriftMs}ms`,
+                "browser",
+              );
+            });
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: 20-second video wait finished ` +
+              `${JSON.stringify(videoWaitResult)}`,
+              "browser",
+            );
+          }
+
+          if (!attachmentError) {
             const refreshedComposerHandle = await recipientPage.waitForFunction(
               findGoogleChromeDmComposer,
               { timeout: 8_000, polling: 100 },
@@ -7326,19 +7346,6 @@ export async function runGoogleChromeDm(
               if (!composer) attachmentError = "The recipient's composer was not usable after video selection.";
             }
           }
-          if (!attachmentError) {
-            const videoDraftHandle = await recipientPage.waitForFunction(
-              inspectGoogleChromeDmVideoDraft,
-              { timeout: 15_000, polling: 200 },
-              composer,
-              attachedVideoFileName,
-            ).catch(() => null);
-            const videoDraftSelected = videoDraftHandle
-              ? await videoDraftHandle.jsonValue().then((value: unknown) => value === true).catch(() => false)
-              : false;
-            await videoDraftHandle?.dispose().catch(() => {});
-            if (!videoDraftSelected) attachmentError = "Facebook did not confirm the selected video in the recipient's composer.";
-          }
           if (attachmentError) {
             result.failed++;
             logUserOutcome(
@@ -7351,7 +7358,7 @@ export async function runGoogleChromeDm(
             emit(`${attachmentError} Nothing was sent to this recipient.`, "fail");
             break;
           }
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the selected video is present in the recipient's composer`, "browser");
+          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: the saved video selection was accepted and the post-attachment wait completed`, "browser");
         }
 
         if (message) {
@@ -7416,25 +7423,6 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
-        }
-
-        if (options.videoPath) {
-          const videoStillSelected = await recipientPage.evaluate(
-            inspectGoogleChromeDmVideoDraft,
-            composer,
-            attachedVideoFileName,
-          ).then((value: unknown) => value === true).catch(() => false);
-          if (!videoStillSelected) {
-            result.failed++;
-            logUserOutcome(
-              candidate,
-              "FAILED",
-              "The video was no longer present in the composer; nothing was sent.",
-              "fail",
-            );
-            emit("The selected video disappeared before Send; no message was sent.", "fail");
-            break;
-          }
         }
 
         const sendButtonHandle = await recipientPage.waitForFunction(

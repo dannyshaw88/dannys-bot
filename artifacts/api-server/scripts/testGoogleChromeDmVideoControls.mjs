@@ -8,6 +8,18 @@ const browserSessionSource = await fs.readFile(
 );
 assert.match(browserSessionSource, /attachGoogleChromeDmVideo\(/,
   "the Send DMs flow must click Attach Media and select the saved video through the chooser");
+const videoSelectionIndex = browserSessionSource.indexOf("await attachGoogleChromeDmVideo(");
+const videoWaitIndex = browserSessionSource.indexOf("await waitForGoogleChromeDmFixedDelay(20,", videoSelectionIndex);
+const sendLookupIndex = browserSessionSource.indexOf(
+  'findGoogleChromeDmControl, { timeout: 5_000, polling: 100 }, composer, "send"',
+  videoWaitIndex,
+);
+assert.ok(videoSelectionIndex >= 0 && videoWaitIndex > videoSelectionIndex && sendLookupIndex > videoWaitIndex,
+  "select the saved video, wait 20 seconds, and then look for the live Send control");
+assert.doesNotMatch(browserSessionSource, /inspectGoogleChromeDmVideoDraft/,
+  "do not block Send on the file input retaining a file after Facebook consumes it");
+assert.doesNotMatch(browserSessionSource.slice(videoSelectionIndex, sendLookupIndex), /15_000/,
+  "do not insert the previous 15-second file-input confirmation between attachment and Send");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
@@ -21,14 +33,14 @@ const { outputFiles } = result;
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`;
 const controls = await import(moduleUrl);
 const {
+  findGoogleChromeDmControl,
   findGoogleChromeDmAttachFileControl,
   inspectGoogleChromeDmSentVideo,
-  inspectGoogleChromeDmVideoDraft,
 } = controls;
 for (const fn of [
+  findGoogleChromeDmControl,
   findGoogleChromeDmAttachFileControl,
   inspectGoogleChromeDmSentVideo,
-  inspectGoogleChromeDmVideoDraft,
 ]) {
   assert.equal(typeof new Function(`return (${fn.toString()})`)(), "function",
     "page-evaluated functions must remain self-contained after serialization");
@@ -108,18 +120,21 @@ try {
 
   const composer = makeNode();
   const attach = makeNode({ title: "Attach a file up to 25 MB" });
+  const send = makeNode({ "aria-label": "Send" });
   const panel = {
     parentElement: null,
     querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
       ? [composer]
       : selector === "button,[role='button']"
-        ? [attach]
+        ? [attach, send]
         : [],
   };
   composer.parentElement = panel;
   globalThis.document = { querySelectorAll: () => [composer] };
   assert.equal(findGoogleChromeDmAttachFileControl(composer), attach,
     "find the live attachment control by its label inside the composer panel");
+  assert.equal(findGoogleChromeDmControl(composer, "send"), send,
+    "find the blue chevron's accessible Send control inside the same composer panel");
 
   const tooltipAttach = makeNode();
   const tooltip = makeNode({ title: "Attach a file up to 25 MB" });
@@ -141,18 +156,6 @@ try {
   assert.equal(findGoogleChromeDmAttachFileControl(composer), false,
     "do not choose an ambiguous attachment button");
 
-  const selectedFile = { name: "repeat-me.mp4" };
-  const fileInput = { files: [selectedFile] };
-  globalThis.document = {
-    querySelectorAll: selector => selector === "[contenteditable='true'][role='textbox'],textarea"
-      ? [composer]
-      : selector === "input[type='file']"
-        ? [fileInput]
-        : [],
-  };
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "repeat-me.mp4"), true);
-  assert.equal(inspectGoogleChromeDmVideoDraft(composer, "different.mp4"), false);
-
   const close = makeNode({ "aria-label": "Close chat" });
   const video = makeNode();
   panel.querySelectorAll = selector => {
@@ -172,7 +175,7 @@ try {
   };
   assert.equal(inspectGoogleChromeDmSentVideo("repeat-me.mp4"), false,
     "do not confirm a sent video when no attachment is rendered");
-  console.log("PASS: Google Chrome locates the recipient's file control and confirms selected/sent video state.");
+  console.log("PASS: Google Chrome finds the recipient's attachment and Send controls and confirms sent video state.");
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;

@@ -771,3 +771,17 @@ mtime_ms = 1797678772902
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/543f0be8-77cd-40ea-95d3-8bf68101ef10/9314eae6-850d-480f-bfd4-9093c6544bd3"
 storage_version_token = "1797678783105207"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "rP36MOPf7BsoVZgo6a3_Y"
+uri = "file://generated-artifacts/google-chrome-dm-20-second-video-send-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome video Send hotpatch"
+description = "Windows API hotpatch: waits 20 seconds after Message, waits 20 seconds after selecting the video, then uses the recipient chat's live Send control."
+logical_id = "a7db893a-8db3-4784-9ffc-13d1e82c1d90"
+content_hash = "sha256:258aded61090cc06bf234317a8005f97565d1645b145b1991d03e3b0b0d6846d"
+size = 2067072
+mtime_ms = 1797679438970
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a7db893a-8db3-4784-9ffc-13d1e82c1d90/20b1228c-5e27-4657-bc35-6ee338808b1f"
+storage_version_token = "1797679456117172"
+content_type = "application/octet-stream"

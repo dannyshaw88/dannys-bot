@@ -72,29 +72,6 @@ export function findGoogleChromeDmAttachFileControl(composer: any): any {
   return false;
 }
 
-/** Verify the selected video input belongs to the still-live recipient composer. */
-export function inspectGoogleChromeDmVideoDraft(composer: any, expectedFileName: string): boolean {
-  const doc = (globalThis as any).document;
-  const getStyle = (globalThis as any).getComputedStyle;
-  if (!doc || !composer?.isConnected) return false;
-  const editors = (Array.from(doc.querySelectorAll(
-    "[contenteditable='true'][role='textbox'],textarea",
-  )) as any[]).filter((node: any) => {
-    const rect = node.getBoundingClientRect();
-    const style = getStyle(node);
-    return rect.width > 0 && rect.height > 0 &&
-      style.visibility !== "hidden" && style.display !== "none";
-  });
-  if (editors.length !== 1 || editors[0] !== composer) return false;
-  const expected = String(expectedFileName ?? "").trim().toLowerCase();
-  if (!expected) return false;
-  const matchingInputs = (Array.from(doc.querySelectorAll("input[type='file']")) as any[])
-    .filter(input => Array.from(input.files ?? []).some((file: any) =>
-      String(file?.name ?? "").toLowerCase() === expected,
-    ));
-  return matchingInputs.length === 1;
-}
-
 /** Confirm a sent video is visible in the same chat whose composer is still open. */
 export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolean {
   const doc = (globalThis as any).document;
