@@ -9,6 +9,9 @@ export const replyUnreadChatsSettingsDefault = {
   replyGoal: "",
   replyToEverything: false,
   blockSpammers: false,
+  respondAfterAgeEnabled: false,
+  respondAfterMinHours: 1,
+  respondAfterMaxHours: 1,
   messageNewFriends: false,
   newFriendMessage: "",
 };
@@ -22,6 +25,9 @@ export const replyUnreadChatsSettingsSchema = z.object({
   replyGoal: z.string().default(""),
   replyToEverything: z.boolean().default(false),
   blockSpammers: z.boolean().default(false),
+  respondAfterAgeEnabled: z.boolean().default(false),
+  respondAfterMinHours: z.number().int().min(0).default(1),
+  respondAfterMaxHours: z.number().int().min(0).default(1),
   messageNewFriends: z.boolean().default(false),
   newFriendMessage: z.string().default(""),
 }).default(replyUnreadChatsSettingsDefault);

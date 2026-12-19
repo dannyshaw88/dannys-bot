@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ReplyUnreadChatsSettings } from "@/pages/snapchatSettings/replyUnreadChats";
 import { ToolSettingFrame } from "./ToolSettingFrame";
@@ -55,6 +56,50 @@ export function ReplyUnreadChatsSetting({
               Block Spammers
             </Label>
           </div>
+        </div>
+      )}
+      childrenBelowChance={(
+        <div className="flex items-center gap-1 whitespace-nowrap">
+          <input
+            type="checkbox"
+            id={`respond-after-age-${slotIdx ?? 0}`}
+            data-testid={`checkbox-respond-after-age-${slotIdx ?? 0}`}
+            checked={value.respondAfterAgeEnabled}
+            onChange={event => onUpdate({ respondAfterAgeEnabled: event.target.checked })}
+            disabled={loading || !value.enabled}
+            className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          <Label htmlFor={`respond-after-age-${slotIdx ?? 0}`} className="text-[11px] text-muted-foreground">
+            Respond after
+          </Label>
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            aria-label="Respond after minimum hours"
+            data-testid={`input-respond-after-min-hours-${slotIdx ?? 0}`}
+            value={value.respondAfterMinHours}
+            onChange={event => onUpdate({
+              respondAfterMinHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
+            })}
+            disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+          />
+          <span className="text-xs text-muted-foreground">–</span>
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            aria-label="Respond after maximum hours"
+            data-testid={`input-respond-after-max-hours-${slotIdx ?? 0}`}
+            value={value.respondAfterMaxHours}
+            onChange={event => onUpdate({
+              respondAfterMaxHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
+            })}
+            disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+          />
+          <Label className="text-[11px] text-muted-foreground">hours</Label>
         </div>
       )}
       childrenBelow={(

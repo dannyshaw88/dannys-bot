@@ -19,6 +19,7 @@ type ToolSettingFrameProps = {
   loading: boolean;
   onUpdate: (patch: Partial<SnapchatCoreToolSettings>) => void;
   children?: ReactNode;
+  childrenBelowChance?: ReactNode;
   childrenBelow?: ReactNode;
 };
 
@@ -33,6 +34,7 @@ export function ToolSettingFrame({
   loading,
   onUpdate,
   children,
+  childrenBelowChance,
   childrenBelow,
 }: ToolSettingFrameProps) {
   const disabled = loading || !value.enabled;
@@ -94,6 +96,14 @@ export function ToolSettingFrame({
           {children}
         </div>
       </div>
+      {childrenBelowChance && (
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="w-[155px] shrink-0" aria-hidden="true" />
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {childrenBelowChance}
+          </div>
+        </div>
+      )}
       {childrenBelow}
     </div>
   );

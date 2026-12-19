@@ -32,6 +32,10 @@ import {
   waitForSnapchatPageSettle,
 } from "../runtime";
 import {
+  meetsSnapchatMinimumChatAge,
+  parseSnapchatDisplayedAgeHours,
+} from "./replyUnreadChatAge";
+import {
   normalizeSnapchatContactLabel,
   resolveReplySpinSyntax,
   stripSnapchatPeerNamePrefix,
@@ -438,6 +442,8 @@ function unreadChatRows(
     statusLabel: string;
     status: UnreadChatStatus;
     isSpammer: boolean;
+    chatAgeLabel?: string;
+    chatAgeHours?: number;
     displayName: string;
     key: string;
     chatActionNode?: UiNode;
@@ -504,6 +510,24 @@ function unreadChatRows(
     const nameCandidate = nameCandidates[0];
     if (!nameCandidate) continue;
     const { node: nameNode, displayName } = nameCandidate;
+    const ageCandidates = rowNodes.flatMap(node =>
+      [node.text, node.desc]
+        .map(label => label.trim())
+        .filter(Boolean)
+        .map(label => ({
+          label,
+          ageHours: parseSnapchatDisplayedAgeHours(label),
+          node,
+        })),
+    )
+      .filter((candidate): candidate is { label: string; ageHours: number; node: UiNode } =>
+        candidate.ageHours !== undefined && candidate.node !== nameNode,
+      )
+      .sort((left, right) =>
+        Math.abs(center(left.node).y - statusY) - Math.abs(center(right.node).y - statusY) ||
+        right.node.bounds[2] - left.node.bounds[2],
+      );
+    const chatAge = ageCandidates[0];
     // Snapchat reports the conversation name's box anchored at the row's left
     // edge (live dump: "MikeyD" box [0,532][163,578]) while the text is really
     // drawn after the avatar ([14,541][122,649]). The avatar's own right edge is
@@ -539,6 +563,8 @@ function unreadChatRows(
         statusLabel,
         status,
         isSpammer,
+        chatAgeLabel: chatAge?.label,
+        chatAgeHours: chatAge?.ageHours,
         displayName,
         key,
         chatActionNode,
@@ -923,7 +949,13 @@ async function generateContextualReply(
 
 export async function runReplyUnreadChats(context: SnapchatContext): Promise<void> {
   const requested = randomCount(context.tools.replyUnreadChats.min, context.tools.replyUnreadChats.max);
-  return runReplyUnreadChatsAttempt(context, requested, false);
+  const replySettings = context.tools.replyUnreadChats;
+  const ageRangeMinHours = Math.min(replySettings.respondAfterMinHours, replySettings.respondAfterMaxHours);
+  const ageRangeMaxHours = Math.max(replySettings.respondAfterMinHours, replySettings.respondAfterMaxHours);
+  const minimumAgeForRun = replySettings.respondAfterAgeEnabled
+    ? randomCount(ageRangeMinHours, ageRangeMaxHours)
+    : undefined;
+  return runReplyUnreadChatsAttempt(context, requested, false, minimumAgeForRun);
 }
 
 async function recoverAdExperiencePromptAfterChatMiss(
@@ -952,16 +984,22 @@ async function runReplyUnreadChatsAttempt(
   context: SnapchatContext,
   requested: number,
   adPopupRetryUsed: boolean,
+  minimumAgeForRun?: number,
 ): Promise<void> {
   const {
     enabled,
     replyGoal,
     replyToEverything,
     blockSpammers,
+    respondAfterAgeEnabled,
+    respondAfterMinHours,
+    respondAfterMaxHours,
     messageNewFriends,
     newFriendMessage,
   } = context.tools.replyUnreadChats;
   const newFriendText = newFriendMessage.trim();
+  const ageRangeMinHours = Math.min(respondAfterMinHours, respondAfterMaxHours);
+  const ageRangeMaxHours = Math.max(respondAfterMinHours, respondAfterMaxHours);
   const promptFingerprint = `sha256:${createHash("sha256").update(replyGoal, "utf8").digest("hex").slice(0, 16)}`;
   if (!enabled || (requested === 0 && !blockSpammers)) return;
   logAction(context, blockSpammers
@@ -974,6 +1012,14 @@ async function runReplyUnreadChatsAttempt(
     `Reply to Unread Chats: Reply to everything is ${replyToEverything ? "on (media rows open through the conversation icon)" : "off (media-only rows stay excluded except eligible spam rows when blocking is enabled)"}.`,
   );
   context.onLog(`Reply to Unread Chats: Block Spammers is ${blockSpammers ? "on (6 or more new Snaps qualify)" : "off"}.`);
+  if (respondAfterAgeEnabled) {
+    context.onLog(
+      `Reply to Unread Chats: Respond after age is on; this run's minimum is ${minimumAgeForRun}h ` +
+      `(randomly selected from ${ageRangeMinHours}–${ageRangeMaxHours}h).`,
+    );
+  } else {
+    context.onLog("Reply to Unread Chats: Respond after age is off.");
+  }
   context.onLog(blockSpammers
     ? `Reply to Unread Chats: target ${requested} replies; eligible spam blocks are additional and do not reduce that target.`
     : `Reply to Unread Chats: target ${requested} unread contact(s), one reply per contact.`);
@@ -1077,7 +1123,7 @@ async function runReplyUnreadChatsAttempt(
     if (unreadWait.status === "retry-tool") {
       context.onLog("Reply to Unread Chats: the ad-experience prompt was cleared; restarting the tool once.");
       logAction(context, "0 replies sent; the ad-experience prompt was cleared and the tool restarted");
-      return runReplyUnreadChatsAttempt(context, requested, true);
+      return runReplyUnreadChatsAttempt(context, requested, true, minimumAgeForRun);
     }
     if (
       unreadWait.status === "missing" &&
@@ -1091,7 +1137,7 @@ async function runReplyUnreadChatsAttempt(
       if (recovery.action === "retry-tool") {
         context.onLog("Reply to Unread Chats: the ad-experience prompt appeared while waiting; restarting the tool once.");
         logAction(context, "0 replies sent; the ad-experience prompt was cleared and the tool restarted");
-        return runReplyUnreadChatsAttempt(context, requested, true);
+        return runReplyUnreadChatsAttempt(context, requested, true, minimumAgeForRun);
       }
       if (recovery.action === "stop") {
         context.onLog("Reply to Unread Chats stopped: Snapchat's ad-experience prompt could not be cleared.");
@@ -1154,7 +1200,7 @@ async function runReplyUnreadChatsAttempt(
     if (recovery.action === "retry-tool") {
       context.onLog("Reply to Unread Chats: the ad-experience prompt was cleared; restarting the tool once.");
       logAction(context, "0 replies sent; the ad-experience prompt was cleared and the tool restarted");
-      return runReplyUnreadChatsAttempt(context, requested, true);
+      return runReplyUnreadChatsAttempt(context, requested, true, minimumAgeForRun);
     }
     if (recovery.action === "stop") {
       context.onLog("Reply to Unread Chats stopped: Snapchat's ad-experience prompt could not be cleared.");
@@ -1283,7 +1329,7 @@ async function runReplyUnreadChatsAttempt(
       if (recovery.action === "retry-tool") {
         context.onLog("Reply to Unread Chats: the ad-experience prompt blocked the chat list; restarting the tool once.");
         logAction(context, "0 replies sent; the ad-experience prompt was cleared and the tool restarted");
-        return runReplyUnreadChatsAttempt(context, requested, true);
+        return runReplyUnreadChatsAttempt(context, requested, true, minimumAgeForRun);
       }
       if (recovery.action === "stop") {
         context.onLog("Reply to Unread Chats stopped: Snapchat's ad-experience prompt could not be cleared.");
@@ -1296,7 +1342,19 @@ async function runReplyUnreadChatsAttempt(
     context.onLog(
       `Reply to Unread Chats: found ${rows.length} ${newFriendMode ? "new-friend" : "unread"} conversation row(s).`,
     );
-    const row = nextUnreadChatRowForRun(rows, visited, blockSpammers, requested - replied);
+    const ageFilteredRows = respondAfterAgeEnabled
+      ? rows.filter(row =>
+          row.isSpammer || meetsSnapchatMinimumChatAge(row.chatAgeHours, minimumAgeForRun ?? 0),
+        )
+      : rows;
+    const ageSkippedCount = rows.length - ageFilteredRows.length;
+    if (respondAfterAgeEnabled && ageSkippedCount > 0) {
+      context.onLog(
+        `Reply to Unread Chats: skipped ${ageSkippedCount} row(s) below ${minimumAgeForRun}h ` +
+        `or without a readable Snapchat age label.`,
+      );
+    }
+    const row = nextUnreadChatRowForRun(ageFilteredRows, visited, blockSpammers, requested - replied);
     if (newFriendMode && rows.length === 0) {
       const diagnostics = newFriendStatusScanDiagnostics(list.nodes);
       context.onLog(
@@ -1401,7 +1459,9 @@ async function runReplyUnreadChatsAttempt(
       attemptId,
     };
     context.onLog(
-      `[Reply attempt=${attemptId}] selected contact=${JSON.stringify(row.displayName)} unreadLabel=${JSON.stringify(row.statusLabel)} slotId=${slotId} promptVersion=${promptFingerprint}`,
+      `[Reply attempt=${attemptId}] selected contact=${JSON.stringify(row.displayName)} unreadLabel=${JSON.stringify(row.statusLabel)} ` +
+      `chatAge=${JSON.stringify(row.chatAgeLabel ?? "unreadable")} minimumAgeHours=${minimumAgeForRun ?? "off"} ` +
+      `slotId=${slotId} promptVersion=${promptFingerprint}`,
     );
     const openResult = await openUnreadChatFromLiveList(
       context,
@@ -1421,7 +1481,7 @@ async function runReplyUnreadChatsAttempt(
       if (recovery.action === "retry-tool") {
         context.onLog("Reply to Unread Chats: Snapchat's ad-experience prompt blocked the chat; restarting the tool once.");
         logAction(context, "0 replies sent; the ad-experience prompt was cleared and the tool restarted");
-        return runReplyUnreadChatsAttempt(context, requested, true);
+        return runReplyUnreadChatsAttempt(context, requested, true, minimumAgeForRun);
       }
       if (recovery.action === "stop") {
         recordNotReplied(

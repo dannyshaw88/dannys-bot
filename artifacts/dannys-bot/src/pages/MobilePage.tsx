@@ -6848,6 +6848,11 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "amount", label: "Count", fields: ["min", "max"] },
     { key: "replyToEverything", label: "Reply to everything", fields: ["replyToEverything"] },
     { key: "blockSpammers", label: "Block Spammers", fields: ["blockSpammers"] },
+    {
+      key: "respondAfterAge",
+      label: "Respond after age",
+      fields: ["respondAfterAgeEnabled", "respondAfterMinHours", "respondAfterMaxHours"],
+    },
     { key: "replyGoal", label: "Copy reply prompt", fields: ["replyGoal"] },
     { key: "messageNewFriends", label: "Message new friends", fields: ["messageNewFriends"] },
     { key: "newFriendMessage", label: "Copy new-friend message", fields: ["newFriendMessage"] },

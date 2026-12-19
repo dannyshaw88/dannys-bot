@@ -19,6 +19,7 @@
     "test:snapchat-upload-snap-extras": "node scripts/testSnapchatUploadSnapExtras.mjs",
     "test:snapchat-upload-snap-link": "node scripts/testSnapchatUploadSnapLinkFlow.mjs",
     "test:snapchat-page-settle": "node scripts/testSnapchatPageSettle.mjs",
+    "test:snapchat-unread-chat-age": "node scripts/testSnapchatUnreadChatAge.mjs",
     "test:snapchat-hierarchy-parser": "node scripts/testSnapchatHierarchyParser.mjs",
     "test:snapchat-view-discover": "node scripts/testSnapchatDiscoverNavigation.mjs && node scripts/testSnapchatViewDiscoverTool.mjs",
     "test:google-chrome-dm-tab-focus": "node scripts/testGoogleChromeDmTabFocus.mjs",
