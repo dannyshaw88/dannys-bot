@@ -50,6 +50,7 @@ try {
               export const shortResourceId = node => node.resourceId.split("/").pop();
               export const waitForSnapchatPageSettle = async () => {
                 globalThis.__uploadSnapLinkTest.settleCount++;
+                 globalThis.__uploadSnapLinkTest.events.push("settle");
                 return 5000;
               };
               globalThis.__uploadSnapLinkTest.resetEditor = () => { currentNodes = [
@@ -71,6 +72,8 @@ try {
                 navigationIds: [],
                 typedTexts: [],
                 taps: [],
+                 swipes: [],
+                 events: [],
                 nodeTaps: [],
                 keyboardKeys: [],
                 settleCount: 0,
@@ -82,6 +85,8 @@ try {
                   this.navigationIds.length = 0;
                   this.typedTexts.length = 0;
                   this.taps.length = 0;
+                  this.swipes.length = 0;
+                  this.events.length = 0;
                   this.nodeTaps.length = 0;
                   this.keyboardKeys.length = 0;
                   this.settleCount = 0;
@@ -121,6 +126,12 @@ try {
               };
               export const tap = async (_serial, x, y) => {
                 globalThis.__uploadSnapLinkTest.taps.push({ x, y });
+                globalThis.__uploadSnapLinkTest.events.push("attach");
+              };
+              export const getScreenSizeAsync = async () => ({ w: 1080, h: 2400 });
+              export const swipe = async (_serial, x1, y1, x2, y2, durationMs, applyLegacyJitter) => {
+                globalThis.__uploadSnapLinkTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
+                globalThis.__uploadSnapLinkTest.events.push("swipe");
               };
             `,
         }));
@@ -217,9 +228,14 @@ try {
     "Upload a Snap must press the Search action, not the generic Enter calibration");
   assert.deepEqual(state.taps, [{ x: 540, y: 2160 }],
     "Attach to Snap uses absolute screenshot pixels and does not add the UI root's 227px top offset");
+  assert.deepEqual(state.swipes, [{
+    x1: 540, y1: 1200, x2: 540, y2: 1275, durationMs: 300, applyLegacyJitter: false,
+  }], "after the attach settle, Upload a Snap drags down exactly 75px from the live screen center");
+  assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
+    "the center drag runs between the two post-attach page-settle waits");
   assert.deepEqual(state.nodeTaps, [],
     "Upload a Snap must not tap More again after Crop already expanded the toolbar");
-  assert.equal(state.settleCount, 3);
+  assert.equal(state.settleCount, 4);
   assert(logs.some(message => message.includes("More chevron was already tapped before Crop") &&
     message.includes("Upload a Snap Paperclip calibration directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");

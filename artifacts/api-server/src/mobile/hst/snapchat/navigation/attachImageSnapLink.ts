@@ -328,5 +328,22 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     { exact: true },
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link attachment");
+  const { w: deviceWidth, h: deviceHeight } = await android.getScreenSizeAsync(context.serial);
+  const centerX = Math.round(deviceWidth / 2);
+  const centerY = Math.round(deviceHeight / 2);
+  context.onLog(
+    `Upload a Snap: dragging down 75px from screen center (${centerX},${centerY}) ` +
+    `to (${centerX},${centerY + 75}) after the link attachment settle.`,
+  );
+  await android.swipe(
+    context.serial,
+    centerX,
+    centerY,
+    centerX,
+    centerY + 75,
+    300,
+    false,
+  );
+  await waitForSnapchatPageSettle(context, "Upload a Snap editor after center drag");
   return true;
 }
