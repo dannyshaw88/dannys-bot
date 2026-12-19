@@ -56,6 +56,12 @@ assert.match(routeSource, /scheduleGoogleChromeDmRun/,
 assert.match(routeSource, /Scheduled Google Chrome execution fired in the API server/,
   "scheduled executions are recorded by the backend");
 assert.match(routeSource, /const backgroundScheduled = body\._backgroundScheduled === true/);
+assert.match(routeSource, /_preserveSourceViewport:\s*true/,
+  "scheduled runs keep using the existing source tab and scroll position");
+assert.doesNotMatch(routeSource, /if \(body\.continueWhereLeftOff !== true\)\s*\{\s*scheduledBody\.processedUrls/,
+  "automatic repeats do not reset the source-list progress between executions");
+assert.match(routeSource, /processedUrls:\s*\[\.\.\.new Set\(\[\.\.\.priorProcessed,\s*\.\.\.processedUrls\]\)\]/,
+  "each scheduled run carries forward the handled profile identities");
 assert.doesNotMatch(routeSource, /chromeSession\.page\.bringToFront\(\)/,
   "manual and scheduled runs never bring Chrome over the user's active window");
 
@@ -79,8 +85,10 @@ for (const event of [
   assert.ok(routeSource.includes(`"${event}"`), `API logs the ${event} lifecycle event`);
 }
 const browserSource = await readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8");
-assert.match(browserSource, /session\.browser as any\)\.newPage\(\{\s*background:\s*true\s*\}\)/,
-  "each recipient tab is created in the background instead of activating Chrome");
+assert.match(browserSource, /session\.browser as any\)\.newPage\(\{\s*background\s*\}\)/,
+  "each recipient tab preserves the current Chrome foreground state");
+assert.match(browserSource, /const background = sourceSelection !== "selected"/,
+  "a visible Chrome window keeps recipient tabs in the foreground while minimized windows stay backgrounded");
 assert.doesNotMatch(browserSource, /"--start-maximized"/,
   "standalone Chrome is not forced to maximize on launch");
 assert.match(browserSource, /--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling/,

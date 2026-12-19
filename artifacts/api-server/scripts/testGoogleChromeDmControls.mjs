@@ -1238,6 +1238,8 @@ let scrollPages = [];
 const scrollLocations = [];
 let consecutiveEmptyScrolls = 0;
 let historyVerdict = "empty";
+let sourcePopupOpen = false;
+let sourcePopupCloseCount = 0;
 let unavailableNoticeProfileIds = [];
 let composerUnavailableProfileIds = [];
 let screenshotHistoryOverride = "";
@@ -1307,10 +1309,11 @@ const page = {
     else viewportScreenshotCount++;
     return Buffer.from(options?.clip ? "chat-screenshot" : "viewport-screenshot");
   },
-  evaluate: async (fn, ...args) => {
+  evaluate: async function(fn, ...args) {
+    const evaluatePageUrl = typeof this?.url === "function" ? this.url() : page.url();
     const text = fn.toString();
-    if (text.includes("__chromeDmFixture.scroll(")) return globalThis.__chromeDmFixture.scroll(page.url());
-    if (fn === globalThis.__chromeDmFixture.closeChats) return globalThis.__chromeDmFixture.closeChatsRun();
+    if (text.includes("__chromeDmFixture.scroll(")) return globalThis.__chromeDmFixture.scroll(evaluatePageUrl);
+    if (fn === globalThis.__chromeDmFixture.closeChats) return globalThis.__chromeDmFixture.closeChatsRun(evaluatePageUrl);
     if (fn === globalThis.__chromeDmFixture.sentModule.inspectGoogleChromeDmSentMessage) {
       if (events[events.length - 1] !== "render") events.push("render");
       return messageRendered && editor.innerText === "";
@@ -1482,8 +1485,14 @@ const restoreFollowersPositionFixture = () => {
   followersPositionRestoreCalls++;
   return { restored: true, top: 450, target: "profile-list", anchorFound: false, delta: 0 };
 };
-const closeChatsFixture = () => {
+const closeChatsFixture = pageUrl => {
   if (globalThis.__chromeDmFixture.chatRefusesToClose) return { clicked: 0, remaining: 1 };
+  if (String(pageUrl ?? "").includes("sk=followers")) {
+    if (!sourcePopupOpen) return { clicked: 0, remaining: 0 };
+    sourcePopupOpen = false;
+    sourcePopupCloseCount++;
+    return { clicked: 1, remaining: 0 };
+  }
   events.push("close");
   editor.isConnected = false;
   return { clicked: 1, remaining: 0 };
@@ -2230,6 +2239,74 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   collectFixture = null;
   scrollPasses = 0;
   console.log("PASS: saved scroll count and processed profile identities resume the list without reprocessing prior users.");
+}
+{
+  const configuredUrl = "https://www.facebook.com/profile.php?id=999&sk=followers";
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=943", name: "Already Processed Here" }];
+  scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=944", name: "Scheduled Next User" }]];
+  collectFixture = null;
+  followersTabLocation = configuredUrl;
+  followersLocation = configuredUrl;
+  location = configuredUrl;
+  scrollPasses = 0;
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  const navigationBaseline = followersTabNavigations.length;
+  const resumed = await runGoogleChromeDm(10_000_000, {
+    url: configuredUrl,
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+    processedUrls: ["https://www.facebook.com/profile.php?id=943"],
+    startScrollPasses: 3,
+    preserveSourceViewport: true,
+  });
+  assert.equal(resumed.sent, 1);
+  assert.deepEqual(sentRecipientIds, ["944"], "continue with the next user visible after the saved list position");
+  assert.equal(followersTabNavigations.length, navigationBaseline,
+    "a scheduled repeat reuses the already-open source tab instead of navigating to the configured URL");
+  assert.equal(resumed.scrollPasses, 4,
+    "keep prior scroll progress and count only the new scroll performed during this execution");
+  assert(globalThis.__chromeDmFixture.diagnosticLogs.some(entry =>
+    entry[1] === "source-viewport-reused"),
+  "record that the scheduled run reused the existing source viewport");
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  scrollPages = [];
+  collectFixture = null;
+  scrollPasses = 0;
+  console.log("PASS: scheduled repeats keep the already-scrolled source tab and continue from its visible users.");
+}
+{
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=941", name: "Handled Before Scroll" }];
+  scrollPages = [[{ url: "https://www.facebook.com/profile.php?id=942", name: "User After Reply Popup" }]];
+  collectFixture = null;
+  sourcePopupOpen = true;
+  const closedBefore = sourcePopupCloseCount;
+  sentRecipientIds.length = 0;
+  events.length = 0; waits = 0;
+  const scrolledPastReply = await runGoogleChromeDm(10_000_000, {
+    url: "https://www.facebook.com/profile.php?id=999&sk=followers",
+    message: "Local fixture only", amount: 1, delayMinSeconds: 0, delayMaxSeconds: 0,
+    processedUrls: ["https://www.facebook.com/profile.php?id=941"],
+  });
+  assert.equal(scrolledPastReply.sent, 1);
+  assert.deepEqual(sentRecipientIds, ["942"]);
+  assert.equal(sourcePopupCloseCount, closedBefore + 1,
+    "close a reply chat found on the source page immediately after scrolling");
+  assert(globalThis.__chromeDmFixture.diagnosticLogs.some(entry =>
+    entry[1] === "source-list-scroll-chat-check" &&
+    entry[2]?.closedChatControls === 1 &&
+    entry[2]?.remainingChatComposers === 0),
+  "log the source-list popup check and successful close");
+  fixtureCandidates = [
+    { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
+    { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
+  ];
+  scrollPages = [];
+  collectFixture = null;
+  scrollPasses = 0;
+  console.log("PASS: a Messenger reply popup is closed after source-list scrolling before scanning continues.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=910", name: "First Scroll User" }];

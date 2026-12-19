@@ -813,3 +813,17 @@ mtime_ms = 1797680937489
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9d3806a8-af64-4bc0-bb0f-a5297b5641e1/319d0cb4-ee32-4053-ad09-5c86e15ca730"
 storage_version_token = "1797681005829570"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Zszf8PBXVw3uRjwZbJ65n"
+uri = "file://generated-artifacts/google-chrome-dm-source-scroll-chat-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome DM source-list hotpatch"
+description = "Single-file API replacement for post-scroll Messenger chat checks and scheduled source-list continuation."
+logical_id = "f787f4f5-79f9-4024-b166-7ae420154dbb"
+content_hash = "sha256:459b9c14bb81b2fc44a19b98e5db09827884e44ee0934d9a1591ef4d39b38bac"
+size = 2067962
+mtime_ms = 1797689495802
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f787f4f5-79f9-4024-b166-7ae420154dbb/2dd5e15b-d9e4-4c2d-a211-107121e91a68"
+storage_version_token = "1797689541443646"
+content_type = "application/octet-stream"

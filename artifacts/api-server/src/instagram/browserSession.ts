@@ -5325,6 +5325,7 @@ export async function runGoogleChromeDm(
   const runStartedAt = Date.now();
   const diagnosticRunId = options.diagnosticRunId
     ?? `${process.pid}-${runStartedAt.toString(36)}-engine`;
+  let reuseExistingSourceViewport = false;
   activeGoogleChromeDmDiagnosticRunIds.set(profileId, diagnosticRunId);
   const run = reservation ?? { stopped: false };
   activeGoogleChromeDmRuns.set(profileId, run);
@@ -5761,7 +5762,7 @@ export async function runGoogleChromeDm(
         return false;
       }
     };
-    const reuseExistingSourceViewport = preserveSourceViewport && sourcePageMatchesConfiguredUrl();
+    reuseExistingSourceViewport = preserveSourceViewport && sourcePageMatchesConfiguredUrl();
     if (reuseExistingSourceViewport) {
       emit("Scheduled execution is continuing on the already-open source list at its current scroll position.");
       appendGoogleChromeDmDiagnostic(profileId, "source-viewport-reused", {
@@ -5893,9 +5894,71 @@ export async function runGoogleChromeDm(
         ? collectSearchProfiles
         : collectEligibleProfiles;
     const scrollSourceList = async () => sourceType === "groupMembers"
-      ? session.page.evaluate(scrollGoogleChromeDmGroupMembersPage)
-      : session.page.evaluate(scrollGoogleChromeDmFollowers);
+      ? sourceTab.evaluate(scrollGoogleChromeDmGroupMembersPage)
+      : sourceTab.evaluate(scrollGoogleChromeDmFollowers);
     const sourceListLabel = sourceType === "groupMembers" ? "Group Members" : sourceType === "search" ? "Search" : "Followers";
+    let chatMayBeOpen = false;
+    // Closing must never depend on an element handle: Facebook's renderer can time
+    // out a handle-based close lookup. This can inspect either the source list or
+    // the current recipient tab, depending on the page passed by the caller.
+    const closeOpenChats = async (stage: string, page: Page = session.page) => {
+      let clicked = 0;
+      let remaining = 0;
+      let checkFailed = false;
+      const closeLabels: string[] = [];
+      for (let pass = 0; pass < 4; pass++) {
+        const outcome = await page.evaluate(closeGoogleChromeDmChats).catch(() => null);
+        if (!outcome) {
+          chatMayBeOpen = true;
+          checkFailed = true;
+          break;
+        }
+        clicked += outcome.clicked ?? 0;
+        remaining = outcome.remaining ?? 0;
+        closeLabels.push(...(outcome.closeLabels ?? []));
+        if (!remaining) break;
+        if (!outcome.clicked && pass > 0) break;
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+      chatMayBeOpen = remaining > 0;
+      log(
+        `[googleChromeDm:${profileId}] ${stage}: closed ${clicked} chat control(s); ` +
+        `${remaining} chat composer(s) still open.` +
+        (checkFailed ? " Chat-window check could not be verified." : "") +
+        (closeLabels.length ? ` Controls offered inside the open chat(s): ${JSON.stringify(closeLabels)}` : ""),
+        "browser",
+      );
+      return { clicked, remaining, checkFailed };
+    };
+    const scrollSourceListAndCheckChat = async (stage: string) => {
+      const movement = await scrollSourceList();
+      if (movement.scrolled) {
+        const chatCheck = await closeOpenChats(`${stage}: after source-list scroll`, sourceTab);
+        appendGoogleChromeDmDiagnostic(profileId, "source-list-scroll-chat-check", {
+          runId: diagnosticRunId,
+          sourceType,
+          stage,
+          scrollTarget: movement.target,
+          scrollTop: movement.top,
+          scrollMaxTop: movement.maxTop,
+          closedChatControls: chatCheck.clicked,
+          remainingChatComposers: chatCheck.remaining,
+          checkFailed: chatCheck.checkFailed,
+        }, chatCheck.checkFailed || chatCheck.remaining > 0 ? "fail" : "step");
+        if (chatCheck.clicked > 0 || chatCheck.remaining > 0 || chatCheck.checkFailed) {
+          emit(
+            chatCheck.checkFailed
+              ? `Could not verify whether a chat window opened after scrolling ${sourceListLabel}.`
+              : `After scrolling ${sourceListLabel}, found ${chatCheck.clicked} chat close control(s); ` +
+                `${chatCheck.remaining} chat window(s) remain open.`,
+            chatCheck.checkFailed || chatCheck.remaining > 0 ? "fail" : "step",
+          );
+        } else {
+          emit(`Checked for a reply chat after scrolling ${sourceListLabel}; none was open.`);
+        }
+      }
+      return movement;
+    };
     const diagnoseFollowersPage = async () => session.page.evaluate(() => {
       const doc = (globalThis as any).document;
       const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
@@ -5983,7 +6046,7 @@ export async function runGoogleChromeDm(
           return;
         }
 
-        const movement = await session.page.evaluate(scrollGoogleChromeDmGroupMembersPage);
+        const movement = await scrollSourceListAndCheckChat("Group Members section search");
         if (movement.scrolled) {
           scrollPasses++;
           result.scrollPasses = scrollPasses;
@@ -6075,8 +6138,11 @@ export async function runGoogleChromeDm(
         `googleChromeDmStatus:${kind}`,
       );
     };
-    let scrollPasses = 0;
+    let scrollPasses = reuseExistingSourceViewport
+      ? Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)))
+      : 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
+    result.scrollPasses = scrollPasses;
     let candidates = await collectSourceProfiles();
     appendGoogleChromeDmDiagnostic(profileId, "source-initial-scan-complete", {
       runId: diagnosticRunId,
@@ -6088,10 +6154,10 @@ export async function runGoogleChromeDm(
       alreadyMessagedCount: alreadyMessaged.size,
       pageState: await readPageDiagnosticState(),
     }, candidates.length > 0 ? "ok" : "step");
-    if (startScrollPasses > 0 && !isStopped()) {
+    if (startScrollPasses > 0 && !reuseExistingSourceViewport && !isStopped()) {
       emit(`Restoring the saved ${sourceListLabel} position (${startScrollPasses} scrolls).`);
       for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
-        const scrollState = await scrollSourceList();
+        const scrollState = await scrollSourceListAndCheckChat(`Restoring ${sourceListLabel} position`);
         if (!scrollState.scrolled) {
           appendGoogleChromeDmDiagnostic(profileId, "source-position-restore-ended", {
             runId: diagnosticRunId,
@@ -6122,10 +6188,12 @@ export async function runGoogleChromeDm(
         `${candidates.length} profiles are visible.`,
         "browser",
       );
+    } else if (reuseExistingSourceViewport && startScrollPasses > 0) {
+      emit(`Keeping the already-open ${sourceListLabel} list position; not replaying its ${startScrollPasses} saved scrolls.`);
     } else if (!candidates.length && !isStopped() && sourceType !== "groupMembers") {
       // Search the next Followers viewport immediately instead of waiting for
       // the empty opening viewport to time out before the first scroll.
-      const initialScroll = await scrollSourceList();
+      const initialScroll = await scrollSourceListAndCheckChat("Initial empty-list search");
       if (initialScroll.scrolled) {
         scrollPasses++;
         result.scrollPasses = scrollPasses;
@@ -6369,46 +6437,10 @@ export async function runGoogleChromeDm(
       await captureWorkflowProbe("followers-return-settled");
       emit("Followers viewport restored and ready before continuing.");
     };
-    // Closing must never depend on an element handle: Facebook's renderer can time
-    // out a handle-based close lookup, which previously left the first chat open
-    // and aborted the whole run. Scan the live page and close every open chat
-    // panel, retrying while any composer is still rendered.
-    //
-    // A Messenger panel also survives browser Back, so a chat opened for one
-    // profile stays docked over the next one unless it is closed here.
-    let chatMayBeOpen = false;
     let messageClickMonotonicAt: bigint | null = null;
     const elapsedSinceMessageClickMs = () => messageClickMonotonicAt === null
       ? null
       : Math.round(Number(process.hrtime.bigint() - messageClickMonotonicAt) / 1_000_000);
-    const closeOpenChats = async (stage: string) => {
-      let clicked = 0;
-      let remaining = 0;
-      const closeLabels: string[] = [];
-      for (let pass = 0; pass < 4; pass++) {
-        const outcome = await session.page.evaluate(closeGoogleChromeDmChats).catch(() => null);
-        if (!outcome) {
-          // The scan itself failed: keep treating a chat as possibly open so a
-          // later stage tries again instead of leaving it docked over the next profile.
-          chatMayBeOpen = true;
-          break;
-        }
-        clicked += outcome.clicked ?? 0;
-        remaining = outcome.remaining ?? 0;
-        closeLabels.push(...(outcome.closeLabels ?? []));
-        if (!remaining) break;
-        if (!outcome.clicked && pass > 0) break;
-        await new Promise(resolve => setTimeout(resolve, 400));
-      }
-      chatMayBeOpen = remaining > 0;
-      log(
-        `[googleChromeDm:${profileId}] ${stage}: closed ${clicked} chat control(s); ` +
-        `${remaining} chat composer(s) still open.` +
-        (closeLabels.length ? ` Controls offered inside the open chat(s): ${JSON.stringify(closeLabels)}` : ""),
-        "browser",
-      );
-      return { clicked, remaining };
-    };
     const skipUnavailableRecipient = async (candidate: { url: string; name: string }): Promise<boolean> => {
       const recipientKey = googleChromeDmRecipientKey(candidate.url);
       const pendingAttempt = !!recipientKey && pendingContacts.has(recipientKey);
@@ -6447,7 +6479,7 @@ export async function runGoogleChromeDm(
     // is opened in its own tab instead, and the untouched Followers tab is made
     // active again between users, so the list always resumes at the row the run
     // was working from.
-    const followersTab = session.page;
+    const followersTab = sourceTab;
     let stopAfterProfileIdentityMismatch = false;
     const switchActiveTab = async (page: Page) => {
       const selection = await selectGoogleChromeDmTab(page, profileId);
@@ -6625,7 +6657,7 @@ export async function runGoogleChromeDm(
           await refreshFollowersPage("restoring the configured page");
           continue;
         }
-        const scrollState = await scrollSourceList();
+        const scrollState = await scrollSourceListAndCheckChat("Scanning the next source-list viewport");
         await captureWorkflowProbe("followers-scroll");
         if (!scrollState.scrolled) {
           appendGoogleChromeDmDiagnostic(profileId, "source-list-scroll-ended", {
@@ -6644,7 +6676,7 @@ export async function runGoogleChromeDm(
           let endWaits = 0;
           const endState = await waitForGoogleChromeDmFollowersEnd(
             async () => {
-              const nextScroll = await scrollSourceList();
+              const nextScroll = await scrollSourceListAndCheckChat("Checking for more source-list rows");
               if (nextScroll.scrolled) {
                 return {
                   scrolled: true,

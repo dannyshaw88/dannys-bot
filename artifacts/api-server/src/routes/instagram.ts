@@ -237,12 +237,8 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
       ...body,
       _backgroundScheduled: true,
       _diagnosticRunId: runId,
+      _preserveSourceViewport: true,
     };
-    if (body.continueWhereLeftOff !== true) {
-      scheduledBody.processedUrls = [];
-      scheduledBody.startIndex = 0;
-      scheduledBody.startScrollPasses = 0;
-    }
     const minAmount = Number(scheduledBody.amountMin);
     const maxAmount = Number(scheduledBody.amountMax);
     if (Number.isFinite(minAmount) && Number.isFinite(maxAmount) &&
@@ -287,16 +283,15 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
         const nextBody: Record<string, unknown> = {
           ...body,
           _diagnosticRunId: runId,
+          _preserveSourceViewport: true,
           alreadyMessagedUrls: [...new Set([...priorSent, ...sentUrls])].slice(-5000),
-          processedUrls: body.continueWhereLeftOff === true
-            ? [...new Set([...priorProcessed, ...processedUrls])].slice(-5000)
-            : [],
-          startIndex: body.continueWhereLeftOff === true && Number.isFinite(result.nextIndex)
+          processedUrls: [...new Set([...priorProcessed, ...processedUrls])].slice(-5000),
+          startIndex: Number.isFinite(result.nextIndex)
             ? result.nextIndex
-            : 0,
-          startScrollPasses: body.continueWhereLeftOff === true && Number.isFinite(result.scrollPasses)
+            : body.startIndex ?? 0,
+          startScrollPasses: Number.isFinite(result.scrollPasses)
             ? result.scrollPasses
-            : 0,
+            : body.startScrollPasses ?? 0,
         };
         googleChromeDmRepeatBodies.set(profileId, nextBody);
         scheduleNextGoogleChromeDmRun(profileId, nextBody);
@@ -349,6 +344,7 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     attachVideo: body.attachVideo === true,
     amount: body.amount,
     continueWhereLeftOff: body.continueWhereLeftOff === true,
+    preserveSourceViewport: body._preserveSourceViewport === true,
     cursor: body.startIndex ?? 0,
     scrollPasses: body.startScrollPasses ?? 0,
     messagedCount: Array.isArray(body.alreadyMessagedUrls) ? body.alreadyMessagedUrls.length : 0,
@@ -512,6 +508,7 @@ async function executeGoogleChromeDmRequest(
         : [],
       startIndex: numberOrUndefined(body.startIndex),
       startScrollPasses: numberOrUndefined(body.startScrollPasses),
+      preserveSourceViewport: body._preserveSourceViewport === true,
     }, reservation);
     appendGoogleChromeDmDiagnostic(profileId, "run-result", {
       runId,
