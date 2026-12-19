@@ -1,6 +1,7 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode } from "../context";
 import { center, dump, shortResourceId, tapNode } from "../runtime";
+import { dragAttachedSnapLinkCard } from "./dragAttachedSnapLinkCard";
 
 function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/[·•–—-]/g, " ").replace(/\s+/g, " ");
@@ -240,7 +241,6 @@ export async function attachSnapLink(context: SnapchatContext, rawUrl: string): 
     "automation",
     { exact: true },
   );
-  await context.sleep(700, "exact");
-  context.onLog("Upload a Video: Attach to Snap tap sent; continuing with the Snap editor flow.");
-  return true;
+  context.onLog("Upload a Video: Attach to Snap tap sent; positioning the link card before continuing.");
+  return dragAttachedSnapLinkCard(context, "Upload a Video");
 }

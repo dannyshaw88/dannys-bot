@@ -911,3 +911,17 @@ mtime_ms = 1797719043900
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/aa8501be-058e-49f8-b361-e5103c40f95f/f62483e7-665d-480b-94d9-733c72a68cd8"
 storage_version_token = "1797719354866375"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "eZCL2JrPbJZSmNz3-eH8L"
+uri = "file://generated-artifacts/snapchat-upload-video-link-drag-75px-hotfix.zip"
+type = "unspecified"
+title = "Upload a Video 75-pixel link drag hotfix"
+description = "API-only replacement bundle. Upload a Video now drags the live Snapchat link-card container down 75px and verifies movement; Upload a Snap keeps the same behavior."
+logical_id = "1ad5a015-19dc-4ffb-9651-cda39e9d3aeb"
+content_hash = "sha256:7af40b42bbe537f1b621ba27f4a5d09d71ccc7657edff59bd8b7461320e470aa"
+size = 2067477
+mtime_ms = 1797719525168
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1ad5a015-19dc-4ffb-9651-cda39e9d3aeb/901391c9-d8ea-474b-b921-911be415fad2"
+storage_version_token = "1797719530267801"
+content_type = "application/octet-stream"

@@ -16,6 +16,7 @@
     "test:snapchat-upload-daily-limit": "node scripts/testSnapchatUploadDailyLimit.mjs",
     "test:snapchat-upload-public-story-intro": "node scripts/testSnapchatUploadPublicStoryIntro.mjs",
     "test:snapchat-upload-video-audience": "node scripts/testSnapchatUploadVideoAudience.mjs",
+    "test:snapchat-upload-video-link-drag": "node scripts/testSnapchatUploadVideoLinkDrag.mjs",
     "test:snapchat-upload-snap-extras": "node scripts/testSnapchatUploadSnapExtras.mjs",
     "test:snapchat-upload-snap-link": "node scripts/testSnapchatUploadSnapLinkFlow.mjs",
     "test:snapchat-page-settle": "node scripts/testSnapchatPageSettle.mjs",
