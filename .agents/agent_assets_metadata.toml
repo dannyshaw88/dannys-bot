@@ -827,3 +827,17 @@ mtime_ms = 1797689495802
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f787f4f5-79f9-4024-b166-7ae420154dbb/2dd5e15b-d9e4-4c2d-a211-107121e91a68"
 storage_version_token = "1797689541443646"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "YqCP45Nxif7_tQ6Opu3I8"
+uri = "file://generated-artifacts/google-chrome-dm-continuation-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome DM continuation hotpatch"
+description = "Updated API bundle: manual runs with Continue where left off now reuse the open matching source list instead of reopening its URL."
+logical_id = "8eb194a1-4a5a-4aee-a367-fec2af8d8206"
+content_hash = "sha256:a1e3aeab22f335e6a19682a29bcc1a7678df838adcac45852cd141cdb04abbf5"
+size = 2067994
+mtime_ms = 1797696810790
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8eb194a1-4a5a-4aee-a367-fec2af8d8206/41f0d414-629f-4d9d-aa8c-c56bc73b3c0d"
+storage_version_token = "1797696842066231"
+content_type = "application/octet-stream"
