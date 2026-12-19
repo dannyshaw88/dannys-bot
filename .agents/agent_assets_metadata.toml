@@ -785,3 +785,17 @@ mtime_ms = 1797679438970
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a7db893a-8db3-4784-9ffc-13d1e82c1d90/20b1228c-5e27-4657-bc35-6ee338808b1f"
 storage_version_token = "1797679456117172"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9OfVfiUNwoCND58EO-zCq"
+uri = "file://generated-artifacts/google-chrome-dm-20-second-post-send-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome post-Send wait hotpatch"
+description = "Windows API hotpatch that keeps the recipient chat open for 20 seconds after Send before checking delivery or closing the chat."
+logical_id = "fcc331b8-f563-4a18-b79a-e87ef88206cb"
+content_hash = "sha256:7e32b7247badade3d042f01fd7f4ac18c96bf2aac1b841e5fadf6091626e4553"
+size = 2067138
+mtime_ms = 1797679826565
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fcc331b8-f563-4a18-b79a-e87ef88206cb/8e92db65-1a15-4f9e-9e7a-35be07a441ac"
+storage_version_token = "1797679835946445"
+content_type = "application/octet-stream"
