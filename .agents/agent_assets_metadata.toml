@@ -799,3 +799,17 @@ mtime_ms = 1797679826565
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fcc331b8-f563-4a18-b79a-e87ef88206cb/8e92db65-1a15-4f9e-9e7a-35be07a441ac"
 storage_version_token = "1797679835946445"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Q2XT2KtXgwsEuU-AYJcwY"
+uri = "file://generated-artifacts/google-chrome-dm-settings-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome DM settings hotpatch"
+description = "API-only Windows hotpatch. It makes the Skip already messaged checkbox control existing-thread skips and adds the run-filter values to diagnostics."
+logical_id = "9d3806a8-af64-4bc0-bb0f-a5297b5641e1"
+content_hash = "sha256:33409d7eb2aabf3df37349247b0a633b6d489a7ae0f7295e66ffff50440ca729"
+size = 2067303
+mtime_ms = 1797680937489
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9d3806a8-af64-4bc0-bb0f-a5297b5641e1/319d0cb4-ee32-4053-ad09-5c86e15ca730"
+storage_version_token = "1797681005829570"
+content_type = "application/octet-stream"

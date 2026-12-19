@@ -5714,6 +5714,9 @@ export async function runGoogleChromeDm(
       startingCursor: result.nextIndex,
       startingScrollPasses: options.startScrollPasses ?? 0,
       continueWhereLeftOff: (options.processedUrls?.length ?? 0) > 0 || (options.startIndex ?? 0) > 0,
+      skipAlreadyMessaged: options.skipAlreadyMessaged !== false,
+      girlsOnly: strictGirlsOnly,
+      timeUserLimitsEnabled: (options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0,
       alreadyMessagedCount: alreadyMessaged.size,
       savedProcessedCount: processedUrlByKey.size,
       messageVariantCount: messages.length,
@@ -7182,7 +7185,7 @@ export async function runGoogleChromeDm(
           await skipUnavailableRecipient(candidate);
           break;
         }
-        if (history === "existing") {
+        if (history === "existing" && (options.skipAlreadyMessaged !== false || pendingAttempt)) {
           recordGoogleChromeDmContacts(historyFile, senderAccount, [candidate.url]);
           markProcessed(candidate.url);
           if (recipientKey) {
@@ -7194,9 +7197,15 @@ export async function runGoogleChromeDm(
           logUserOutcome(
             candidate,
             "SKIPPED",
-            "Facebook showed existing conversation messages; this recipient was already messaged, so no new message was entered.",
+            pendingAttempt
+              ? "A previous send is still unconfirmed and Facebook shows existing conversation messages; no duplicate was sent."
+              : "Skip already messaged users is enabled (or unspecified) and Facebook showed existing conversation messages.",
           );
-          log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; no message entered`, "browser");
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: Facebook shows existing message rows; ` +
+            `${pendingAttempt ? "the pending-send safety check" : "Skip already messaged users"} prevented another send`,
+            "browser",
+          );
           // Close the panel this Message click opened: a Messenger panel survives
           // browser Back, so it would otherwise stay docked over the next profile.
           // The close is best-effort and never fails this skipped user's step.
@@ -7204,7 +7213,7 @@ export async function runGoogleChromeDm(
           await returnToFollowersViewport(candidate.name);
           break;
         }
-        if (history !== "empty") {
+        if (history !== "empty" && history !== "existing") {
           // Nothing was typed, so an unclassified chat is skipped and the run
           // continues. Screenshot/OCR is intentionally not required because
           // Page.captureScreenshot can block Chrome while its window is minimized.
@@ -7233,6 +7242,12 @@ export async function runGoogleChromeDm(
           await closeOpenChats(`${expectedProfileKey}: unconfirmed conversation, before returning to the Followers list`);
           await returnToFollowersViewport(candidate.name);
           break;
+        }
+        if (history === "existing" && options.skipAlreadyMessaged === false && !pendingAttempt) {
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: existing conversation found, but Skip already messaged users is off; continuing with the configured message`,
+            "browser",
+          );
         }
         if (history === "empty") {
           log(

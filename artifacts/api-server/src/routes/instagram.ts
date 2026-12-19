@@ -380,6 +380,15 @@ async function executeGoogleChromeDmRequest(
     delayMinSeconds: body.delayMinSeconds,
     delayMaxSeconds: body.delayMaxSeconds,
     continueWhereLeftOff: body.continueWhereLeftOff === true,
+    skipAlreadyMessaged: typeof body.skipAlreadyMessaged === "boolean"
+      ? body.skipAlreadyMessaged
+      : "default-on",
+    girlsOnly: body.girlsOnly === true,
+    timeUserLimitsEnabled:
+      (typeof body.maxUsers === "number" && body.maxUsers > 0) ||
+      (typeof body.stopAfterMinutes === "number" && body.stopAfterMinutes > 0),
+    maxUsersLimit: body.maxUsers ?? null,
+    stopAfterMinutesLimit: body.stopAfterMinutes ?? null,
     cursor: body.startIndex ?? 0,
     scrollPasses: body.startScrollPasses ?? 0,
     messagedCount: Array.isArray(body.alreadyMessagedUrls) ? body.alreadyMessagedUrls.length : 0,
@@ -488,7 +497,9 @@ async function executeGoogleChromeDmRequest(
       delayMaxSeconds,
       maxUsers: numberOrUndefined(body.maxUsers),
       stopAfterMinutes: numberOrUndefined(body.stopAfterMinutes),
-      skipAlreadyMessaged: body.skipAlreadyMessaged === true,
+      skipAlreadyMessaged: typeof body.skipAlreadyMessaged === "boolean"
+        ? body.skipAlreadyMessaged
+        : undefined,
       girlsOnly: typeof body.girlsOnly === "boolean" ? body.girlsOnly : undefined,
       alreadyMessagedUrls: Array.isArray(body.alreadyMessagedUrls)
         ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)

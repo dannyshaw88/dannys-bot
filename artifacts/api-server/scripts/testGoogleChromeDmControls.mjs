@@ -2506,8 +2506,21 @@ console.log("PASS: production dispatcher targets all five user-confirmed profile
   assert.deepEqual(events, ["navigate", "navigate", "message", "history", "close"],
     "close the chat window opened for the skipped existing conversation");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes('User outcome "Haven rose"') && line.includes("SKIPPED — Facebook showed existing conversation messages")),
+    line.includes('User outcome "Haven rose"') &&
+    line.includes("SKIPPED — Skip already messaged users is enabled") &&
+    line.includes("Facebook showed existing conversation messages")),
   "explain that a prior conversation prevented a new message");
+  fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=612", name: "Repeat Existing" }];
+  historyVerdict = "existing";
+  events.length = 0; waits = 0;
+  const repeatAllowed = await runGoogleChromeDm(10_000_000, {
+    ...options,
+    amount: 1,
+    skipAlreadyMessaged: false,
+  });
+  assert.equal(repeatAllowed.sent, 1,
+    "an existing Facebook conversation can receive a new message when Skip already messaged users is off");
+  assert(events.includes("send"), "the unchecked skip setting reaches the Send action for an existing thread");
   const persisted = await runWith(600, "existing");
   assert.equal(persisted.sent, 0);
   assert(events.includes("message") && !events.includes("send"),
