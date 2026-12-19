@@ -757,3 +757,17 @@ mtime_ms = 1797642070364
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d135616b-19fe-4997-adf3-a62e434aa496/2725f790-5f06-4bdb-ab46-db19b7ad7e00"
 storage_version_token = "1797642087935812"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "To_RgpbgllLo9w5SxrSRX"
+uri = "file://generated-artifacts/google-chrome-dm-one-minute-timing-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome one-minute timing hot patch"
+description = "API replacement bundle with a 60-second Message hold and once-per-second Windows wall-clock versus monotonic timing logs."
+logical_id = "543f0be8-77cd-40ea-95d3-8bf68101ef10"
+content_hash = "sha256:82dc4e3bb1f8db5e5ba672492629a6c1ad5f1d5ee31620818d1a52321dbb2ab9"
+size = 2067254
+mtime_ms = 1797678772902
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/543f0be8-77cd-40ea-95d3-8bf68101ef10/9314eae6-850d-480f-bfd4-9093c6544bd3"
+storage_version_token = "1797678783105207"
+content_type = "application/octet-stream"

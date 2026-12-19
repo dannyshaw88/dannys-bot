@@ -35,7 +35,7 @@ export type GoogleChromeDmFixedDelayResult = {
   timerTicks: number;
 };
 
-/** A non-cancellable fixed hold measured by Node's monotonic timer. */
+/** A non-cancellable hold measured monotonically, with one-second clock samples. */
 export async function waitForGoogleChromeDmFixedDelay(
   seconds: number,
   onTick?: (tick: GoogleChromeDmFixedDelayTick) => void,

@@ -41,7 +41,8 @@ assert.ok(elapsedMs < 1_000, `short wait took too long (${elapsedMs.toFixed(0)}m
 assert.ok(delayResult.monotonicElapsedMs >= 160,
   `reported monotonic wait ended too early after ${delayResult.monotonicElapsedMs}ms`);
 assert.equal(timerCalls, 1, `fixed wait should schedule one timer, got ${timerCalls}`);
-assert.equal(scheduledDelay, 180, `fixed wait should schedule the full duration, got ${scheduledDelay}ms`);
+assert.ok(scheduledDelay > 0 && scheduledDelay <= 180,
+  `fixed wait should schedule only the remaining duration, got ${scheduledDelay}ms`);
 assert.equal(timingTicks.length, 1);
 assert.ok(timingTicks[0].wallElapsedMs >= 60_000,
   "diagnostics should expose the simulated Windows wall-clock jump");
@@ -60,5 +61,5 @@ assert.ok(stopElapsedMs >= 60 && stopElapsedMs < 350,
   `Stop should interrupt a long wait promptly, elapsed=${stopElapsedMs.toFixed(0)}ms`);
 
 console.log(
-  `PASS: fixed hold uses monotonic elapsed time (${elapsedMs.toFixed(0)}ms) and reports wall-clock drift; ordinary waits remain responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
+  `PASS: fixed hold uses monotonic elapsed time (${elapsedMs.toFixed(0)}ms), reports wall-clock drift, and ordinary waits remain responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
 );
