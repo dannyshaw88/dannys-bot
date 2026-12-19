@@ -8,4 +8,3 @@ Server timer elapsed time does not prove that Facebook's Messenger composer stay
 **Why:** the user observed the chat close almost immediately while logs recorded a longer backend wait; several iterations confused timer instrumentation with proof of the on-screen behavior.
 
 **How to apply:** Keep the fixed wait independent of the Windows wall clock and avoid page probes during it. Validate the actual Chrome surface on Windows before claiming the visible behavior is fixed.
-

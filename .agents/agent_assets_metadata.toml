@@ -777,13 +777,13 @@ id = "rP36MOPf7BsoVZgo6a3_Y"
 uri = "file://generated-artifacts/google-chrome-dm-20-second-video-send-hotpatch.zip"
 type = "unspecified"
 title = "Google Chrome video Send hotpatch"
-description = "Windows API hotpatch: waits 20 seconds after Message, waits 20 seconds after selecting the video, then uses the recipient chat's live Send control."
+description = "Reissued Windows API hotpatch with the 20-second waits after Message and video selection; no extra wait after Send."
 logical_id = "a7db893a-8db3-4784-9ffc-13d1e82c1d90"
-content_hash = "sha256:258aded61090cc06bf234317a8005f97565d1645b145b1991d03e3b0b0d6846d"
+content_hash = "sha256:410d8aaa9580a6bdb88b7693a63b592b7d6c1887f99cd1988ae0bc039ed973bf"
 size = 2067072
-mtime_ms = 1797679438970
-storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a7db893a-8db3-4784-9ffc-13d1e82c1d90/20b1228c-5e27-4657-bc35-6ee338808b1f"
-storage_version_token = "1797679456117172"
+mtime_ms = 1797680188261
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a7db893a-8db3-4784-9ffc-13d1e82c1d90/1d76ca8c-0959-4484-8ddb-43844a9e59c1"
+storage_version_token = "1797680194562974"
 content_type = "application/octet-stream"
 
 [[outputs]]
