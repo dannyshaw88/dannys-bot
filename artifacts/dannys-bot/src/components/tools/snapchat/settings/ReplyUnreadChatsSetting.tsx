@@ -138,9 +138,6 @@ export function ReplyUnreadChatsSetting({
             style={{ flex: "1 1 75ch", width: "75ch", maxWidth: "75ch" }}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Spin syntax: {"{hello|hi}"} or {"[hello|hi]"}; a variant is chosen for each new friend.
-        </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button
