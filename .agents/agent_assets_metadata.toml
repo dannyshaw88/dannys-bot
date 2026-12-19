@@ -897,3 +897,17 @@ mtime_ms = 1797718705628
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cbfb3bfa-2cab-4ca8-abf9-b81d40423e2c/25d30057-7e09-47f9-9827-74a2a17c615e"
 storage_version_token = "1797718710298634"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "YptazfSxGE9QJ7bbJatLm"
+uri = "file://generated-artifacts/upload-snap-link-and-spintax-hotfix.zip"
+type = "unspecified"
+title = "Upload a Snap link and spintax hotfix"
+description = "Latest API-only bundle. Includes live link-card container dragging and caption spintax resolution."
+logical_id = "aa8501be-058e-49f8-b361-e5103c40f95f"
+content_hash = "sha256:d4c157e2cfafc15477882004f9ef24f3e1327b7bf8d4f03e5991db5aa4801bbb"
+size = 2067261
+mtime_ms = 1797719043900
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/aa8501be-058e-49f8-b361-e5103c40f95f/dbc5e74b-c4d9-4421-97f8-9f16f930fb3b"
+storage_version_token = "1797719049106426"
+content_type = "application/octet-stream"

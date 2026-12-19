@@ -90,6 +90,20 @@ try {
   assert(messages.some(message => message.includes("caption entered")));
 
   state.reset();
+  const originalRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    assert.equal(
+      await helper.addImageSnapCaption(context, "Take a {photo|snap} of [sunset|sunrise]"),
+      true,
+    );
+  } finally {
+    Math.random = originalRandom;
+  }
+  assert.deepEqual(state.typedTexts, ["Take a snap of sunrise"],
+    "Upload a Snap resolves both curly-brace and square-bracket spintax before typing");
+
+  state.reset();
   state.setCalibrationFailure(true);
   messages.length = 0;
   assert.equal(await helper.addImageSnapCaption(context, "caption must not be typed"), false);

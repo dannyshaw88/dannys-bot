@@ -1,6 +1,7 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode } from "../context";
 import { center, dump } from "../runtime";
+import { resolveReplySpinSyntax } from "../tools/replyUnreadChatText";
 
 function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -30,7 +31,7 @@ export async function addImageSnapCaption(
   rawCaption: string,
   linkWasJustAttached = false,
 ): Promise<boolean> {
-  const caption = rawCaption.trim();
+  const caption = resolveReplySpinSyntax(rawCaption.trim()).trim();
   if (!caption) {
     context.onLog("Upload a Snap: caption is blank; skipping the Snapchat Text tool.");
     return true;
