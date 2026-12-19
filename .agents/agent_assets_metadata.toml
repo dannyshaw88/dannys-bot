@@ -883,3 +883,17 @@ mtime_ms = 1797717911548
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/651ee680-b0ce-45c3-b783-0d94cb9d49e2/b6578a23-09bd-4d5f-96e0-f721319d609d"
 storage_version_token = "1797717918446069"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "7KxrNzVSiftUGddfS7hiC"
+uri = "file://generated-artifacts/upload-snap-link-container-hotfix.zip"
+type = "unspecified"
+title = "Upload a Snap link-container hotfix"
+description = "API-only replacement bundle with the live card-container drag and movement verification."
+logical_id = "cbfb3bfa-2cab-4ca8-abf9-b81d40423e2c"
+content_hash = "sha256:865e74341ec4b8ac0bc06e592191f1e2a0454003f2f2950af4c9d7ee93e509db"
+size = 2067240
+mtime_ms = 1797718705628
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cbfb3bfa-2cab-4ca8-abf9-b81d40423e2c/25d30057-7e09-47f9-9827-74a2a17c615e"
+storage_version_token = "1797718710298634"
+content_type = "application/octet-stream"

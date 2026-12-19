@@ -178,11 +178,11 @@ After a confirmed Attach to Snap tap, do not require the accessibility tree to e
 
 **How to apply:** For the immediate link-to-caption handoff only, trust the confirmed Attach to Snap transition, skip the pre-tap keyboard check and press the top-right T icon directly, then require the caption keyboard before typing. Do not send Android Back after attaching the link.
 
-After Upload a Snap attaches a URL, start any drag from the attached link card identified by its live Snapchat title and URL-host text bounds. Never use the whole device center or Replit mirror coordinates; verify the card moved before continuing, and do not retry a failed drag.
+After Upload a Snap attaches a URL, target the link-card container from its live Snapchat hierarchy, not its title or URL text. Never use fixed device coordinates or Replit mirror coordinates; verify the same container moved before continuing, and do not retry a failed drag.
 
-**Why:** The user runs Snapchat on phones with different screen resolutions. A swipe from the full-screen midpoint landed below the visible link card and did not move it.
+**Why:** The user runs Snapchat on different devices, and some UI trees omit the card's title and URL text even while the card remains visible.
 
-**How to apply:** Read the post-attachment UIAutomator tree, match one visible title/domain pair for the configured URL, derive the drag start from those live bounds, then compare the same pair's position after the settle delay. Keep the behavior scoped to Upload a Snap.
+**How to apply:** Read the post-attachment UIAutomator hierarchy, identify the card container by its image-plus-content child structure, derive the drag start from that live container, then compare its position after the settle delay. Keep the behavior scoped to Upload a Snap.
 
 ## Snapchat page settling
 

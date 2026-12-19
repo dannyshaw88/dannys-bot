@@ -1,6 +1,7 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode } from "../context";
 import { center, dump, tapNode, waitForSnapchatPageSettle } from "../runtime";
+import { decodeXmlText } from "../xmlText";
 
 function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/[·•–—-]/g, " ").replace(/\s+/g, " ");
@@ -47,92 +48,113 @@ function findUrlField(nodes: UiNode[]): UiNode | undefined {
 type AttachedLinkTarget = {
   point: { x: number; y: number };
   bounds: [number, number, number, number];
-  host: string;
 };
 
-type AttachedLinkTargetLookup = {
-  target: AttachedLinkTarget | null;
-  host: string | null;
-  hostMatches: number;
-  titleMatches: number;
+type UiTreeNode = {
+  className: string;
+  bounds?: [number, number, number, number];
+  children: UiTreeNode[];
 };
 
-function normalizedHostname(value: string): string | null {
-  try {
-    const candidate = value.trim();
-    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
-    return url.hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return null;
-  }
-}
+function parseUiTree(xml: string): UiTreeNode[] {
+  const roots: UiTreeNode[] = [];
+  const stack: Array<{ tagName: string; node: UiTreeNode | null }> = [];
+  const tagRegex = /<\s*(\/?)\s*([A-Za-z_][\w.:-]*)\b([^<>]*?)>/g;
+  let match: RegExpExecArray | null;
 
-function uniqueByBounds(nodes: UiNode[]): UiNode[] {
-  const unique = new Map<string, UiNode>();
-  for (const node of nodes) {
-    const key = node.bounds.join(",");
-    if (!unique.has(key)) unique.set(key, node);
-  }
-  return [...unique.values()];
-}
+  const attribute = (source: string, name: string): string => {
+    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const value = source.match(new RegExp(`(?:^|\\s)${escapedName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`));
+    return decodeXmlText(value?.[1] ?? value?.[2] ?? "");
+  };
 
-function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTargetLookup {
-  const host = normalizedHostname(rawUrl);
-  if (!host) return { target: null, host: null, hostMatches: 0, titleMatches: 0 };
-
-  const hostNodes = uniqueByBounds(nodes.filter(node =>
-    node.visibleToUser !== false &&
-    /TextView/i.test(node.className) &&
-    [node.text, node.desc].some(value => normalizedHostname(value) === host),
-  ));
-  const titleNodes = uniqueByBounds(nodes.filter(node =>
-    node.visibleToUser !== false &&
-    /TextView/i.test(node.className) &&
-    /^tap to add me on\b/i.test(node.text.trim()),
-  ));
-  if (hostNodes.length !== 1 || titleNodes.length !== 1) {
-    return { target: null, host, hostMatches: hostNodes.length, titleMatches: titleNodes.length };
-  }
-  const hostNode = hostNodes[0];
-  const [hostLeft, hostTop, hostRight, hostBottom] = hostNode.bounds;
-  const titleNode = titleNodes[0];
-  const contentBounds: [number, number, number, number] = [
-    Math.min(titleNode.bounds[0], hostLeft),
-    Math.min(titleNode.bounds[1], hostTop),
-    Math.max(titleNode.bounds[2], hostRight),
-    Math.max(titleNode.bounds[3], hostBottom),
-  ];
-  const screenHeight = nodes[0]?.bounds[3] ?? 0;
-  const maxContainerHeight = screenHeight > 0
-    ? Math.round(screenHeight * 0.25)
-    : contentBounds[3] - contentBounds[1] + 100;
-  const containers = nodes.filter(node => {
-    if (node.visibleToUser === false || !/(FrameLayout|ViewGroup|LinearLayout|RelativeLayout)/i.test(node.className)) {
-      return false;
+  while ((match = tagRegex.exec(xml)) !== null) {
+    const [, closing, tagName, rawAttributes] = match;
+    if (closing) {
+      for (let index = stack.length - 1; index >= 0; index--) {
+        const entry = stack.pop();
+        if (entry?.tagName === tagName) break;
+      }
+      continue;
     }
-    const [left, top, right, bottom] = node.bounds;
-    return left <= contentBounds[0] &&
-      top <= contentBounds[1] &&
-      right >= contentBounds[2] &&
-      bottom >= contentBounds[3] &&
-      bottom - top <= maxContainerHeight;
-  });
-  const bounds = containers.sort((left, right) =>
-    ((right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1])) -
-    ((left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1])),
-  )[0]?.bounds ?? contentBounds;
+
+    const className = attribute(rawAttributes, "class") || (tagName === "node" ? "" : tagName);
+    const boundsValues = attribute(rawAttributes, "bounds").match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+    const bounds = boundsValues?.length === 4 && boundsValues.every(Number.isFinite)
+      ? boundsValues.map(Math.round) as [number, number, number, number]
+      : undefined;
+    const node = className ? { className, bounds, children: [] as UiTreeNode[] } : null;
+    const parent = [...stack].reverse().find(entry => entry.node)?.node;
+    if (node) {
+      if (parent) parent.children.push(node);
+      else roots.push(node);
+    }
+    if (!rawAttributes.trimEnd().endsWith("/")) stack.push({ tagName, node });
+  }
+
+  return roots;
+}
+
+function containsImage(node: UiTreeNode): boolean {
+  return /ImageView|ImageButton/i.test(node.className) || node.children.some(containsImage);
+}
+
+function findAttachedLinkContainer(xml: string): AttachedLinkTarget | null {
+  const candidates: Array<{ bounds: [number, number, number, number]; area: number }> = [];
+  const visit = (node: UiTreeNode): void => {
+    const bounds = node.bounds;
+    if (/LinearLayout/i.test(node.className) && bounds && node.children.length === 2) {
+      const imageChildren = node.children.filter(containsImage);
+      const contentChildren = node.children.filter(child => !containsImage(child));
+      const [left, top, right, bottom] = bounds;
+      const width = right - left;
+      const height = bottom - top;
+      if (imageChildren.length === 1 && contentChildren.length === 1 && width > height * 2) {
+        const imageBounds = imageChildren[0].bounds;
+        const contentBounds = contentChildren[0].bounds;
+        if (imageBounds && contentBounds) {
+          const imageWidth = imageBounds[2] - imageBounds[0];
+          const contentWidth = contentBounds[2] - contentBounds[0];
+          const verticalOverlap = Math.max(
+            0,
+            Math.min(imageBounds[3], contentBounds[3]) - Math.max(imageBounds[1], contentBounds[1]),
+          );
+          const shorterChildHeight = Math.min(
+            imageBounds[3] - imageBounds[1],
+            contentBounds[3] - contentBounds[1],
+          );
+          const adjacentHorizontally =
+            Math.min(imageBounds[2], contentBounds[2]) >= Math.max(imageBounds[0], contentBounds[0]) - width * 0.08;
+          if (
+            imageWidth > width * 0.08 &&
+            contentWidth > width * 0.4 &&
+            shorterChildHeight > 0 &&
+            verticalOverlap / shorterChildHeight >= 0.7 &&
+            adjacentHorizontally
+          ) {
+            candidates.push({ bounds, area: width * height });
+          }
+        }
+      }
+    }
+    node.children.forEach(visit);
+  };
+  parseUiTree(xml).forEach(visit);
+
+  const uniqueCandidates = new Map<string, { bounds: [number, number, number, number]; area: number }>();
+  for (const candidate of candidates) {
+    const key = candidate.bounds.join(",");
+    if (!uniqueCandidates.has(key)) uniqueCandidates.set(key, candidate);
+  }
+  if (uniqueCandidates.size !== 1) return null;
+
+  const { bounds } = [...uniqueCandidates.values()][0];
   return {
-    target: {
-      point: {
-        x: Math.round((bounds[0] + bounds[2]) / 2),
-        y: Math.round((bounds[1] + bounds[3]) / 2),
-      },
-      bounds,
-      host,
+    point: {
+      x: Math.round((bounds[0] + bounds[2]) / 2),
+      y: Math.round((bounds[1] + bounds[3]) / 2),
     },
-    host,
-    hostMatches: hostNodes.length,
-    titleMatches: titleNodes.length,
+    bounds,
   };
 }
 
@@ -421,20 +443,16 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link attachment");
   state = await dump(context.serial);
-  const attachedLookup = findAttachedLinkTarget(state.nodes, url);
-  const attachedLink = attachedLookup.target;
+  const attachedLink = findAttachedLinkContainer(state.xml);
   if (!attachedLink) {
-    context.onLog(
-      `Upload a Snap stopped: could not identify one unique live link sticker for host "${attachedLookup.host ?? "invalid URL"}" ` +
-      `(matching URL text nodes=${attachedLookup.hostMatches}, matching sticker titles=${attachedLookup.titleMatches}); no drag sent.`,
-    );
+    context.onLog("Upload a Snap stopped: the live Snapchat tree did not expose one unique link-card container; no drag sent.");
     return false;
   }
   const { x: startX, y: startY } = attachedLink.point;
   const endY = startY + 75;
   context.onLog(
-    `Upload a Snap: Snapchat's live link sticker for ${attachedLink.host} is at ` +
-    `[${attachedLink.bounds.join(",")}]; dragging from its center (${startX},${startY}) ` +
+    `Upload a Snap: found the live Snapchat link-card container [${attachedLink.bounds.join(",")}]; ` +
+    `dragging from its center (${startX},${startY}) ` +
     `to (${startX},${endY}), 75px down.`,
   );
   await android.swipe(
@@ -448,13 +466,9 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link sticker drag");
   state = await dump(context.serial);
-  const movedLookup = findAttachedLinkTarget(state.nodes, url);
-  const movedLink = movedLookup.target;
+  const movedLink = findAttachedLinkContainer(state.xml);
   if (!movedLink) {
-    context.onLog(
-      `Upload a Snap stopped: the attached link sticker was not identified after the drag ` +
-      `(matching URL text nodes=${movedLookup.hostMatches}, matching sticker titles=${movedLookup.titleMatches}); Send To was not opened.`,
-    );
+    context.onLog("Upload a Snap stopped: the link-card container was not found after the drag; Send To was not opened.");
     return false;
   }
   const movedBy = movedLink.point.y - startY;

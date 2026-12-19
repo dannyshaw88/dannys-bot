@@ -38,6 +38,35 @@ try {
                 text: "", desc: "", clickable: false, bounds: [0, 0, screenWidth, screenHeight],
                 resourceId: "", className: "Root",
               });
+              const rect = bounds => "[" + bounds[0] + "," + bounds[1] + "][" + bounds[2] + "," + bounds[3] + "]";
+              const makeSnapTreeXml = (dy = 0) => {
+                const sx = screenWidth / 1080;
+                const sy = screenHeight / 2460;
+                const scaled = bounds => bounds.map((value, index) =>
+                  Math.round(value * (index % 2 === 0 ? sx : sy)));
+                const gap = globalThis.__uploadSnapLinkTest.layoutGap ?? 0;
+                const card = scaled([103, 971, 978, 1158]);
+                const image = scaled([103, 971, 290, 1158]);
+                const content = scaled([290, 971, 978, 1158]);
+                const title = scaled([290, 972, 978, 1106]);
+                const host = scaled([290, 1106, 499, 1157]);
+                card[1] += dy; card[3] += dy + gap;
+                image[1] += dy; image[3] += dy;
+                content[1] += dy; content[3] += dy + gap;
+                title[1] += dy; title[3] += dy;
+                host[1] += dy + gap; host[3] += dy + gap;
+                const textChildren = globalThis.__uploadSnapLinkTest.linkTextVisible
+                  ? '<node class="android.widget.TextView" text="Tap to add me on Boundlus @lisa" bounds="' + rect(title) + '"/>' +
+                    '<node class="android.widget.TextView" text="boundlus.com" bounds="' + rect(host) + '"/>'
+                  : '';
+                return '<hierarchy><node class="android.widget.FrameLayout" bounds="' +
+                  rect([0, 0, screenWidth, screenHeight]) + '">' +
+                  '<node class="android.widget.LinearLayout" bounds="' + rect(card) + '">' +
+                  '<node class="android.widget.FrameLayout" bounds="' + rect(image) + '">' +
+                  '<node class="android.widget.ImageView" bounds="' + rect(image) + '"/>' +
+                  '</node><node class="android.view.ViewGroup" bounds="' + rect(content) + '">' +
+                  textChildren + '</node></node></node></hierarchy>';
+              };
               const makeLinkNodes = (dy = 0) => {
                 const sx = screenWidth / 1080;
                 const sy = screenHeight / 2460;
@@ -62,8 +91,10 @@ try {
                 return [
                   { ...base, text: "", className: "android.widget.FrameLayout", bounds: cardBounds },
                   { ...base, text: "", className: "android.view.ViewGroup", bounds: textGroupBounds },
-                  { ...base, text: "Tap to add me on Boundlus @lisa", bounds: titleBounds },
-                  { ...base, text: "boundlus.com", bounds: hostBounds },
+                  ...(globalThis.__uploadSnapLinkTest.linkTextVisible ? [
+                    { ...base, text: "Tap to add me on Boundlus @lisa", bounds: titleBounds },
+                    { ...base, text: "boundlus.com", bounds: hostBounds },
+                  ] : []),
                 ];
               };
               let currentNodes = [
@@ -71,11 +102,13 @@ try {
                 { ...makeRoot(), text: "Send To", clickable: true },
                 { ...makeRoot(), text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
               ];
+              let currentXml = '<hierarchy><node class="android.widget.FrameLayout" bounds="' +
+                rect([0, 0, screenWidth, screenHeight]) + '"/></hierarchy>';
               export const center = node => ({
                 x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
                 y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
               });
-              export const dump = async () => ({ nodes: currentNodes });
+              export const dump = async () => ({ nodes: currentNodes, xml: currentXml });
               export const tapNode = async (_context, node, action) => {
                 globalThis.__uploadSnapLinkTest.nodeTaps.push({ label: node.text, action });
                 return true;
@@ -90,7 +123,10 @@ try {
                 makeRoot(),
                 { ...makeRoot(), text: "Send To", clickable: true },
                 { ...makeRoot(), text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
-              ]; };
+              ]; currentXml = '<hierarchy><node class="android.widget.FrameLayout" bounds="' +
+                rect([0, 0, screenWidth, screenHeight]) + '"/></hierarchy>'; };
+              globalThis.__uploadSnapLinkTest.getLinkTextNodeCount = () =>
+                currentNodes.filter(node => /boundlus|tap to add me on/i.test(node.text)).length;
               globalThis.__uploadSnapLinkTest.setScreenSize = (width, height) => {
                 screenWidth = width;
                 screenHeight = height;
@@ -100,6 +136,7 @@ try {
               };
               globalThis.__uploadSnapLinkTest.setAttachedLink = (dy = 0) => {
                 currentNodes = [makeRoot(), { ...makeRoot(), text: "Send To", clickable: true }, ...makeLinkNodes(dy)];
+                currentXml = makeSnapTreeXml(dy);
               };
               globalThis.__uploadSnapLinkTest.setLinkEditor = () => {
                 currentNodes = [makeRoot(), {
@@ -108,8 +145,14 @@ try {
                   resourceId: "com.snapchat.android:id/attachment-editor-text-field",
                   focused: true,
                 }];
+                currentXml = '<hierarchy><node class="android.widget.FrameLayout" bounds="' +
+                  rect([0, 0, screenWidth, screenHeight]) + '"/></hierarchy>';
               };
-              globalThis.__uploadSnapLinkTest.setPreview = () => { currentNodes = [makeRoot()]; };
+              globalThis.__uploadSnapLinkTest.setPreview = () => {
+                currentNodes = [makeRoot()];
+                currentXml = '<hierarchy><node class="android.widget.FrameLayout" bounds="' +
+                  rect([0, 0, screenWidth, screenHeight]) + '"/></hierarchy>';
+              };
             `
             : `
               globalThis.__uploadSnapLinkTest = {
@@ -126,6 +169,7 @@ try {
                 missingAttachButton: false,
                 swipeMovesLink: true,
                 layoutGap: 0,
+                linkTextVisible: true,
                 setLinkEditor: null,
                 setPreview: null,
                 resetEditor: null,
@@ -143,6 +187,7 @@ try {
                   this.missingAttachButton = false;
                   this.swipeMovesLink = true;
                   this.layoutGap = 0;
+                  this.linkTextVisible = true;
                   this.resetEditor();
                 },
               };
@@ -287,7 +332,7 @@ try {
     "Attach to Snap uses absolute screenshot pixels and does not add the UI root's 227px top offset");
   assert.deepEqual(state.swipes, [{
     x1: 541, y1: 1065, x2: 541, y2: 1140, durationMs: 300, applyLegacyJitter: false,
-  }], "after the attach settle, Upload a Snap drags the live link text card down 75px");
+  }], "after the attach settle, Upload a Snap drags the live link-card container down 75px");
   assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
     "the center drag runs between the two post-attach page-settle waits");
   assert.deepEqual(state.nodeTaps, [],
@@ -303,14 +348,17 @@ try {
   state.reset();
   state.setScreenSize(720, 1640);
   state.layoutGap = 70;
+  state.linkTextVisible = false;
   logs.length = 0;
   assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), true,
-    "Upload a Snap finds and drags the link sticker on a second screen resolution");
+    "Upload a Snap finds and drags the link container on a second screen with its text nodes omitted");
   assert.deepEqual(state.taps, [{ x: 360, y: 1476 }],
     "Attach to Snap is detected using the live 720x1640 screenshot");
+  assert.equal(state.getLinkTextNodeCount(), 0,
+    "the smaller-screen fixture omits both link title and URL accessibility nodes");
   assert.deepEqual(state.swipes, [{
     x1: 361, y1: 745, x2: 361, y2: 820, durationMs: 300, applyLegacyJitter: false,
-  }], "the link drag uses live bounds on a smaller screen despite different card spacing");
+  }], "the container drag uses live hierarchy bounds on a smaller screen without title/URL nodes");
 
   state.reset();
   state.swipeMovesLink = false;
