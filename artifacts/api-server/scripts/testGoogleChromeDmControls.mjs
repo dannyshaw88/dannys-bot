@@ -120,6 +120,9 @@ const { appendGoogleChromeDmDebugLog, inferGoogleChromeDmDebugKind, readGoogleCh
 const delaySource = await fs.readFile(new URL("../src/instagram/googleChromeDmDelay.ts", import.meta.url), "utf8");
 const delayCode = await transform(delaySource, { loader: "ts", format: "esm" });
 const { waitForGoogleChromeDmDelay } = await import(`data:text/javascript;base64,${Buffer.from(delayCode.code).toString("base64")}`);
+const payloadSource = await fs.readFile(new URL("../src/instagram/googleChromeDmPayload.ts", import.meta.url), "utf8");
+const payloadCode = await transform(payloadSource, { loader: "ts", format: "esm" });
+const payloadModule = await import(`data:text/javascript;base64,${Buffer.from(payloadCode.code).toString("base64")}`);
 const eligibilityBuild = await build({
   entryPoints: [fileURLToPath(new URL("../src/instagram/googleChromeDmEligibility.ts", import.meta.url))],
   bundle: true, write: false, platform: "node", format: "esm", logLevel: "silent",
@@ -411,7 +414,8 @@ const {
   console.log("PASS: screenshot OCR classifies existing, clearly empty, and unknown chats fail-closed.");
 }
 {
-  const { googleChromeDmRecipientKey: key, readGoogleChromeDmContacts: readContacts,
+  const { googleChromeDmRecipientKey: key, googleChromeDmMessengerThreadUrl: threadUrl,
+    readGoogleChromeDmContacts: readContacts,
     readGoogleChromeDmPendingContacts: readPending, recordGoogleChromeDmContacts: recordContacts,
     recordGoogleChromeDmPendingContacts: recordPending, clearGoogleChromeDmContacts: clearContacts,
     inspectGoogleChromeDmHistory: inspect } = historyModule;
@@ -419,6 +423,9 @@ const {
   assert.equal(key("https://m.facebook.com/people/Someone/600/"), "id:600");
   assert.equal(key("https://www.facebook.com/groups/123/user/600/"), "id:600");
   assert.equal(key("https://facebook.com.evil.test/profile.php?id=600"), null);
+  assert.equal(threadUrl("https://www.facebook.com/groups/123/user/600/"), "https://www.facebook.com/messages/t/600");
+  assert.equal(threadUrl("https://www.facebook.com/profile.php?id=601"), "https://www.facebook.com/messages/t/601");
+  assert.equal(threadUrl("https://facebook.com.evil.test/profile.php?id=600"), null);
   const file = path.join(historyDirectory, "ledger-test.json");
   recordContacts(file, "1", ["https://facebook.com/profile.php?id=600"]);
   assert(readContacts(file, "1").has("id:600"), "reload persisted contacts from disk");
@@ -1275,6 +1282,15 @@ const page = {
     listeners.add(listener);
     pageListeners.set(event, listeners);
   },
+  once: (event, listener) => {
+    const wrapped = (...args) => {
+      pageListeners.get(event)?.delete(wrapped);
+      listener(...args);
+    };
+    const listeners = pageListeners.get(event) ?? new Set();
+    listeners.add(wrapped);
+    pageListeners.set(event, listeners);
+  },
   off: (event, listener) => pageListeners.get(event)?.delete(listener),
   cookies: async () => facebookCookieMissing ? [] : [{ name: "c_user", value: senderId }],
   goto: async url => { followersTabLocation = url; followersTabNavigations.push(url); return gotoImpl(url); },
@@ -1313,6 +1329,9 @@ const page = {
     }
     if (fn === globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat) {
       return unavailableNoticeProfileIds.some(id => location.includes(`id=${id}`));
+    }
+    if (fn === globalThis.__chromeDmFixture.composerModule.findGoogleChromeDmComposer) {
+      return globalThis.__chromeDmFixture.popupComposerAvailable || location.includes("/messages/t/");
     }
     if (fn === globalThis.__chromeDmFixture.captureFollowersScroll) return captureFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.restoreFollowersScroll) return restoreFollowersPositionFixture();
@@ -1488,7 +1507,7 @@ const sendDiagnosticsFixture = () => ({
 globalThis.__chromeDmFixture = {
   waitFollowers,
   waitFollowersEnd: waitForFollowersEnd,
-  historyModule, historyDirectory, path,
+  historyModule, historyDirectory, path, payloadModule,
   composerModule,
   sentModule: { inspectGoogleChromeDmSentMessage: inspectSent, clickGoogleChromeDmSend: clickSend, diagnoseGoogleChromeDmSendState: diagnoseSend },
   screenshotModule: dispatcherScreenshotModule,
@@ -1499,20 +1518,29 @@ globalThis.__chromeDmFixture = {
   diagnoseMessageTarget,
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
-  composerUnavailable: false, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
+  composerUnavailable: false, popupComposerAvailable: true, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
   workTabBackgroundOptions,
   autoStopAtEnd: true,
   windowSelection: "selected",
   scroll: scrollFixture,
   checkpoint: async (seconds, stopped) => {
     if (!stopped()) checkpointWaits.push(seconds);
+    return {
+      targetMs: seconds * 1000,
+      elapsedMs: seconds * 1000,
+      timerSlices: 0,
+      interrupted: stopped(),
+    };
   },
   reject,
-  wait: async (seconds, stopped) => {
+  wait: async (seconds, stopped, onSlice) => {
     const started = Date.now();
-    await waitForGoogleChromeDmDelay(seconds, stopped);
-    gaps.push({ seconds, elapsed: Date.now() - started });
-    events.push("delay");
+    const result = await waitForGoogleChromeDmDelay(seconds, stopped, onSlice);
+    if (seconds > 0 && seconds < 1) {
+      gaps.push({ seconds, elapsed: Date.now() - started });
+      events.push("delay");
+    }
+    return result;
   },
 };
 const prelude = `
@@ -1520,7 +1548,7 @@ const waitForGoogleChromeDmFollowers = (read, stopped) => globalThis.__chromeDmF
 const waitForGoogleChromeDmFollowersEnd = (probe, stopped, stableSamplesRequired) =>
   globalThis.__chromeDmFixture.waitFollowersEnd(probe, stopped, stableSamplesRequired, async () => {});
 const setTimeout = callback => globalThis.setTimeout(callback, 0);
-const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
+const { googleChromeDmRecipientKey, googleChromeDmMessengerThreadUrl, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
 const findGoogleChromeDmUnavailableChat = globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
 const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
@@ -1529,6 +1557,7 @@ const captureGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.captur
 const restoreGoogleChromeDmFollowersScroll = globalThis.__chromeDmFixture.restoreFollowersScroll;
 const { classifyGoogleChromeDmHistoryScreenshot, getGoogleChromeDmChatScreenshotBounds, googleChromeDmScreenshotContainsConfiguredMessage, googleChromeDmScreenshotContainsText, recognizeGoogleChromeDmScreenshot } = globalThis.__chromeDmFixture.screenshotModule;
 const { personalizeGoogleChromeDmMessage } = globalThis.__chromeDmFixture.personalizationModule;
+const { hasGoogleChromeDmSendContent, normalizeGoogleChromeDmMessages } = globalThis.__chromeDmFixture.payloadModule;
 const { findGoogleChromeDmMessageButton } = globalThis.__chromeDmFixture;
 const isGoogleChromeDmSignupControl = globalThis.__chromeDmFixture.isSignupControl;
 const isGoogleChromeDmWhatsappControl = globalThis.__chromeDmFixture.isWhatsappControl;
@@ -1577,10 +1606,12 @@ const { runGoogleChromeDm } = await import(`data:text/javascript;base64,${Buffer
 const followersReturnsBefore = followersReturnCount;
 checkpointWaits.length = 0;
 composerWaitTimeouts.length = 0;
+globalThis.__chromeDmFixture.popupComposerAvailable = false;
 const result = await runGoogleChromeDm(10_000_000, {
   url: "https://www.facebook.com/profile.php?id=999&sk=followers",
   message: "Local fixture only", amount: 1,
 });
+globalThis.__chromeDmFixture.popupComposerAvailable = true;
 assert.equal(result.sent, 1, JSON.stringify({ result, events, logs: globalThis.__chromeDmFixture.browserLogs }));
 assert.equal(result.failed, 0);
 assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
@@ -1589,14 +1620,14 @@ assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
 for (const stage of [
   "before-configured-url", "configured-url-domcontentloaded", "initial-followers-collected",
   "before-profile-navigation", "profile-domcontentloaded", "before-message-click",
-  "message-click-plus-wait", "message-chat-ready", "chat-history-checked",
+  "stable-messenger-thread-loaded", "recipient-composer-settled", "message-chat-ready", "chat-history-checked",
   "composer-typed", "send-clicked", "followers-return-domcontentloaded", "followers-return-settled",
 ]) {
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes(`Workflow render probe ${stage}:`) && line.includes('"taskDeltaMs"')),
   `record renderer workload at ${stage}`);
 }
-assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
+assert.deepEqual(events, ["navigate", "navigate", "message", "navigate", "history", "composer", "send", "render", "close"]);
 assert.equal(viewportScreenshotCount + chatScreenshotCount, 0, "the background-safe workflow does not request compositor screenshots");
 assert.equal(globalThis.__chromeDmFixture.pausedScreencastProfiles.size, 0, "resume browser streaming after the run exits");
 assert.equal(followersReturnCount - followersReturnsBefore, 0,
@@ -1605,6 +1636,8 @@ assert(followersTabNavigations.every(url => url.includes("sk=followers")),
   "the Followers tab is only ever sent to the configured Followers URL");
 assert(profileTabNavigations.some(url => url.includes("id=123")),
   "open the selected profile in its own tab instead of the Followers tab");
+assert(profileTabNavigations.includes("https://www.facebook.com/messages/t/123"),
+  "switch to the stable recipient Messenger thread when the docked popup has no verified composer");
 assert.equal(workTabBackgroundOptions[0]?.background, false,
   "create the recipient tab in the foreground when Chrome is known visible");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
@@ -1612,11 +1645,11 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
 assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-  "wait 5–10 randomized seconds after clicking Message, before sending");
+  "wait 5–10 randomized seconds after the recipient-matched composer is confirmed");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
-  "poll for the recipient composer for at most 30 seconds after the initial pause");
+  "poll for the recipient composer for at most 30 seconds on the stable thread");
 assert.equal(editor.isConnected, false);
 assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 {
@@ -2356,7 +2389,7 @@ for (const mode of [{ girlsOnly: true }, { excludedNameTokens: ["sebastian"] }])
     line.includes('"Alice Smith"') && line.includes("A loaded, non-placeholder profile picture is required")),
   "include the failed photo requirement beside the user's name");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the exact outgoing message")),
+    line.includes('User outcome "Haven rose"') && line.includes("SENT — Facebook displayed the outgoing message text")),
   "record the final confirmed-send outcome for the eligible user");
 }
 console.log("PASS: real dispatcher with Girls Only (new and legacy clients) sends solely to Haven rose; excludes all other screenshot examples and a female-name profile without a photo.");

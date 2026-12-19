@@ -715,3 +715,17 @@ mtime_ms = 1797637156381
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b71237f1-78a1-411b-b434-735e8fda5959/9475cfbd-1cd4-4977-b6cd-86c151f12275"
 storage_version_token = "1797637162518648"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "vxbzwNmbZBcOzGtv61ocI"
+uri = "file://generated-artifacts/google-chrome-dm-stable-thread-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome DM stable-thread hot patch"
+description = "API-only hot patch: fall back to the verified Messenger thread when the docked chat disappears, then wait 5–10 seconds after confirming the composer."
+logical_id = "237509bc-bfab-4e65-b2dd-413ffee5da5c"
+content_hash = "sha256:12e72e0d91858b52806abc97ede96c060e8c87348fef3976ed399b47966d636c"
+size = 2067684
+mtime_ms = 1797638531456
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/237509bc-bfab-4e65-b2dd-413ffee5da5c/f66f0272-c948-4577-b542-643536950497"
+storage_version_token = "1797638559547010"
+content_type = "application/octet-stream"
