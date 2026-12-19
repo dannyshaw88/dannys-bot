@@ -34,6 +34,58 @@ try {
   assert.equal(store.getSnapchatReplyHistory("@Original.Account", "contact.one").sentReplies.length, 2);
   append("original.account", "other-slot", "other-device", "other.contact");
   assert.equal(store.getSnapchatReplyHistory("original.account", "other.contact").previousReplyCount, 1);
+
+  const capIdentity = {
+    accountUsername: "cap.account",
+    slotId: "cap-slot",
+    serial: "cap-device",
+    username: "cap.contact",
+    displayName: "Cap Contact",
+  };
+  assert.equal(store.getOrAssignSnapchatReplyCap(capIdentity, 5, 10, () => 0), 5);
+  assert.equal(
+    store.getSnapchatReplyHistory("cap.account", "cap.contact").previousReplyCount,
+    0,
+    "Saved cap metadata must not count as an outgoing reply.",
+  );
+  assert.equal(
+    store.getOrAssignSnapchatReplyCap({ ...capIdentity, slotId: "another-slot", serial: "another-device" }, 5, 10, () => 0.99),
+    5,
+    "The assigned cap must remain stable across runs and devices for the same account/contact.",
+  );
+  assert.equal(store.getOrAssignSnapchatReplyCap(capIdentity, 7, 9, () => 0.99), 9);
+  store.appendSnapchatReplyHistory({
+    ...capIdentity,
+    capturedMessages: ["Contact: Incoming only", "Luna: manually sent and observed"],
+    sentText: "Confirmed outgoing reply",
+    sentAt: new Date().toISOString(),
+  });
+  assert.equal(
+    store.getSnapchatReplyHistory("cap.account", "cap.contact").previousReplyCount,
+    1,
+    "The automated-reply count still includes only confirmed sends.",
+  );
+  assert.equal(
+    store.getSnapchatReplyHistory("cap.account", "cap.contact").outgoingMessageCount,
+    2,
+    "The configured cap counts saved outgoing messages, including observed outgoing messages, but excludes incoming messages.",
+  );
+  assert.equal(
+    store.getOrAssignSnapchatReplyCap({
+      ...capIdentity,
+      accountUsername: "replacement.account",
+    }, 7, 9, () => 0.99),
+    9,
+    "A replacement account must receive an independent cap for the same contact username.",
+  );
+  store.clearSnapchatReplyHistory("cap-slot");
+  assert.equal(store.getSnapchatReplyHistory("cap.account", "cap.contact").outgoingMessageCount, 0);
+  assert.equal(
+    store.getOrAssignSnapchatReplyCap(capIdentity, 7, 9, () => 0),
+    7,
+    "Clearing that slot's history must clear its saved reply cap too.",
+  );
+
   store.appendSnapchatReplyHistory({
     accountUsername: "thread.account",
     slotId: "thread-slot",
@@ -71,6 +123,7 @@ try {
   assert.equal(rows.filter(row => row.accountUsername?.replace(/^@/, "").toLowerCase() === "original.account" && row.username === "contact.one").length, 1);
   console.log("PASS: replacement accounts cannot inherit prior-account history, counts, or links in the same slot/device.");
   console.log("PASS: same account retains history across slots/devices; contact usernames, ownerless records, and case normalization remain isolated.");
+  console.log("PASS: per-contact caps persist by account/contact, count saved outgoing messages, and ignore incoming messages.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }

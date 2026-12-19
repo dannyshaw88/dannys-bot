@@ -10,6 +10,9 @@ export type ReplyUnreadChatsSettings = {
   respondAfterAgeEnabled: boolean;
   respondAfterMinHours: number;
   respondAfterMaxHours: number;
+  maxRepliesEnabled: boolean;
+  maxRepliesMin: number;
+  maxRepliesMax: number;
   messageNewFriends: boolean;
   newFriendMessage: string;
 };
@@ -26,6 +29,9 @@ export const replyUnreadChatsSettingsDefault: ReplyUnreadChatsSettings = {
   respondAfterAgeEnabled: false,
   respondAfterMinHours: 1,
   respondAfterMaxHours: 1,
+  maxRepliesEnabled: false,
+  maxRepliesMin: 5,
+  maxRepliesMax: 10,
   messageNewFriends: false,
   newFriendMessage: "",
 };

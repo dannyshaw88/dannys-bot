@@ -42,6 +42,7 @@ type SnapchatConversation = {
   accountUsername?: string;
   username: string;
   displayName: string;
+  replyCap?: { min: number; max: number; limit: number };
   aliases: string[];
   messages: ConversationMessage[];
   lastSnapshot: string[];
@@ -613,6 +614,7 @@ export function getSnapchatReplyHistory(
   displayName?: string,
 ): {
   previousReplyCount: number;
+  outgoingMessageCount: number;
   sentReplies: Array<{ replyNumber: number; capturedMessages: string[]; conversation: string[]; sentText: string }>;
   legacyNameOnlyHistory: boolean;
 } {
@@ -632,6 +634,13 @@ export function getSnapchatReplyHistory(
     (a.message.replyNumber ?? 0) - (b.message.replyNumber ?? 0) ||
     parseTime(a.message.timestamp) - parseTime(b.message.timestamp),
   );
+  const outgoingMessages = conversations.flatMap(conversation =>
+    historyMessagesForConversation(conversation)
+      .filter(message =>
+        message.sender === "Luna" &&
+        (message.timestampKind === "sent" || message.timestampKind === "observed"),
+      ),
+  );
   const expectedDisplayName = normalizeContact(displayName ?? "");
   const legacyNameOnlyHistory = !replies.length && Boolean(expectedDisplayName) &&
     allConversations.some(entry =>
@@ -643,6 +652,7 @@ export function getSnapchatReplyHistory(
     );
   return {
     previousReplyCount: replies.reduce((max, item) => Math.max(max, item.message.replyNumber ?? 0), 0),
+    outgoingMessageCount: outgoingMessages.length,
     sentReplies: replies.slice(-10).map(({ conversation, message }) => ({
       replyNumber: message.replyNumber ?? 0,
       capturedMessages: historyMessagesForConversation(conversation)
@@ -661,6 +671,46 @@ export function getSnapchatReplyHistory(
     })),
     legacyNameOnlyHistory,
   };
+}
+
+export function getOrAssignSnapchatReplyCap(
+  identity: {
+    slotId: string;
+    serial: string;
+    accountUsername?: string;
+    username: string;
+    displayName: string;
+  },
+  configuredMin: number,
+  configuredMax: number,
+  random: () => number = Math.random,
+): number {
+  const first = Math.max(1, Math.trunc(Number.isFinite(configuredMin) ? configuredMin : 1));
+  const second = Math.max(1, Math.trunc(Number.isFinite(configuredMax) ? configuredMax : 1));
+  const min = Math.min(first, second);
+  const max = Math.max(first, second);
+  const conversations = readConversations();
+  const conversation = findOrCreateConversation(conversations, identity);
+  const saved = conversation.replyCap;
+  if (
+    saved &&
+    saved.min === min &&
+    saved.max === max &&
+    Number.isInteger(saved.limit) &&
+    saved.limit >= min &&
+    saved.limit <= max
+  ) {
+    return saved.limit;
+  }
+
+  const sampled = random();
+  const roll = Number.isFinite(sampled)
+    ? Math.max(0, Math.min(1 - Number.EPSILON, sampled))
+    : 0;
+  const limit = min + Math.floor(roll * (max - min + 1));
+  conversation.replyCap = { min, max, limit };
+  writeConversations(conversations);
+  return limit;
 }
 
 export function exportSnapchatReplyHistory(slotId: string): string {

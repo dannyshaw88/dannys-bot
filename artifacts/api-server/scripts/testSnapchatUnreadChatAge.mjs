@@ -41,16 +41,25 @@ const defaults = settings.snapchatToolsSettingsSchema.parse({});
 assert.equal(defaults.replyUnreadChats.respondAfterAgeEnabled, false);
 assert.equal(defaults.replyUnreadChats.respondAfterMinHours, 1);
 assert.equal(defaults.replyUnreadChats.respondAfterMaxHours, 1);
+assert.equal(defaults.replyUnreadChats.maxRepliesEnabled, false);
+assert.equal(defaults.replyUnreadChats.maxRepliesMin, 5);
+assert.equal(defaults.replyUnreadChats.maxRepliesMax, 10);
 
 const persisted = settings.snapchatToolsSettingsSchema.parse({
   replyUnreadChats: {
     respondAfterAgeEnabled: true,
     respondAfterMinHours: 2,
     respondAfterMaxHours: 5,
+    maxRepliesEnabled: true,
+    maxRepliesMin: 5,
+    maxRepliesMax: 10,
   },
 });
 assert.equal(persisted.replyUnreadChats.respondAfterAgeEnabled, true);
 assert.equal(persisted.replyUnreadChats.respondAfterMinHours, 2);
 assert.equal(persisted.replyUnreadChats.respondAfterMaxHours, 5);
+assert.equal(persisted.replyUnreadChats.maxRepliesEnabled, true);
+assert.equal(persisted.replyUnreadChats.maxRepliesMin, 5);
+assert.equal(persisted.replyUnreadChats.maxRepliesMax, 10);
 
-console.log("PASS: Snapchat chat ages parse, gate at the selected hour threshold, and persist with settings.");
+console.log("PASS: Snapchat chat-age and max-reply settings apply defaults and persist with settings.");

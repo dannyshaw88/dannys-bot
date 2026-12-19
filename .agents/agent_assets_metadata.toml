@@ -841,3 +841,17 @@ mtime_ms = 1797697905282
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8eb194a1-4a5a-4aee-a367-fec2af8d8206/428a72ee-7cc1-485f-afdf-90d5b536cf74"
 storage_version_token = "1797697921205521"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "tpLlic5xouw39BxdSsfxD"
+uri = "file://generated-artifacts/snapchat-reply-rules-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat reply rules hot patch"
+description = "API-only Windows patch containing the rebuilt index.mjs."
+logical_id = "7953d8a3-8971-44f4-a414-1e9df32ba640"
+content_hash = "sha256:3f131fedfe7923911dc443760a93308046b13fcaf27f9ef16f22dad23d628007"
+size = 2065232
+mtime_ms = 1797699767946
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/7953d8a3-8971-44f4-a414-1e9df32ba640/152cee5d-f7b7-4df8-87af-c8e8be5a636d"
+storage_version_token = "1797699778597152"
+content_type = "application/octet-stream"

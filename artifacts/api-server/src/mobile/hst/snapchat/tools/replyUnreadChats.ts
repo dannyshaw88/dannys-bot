@@ -4,8 +4,8 @@ import { storage } from "../../../../storage";
 import {
   appendSnapchatConversationFailure,
   appendSnapchatReplyHistory,
-  containsSnapchatBoundlusLink,
   getSnapchatReplyHistory,
+  getOrAssignSnapchatReplyCap,
   isSnapchatDateSeparatorText,
   isSnapchatFriendAddedNoticeText,
   isSnapchatMutualFriendsNoticeText,
@@ -994,6 +994,9 @@ async function runReplyUnreadChatsAttempt(
     respondAfterAgeEnabled,
     respondAfterMinHours,
     respondAfterMaxHours,
+    maxRepliesEnabled,
+    maxRepliesMin,
+    maxRepliesMax,
     messageNewFriends,
     newFriendMessage,
   } = context.tools.replyUnreadChats;
@@ -1020,12 +1023,19 @@ async function runReplyUnreadChatsAttempt(
   } else {
     context.onLog("Reply to Unread Chats: Respond after age is off.");
   }
+  context.onLog(maxRepliesEnabled
+    ? `Reply to Unread Chats: Max replies is on; each contact gets a saved random cap from ${Math.min(maxRepliesMin, maxRepliesMax)}–${Math.max(maxRepliesMin, maxRepliesMax)} outgoing message(s).`
+    : "Reply to Unread Chats: Max replies is off.");
   context.onLog(blockSpammers
     ? `Reply to Unread Chats: target ${requested} replies; eligible spam blocks are additional and do not reduce that target.`
     : `Reply to Unread Chats: target ${requested} unread contact(s), one reply per contact.`);
   if (!context.slotId && (replyGoal.trim() || (messageNewFriends && newFriendText))) {
     context.onLog("Reply to Unread Chats stopped: this Snapchat slot has no stable saved ID for private history.");
     logAction(context, "0 replies sent; the slot has no saved history ID");
+    return;
+  }
+  if (maxRepliesEnabled && !context.targetUsername?.trim()) {
+    context.onLog("Reply to Unread Chats stopped: Max replies needs the verified Snapchat account username to read saved per-contact counts.");
     return;
   }
   const slotId = context.slotId ?? "";
@@ -1700,7 +1710,7 @@ async function runReplyUnreadChatsAttempt(
       verifiedIdentity.displayName,
     );
     context.onLog(
-      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact=${contactLabel}; priorReplies=${history.previousReplyCount}; linkAlreadySent=${history.sentReplies.some(entry => containsSnapchatBoundlusLink(entry.sentText))}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
+      `[Reply attempt=${attemptId}] history key=account:@${context.targetUsername?.trim() || "unknown"}/contact=${contactLabel}; priorReplies=${history.previousReplyCount}; legacyNameOnlyHistory=${history.legacyNameOnlyHistory}`,
     );
     // Legacy name-only records remain separate, but must not block a reply
     // whose contact username was just obtained from the opened profile.
@@ -1727,6 +1737,31 @@ async function runReplyUnreadChatsAttempt(
       list = await dump(context.serial);
       continue;
     }
+    if (maxRepliesEnabled) {
+      const contactReplyCap = getOrAssignSnapchatReplyCap({
+        slotId,
+        serial: context.serial,
+        accountUsername: context.targetUsername?.trim() || undefined,
+        username: contactKey,
+        displayName: verifiedIdentity.displayName,
+      }, maxRepliesMin, maxRepliesMax);
+      context.onLog(
+        `[Reply attempt=${attemptId}] saved outgoing-reply cap=${contactReplyCap}; savedOutgoing=${history.outgoingMessageCount}.`,
+      );
+      if (history.outgoingMessageCount >= contactReplyCap) {
+        context.onLog(
+          `Reply to Unread Chats: skipping ${contactLabel}; its saved cap of ${contactReplyCap} outgoing replies has been reached.`,
+        );
+        const exited = await exitSnapchatConversation(context).catch(() => false);
+        if (!exited) {
+          context.onLog(`Reply to Unread Chats stopped: could not exit ${row.displayName}'s capped conversation.`);
+          break;
+        }
+        activeContact = null;
+        list = await dump(context.serial);
+        continue;
+      }
+    }
     if (!newFriendMode) {
       context.onLog(
         `[Reply attempt=${attemptId}] Luna context slotId=${slotId} contact=${contactLabel} unansweredIncoming=${JSON.stringify(modelContext.unansweredIncomingMessages)} newestIncoming=${JSON.stringify(modelContext.latestIncomingMessage)} nextReply=${history.previousReplyCount + 1} promptChars=${replyGoal.length} promptVersion=${promptFingerprint} transcript=${JSON.stringify(modelContext.transcript.slice(-12))} priorReplies=${JSON.stringify(history.sentReplies.map(entry => entry.sentText))}`,
@@ -1737,37 +1772,6 @@ async function runReplyUnreadChatsAttempt(
     } else {
       context.onLog(
         `Reply to Unread Chats: verified ${contactLabel} as a new-friend contact; using the configured message (${newFriendText.length} characters).`,
-      );
-    }
-    const linkReplyIndex = history.sentReplies.findIndex(entry =>
-      containsSnapchatBoundlusLink(entry.sentText),
-    );
-    if (!newFriendMode && history.previousReplyCount >= 5) {
-      recordNotReplied(
-        row.displayName,
-        "reply-limit",
-        `Luna skipped because the five-reply contact limit was reached (${history.previousReplyCount}/5 replies already sent).`,
-        transcript,
-      );
-      await exitSnapchatConversation(context).catch(() => false);
-      list = await dump(context.serial);
-      continue;
-    }
-    if (!newFriendMode && linkReplyIndex >= 0) {
-      const repliesAfterLink = history.sentReplies.length - linkReplyIndex - 1;
-      if (repliesAfterLink >= 2) {
-        recordNotReplied(
-          row.displayName,
-          "reply-limit",
-          `Luna skipped because both post-link follow-up replies were already sent (${repliesAfterLink}/2).`,
-          transcript,
-        );
-        await exitSnapchatConversation(context).catch(() => false);
-        list = await dump(context.serial);
-        continue;
-      }
-      context.onLog(
-        `Reply to Unread Chats: allowing post-link supporting reply ${repliesAfterLink + 1}/2 for ${row.displayName}.`,
       );
     }
     if (activeContact) activeContact.stage = "drafting-reply";

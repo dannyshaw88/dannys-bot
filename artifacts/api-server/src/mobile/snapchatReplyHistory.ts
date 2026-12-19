@@ -5,6 +5,7 @@ export {
   containsSnapchatBoundlusLink,
   exportAllSnapchatReplyHistory,
   exportSnapchatReplyHistory,
+  getOrAssignSnapchatReplyCap,
   getSnapchatReplyHistory,
   isSnapchatDateSeparatorText,
   isSnapchatFriendAddedNoticeText,

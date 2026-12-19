@@ -59,47 +59,91 @@ export function ReplyUnreadChatsSetting({
         </div>
       )}
       childrenBelowChance={(
-        <div className="flex items-center gap-1 whitespace-nowrap">
-          <input
-            type="checkbox"
-            id={`respond-after-age-${slotIdx ?? 0}`}
-            data-testid={`checkbox-respond-after-age-${slotIdx ?? 0}`}
-            checked={value.respondAfterAgeEnabled}
-            onChange={event => onUpdate({ respondAfterAgeEnabled: event.target.checked })}
-            disabled={loading || !value.enabled}
-            className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          <Label htmlFor={`respond-after-age-${slotIdx ?? 0}`} className="text-[11px] text-muted-foreground">
-            Respond after
-          </Label>
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            aria-label="Respond after minimum hours"
-            data-testid={`input-respond-after-min-hours-${slotIdx ?? 0}`}
-            value={value.respondAfterMinHours}
-            onChange={event => onUpdate({
-              respondAfterMinHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
-            })}
-            disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
-            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
-          />
-          <span className="text-xs text-muted-foreground">–</span>
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            aria-label="Respond after maximum hours"
-            data-testid={`input-respond-after-max-hours-${slotIdx ?? 0}`}
-            value={value.respondAfterMaxHours}
-            onChange={event => onUpdate({
-              respondAfterMaxHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
-            })}
-            disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
-            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
-          />
-          <Label className="text-[11px] text-muted-foreground">hours</Label>
+        <div className="flex flex-nowrap items-center gap-x-3 whitespace-nowrap">
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <input
+              type="checkbox"
+              id={`respond-after-age-${slotIdx ?? 0}`}
+              data-testid={`checkbox-respond-after-age-${slotIdx ?? 0}`}
+              checked={value.respondAfterAgeEnabled}
+              onChange={event => onUpdate({ respondAfterAgeEnabled: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <Label htmlFor={`respond-after-age-${slotIdx ?? 0}`} className="text-[11px] text-muted-foreground">
+              Respond after
+            </Label>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              aria-label="Respond after minimum hours"
+              data-testid={`input-respond-after-min-hours-${slotIdx ?? 0}`}
+              value={value.respondAfterMinHours}
+              onChange={event => onUpdate({
+                respondAfterMinHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
+              })}
+              disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            />
+            <span className="text-xs text-muted-foreground">–</span>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              aria-label="Respond after maximum hours"
+              data-testid={`input-respond-after-max-hours-${slotIdx ?? 0}`}
+              value={value.respondAfterMaxHours}
+              onChange={event => onUpdate({
+                respondAfterMaxHours: Math.max(0, Math.trunc(Number(event.target.value) || 0)),
+              })}
+              disabled={loading || !value.enabled || !value.respondAfterAgeEnabled}
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            />
+            <Label className="text-[11px] text-muted-foreground">hours</Label>
+          </div>
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <input
+              type="checkbox"
+              id={`max-replies-${slotIdx ?? 0}`}
+              data-testid={`checkbox-max-replies-${slotIdx ?? 0}`}
+              checked={value.maxRepliesEnabled}
+              onChange={event => onUpdate({ maxRepliesEnabled: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <Label htmlFor={`max-replies-${slotIdx ?? 0}`} className="text-[11px] text-muted-foreground">
+              Max replies
+            </Label>
+            <Input
+              type="number"
+              min={1}
+              step={1}
+              aria-label="Minimum replies per contact"
+              data-testid={`input-max-replies-min-${slotIdx ?? 0}`}
+              value={value.maxRepliesMin}
+              onChange={event => onUpdate({
+                maxRepliesMin: Math.max(1, Math.trunc(Number(event.target.value) || 1)),
+              })}
+              disabled={loading || !value.enabled || !value.maxRepliesEnabled}
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            />
+            <span className="text-xs text-muted-foreground">–</span>
+            <Input
+              type="number"
+              min={1}
+              step={1}
+              aria-label="Maximum replies per contact"
+              data-testid={`input-max-replies-max-${slotIdx ?? 0}`}
+              value={value.maxRepliesMax}
+              onChange={event => onUpdate({
+                maxRepliesMax: Math.max(1, Math.trunc(Number(event.target.value) || 1)),
+              })}
+              disabled={loading || !value.enabled || !value.maxRepliesEnabled}
+              className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            />
+            <Label className="text-[11px] text-muted-foreground">per contact</Label>
+          </div>
         </div>
       )}
       childrenBelow={(
