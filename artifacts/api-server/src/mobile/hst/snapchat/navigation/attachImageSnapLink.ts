@@ -44,6 +44,82 @@ function findUrlField(nodes: UiNode[]): UiNode | undefined {
     )[0];
 }
 
+type AttachedLinkTarget = {
+  point: { x: number; y: number };
+  bounds: [number, number, number, number];
+  host: string;
+};
+
+function normalizedHostname(value: string): string | null {
+  try {
+    const candidate = value.trim();
+    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
+    return url.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTarget | null {
+  const host = normalizedHostname(rawUrl);
+  if (!host) return null;
+
+  const hostNodes = nodes.filter(node =>
+    node.visibleToUser !== false &&
+    /TextView/i.test(node.className) &&
+    [node.text, node.desc].some(value => normalizedHostname(value) === host),
+  );
+  if (hostNodes.length !== 1) return null;
+  const hostNode = hostNodes[0];
+  const [hostLeft, hostTop, hostRight, hostBottom] = hostNode.bounds;
+
+  const titleNodes = nodes.filter(node => {
+    if (node.visibleToUser === false || !/TextView/i.test(node.className)) return false;
+    if (!/^tap to add me on\b/i.test(node.text.trim())) return false;
+    const [left, top, right, bottom] = node.bounds;
+    const horizontalOverlap = Math.min(right, hostRight) - Math.max(left, hostLeft);
+    const verticalGap = hostTop - bottom;
+    return horizontalOverlap > 0 &&
+      top <= hostTop &&
+      verticalGap >= 0 &&
+      verticalGap <= Math.max(12, hostBottom - hostTop);
+  });
+  if (titleNodes.length !== 1) return null;
+
+  const titleNode = titleNodes[0];
+  const contentBounds: [number, number, number, number] = [
+    Math.min(titleNode.bounds[0], hostLeft),
+    Math.min(titleNode.bounds[1], hostTop),
+    Math.max(titleNode.bounds[2], hostRight),
+    Math.max(titleNode.bounds[3], hostBottom),
+  ];
+  const contentHeight = contentBounds[3] - contentBounds[1];
+  const maxContainerHeight = contentHeight + Math.max(24, Math.round(contentHeight * 0.25));
+  const containers = nodes.filter(node => {
+    if (node.visibleToUser === false || !/(FrameLayout|ViewGroup|LinearLayout|RelativeLayout)/i.test(node.className)) {
+      return false;
+    }
+    const [left, top, right, bottom] = node.bounds;
+    return left <= contentBounds[0] &&
+      top <= contentBounds[1] &&
+      right >= contentBounds[2] &&
+      bottom >= contentBounds[3] &&
+      bottom - top <= maxContainerHeight;
+  });
+  const bounds = containers.sort((left, right) =>
+    ((right.bounds[2] - right.bounds[0]) * (right.bounds[3] - right.bounds[1])) -
+    ((left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1])),
+  )[0]?.bounds ?? contentBounds;
+  return {
+    point: {
+      x: Math.round((bounds[0] + bounds[2]) / 2),
+      y: Math.round((bounds[1] + bounds[3]) / 2),
+    },
+    bounds,
+    host,
+  };
+}
+
 function hasClipboardAccessPrompt(nodes: UiNode[]): boolean {
   const hasTitle = nodes.some(node =>
     /show links i['’]ve recently copied\?/i.test(`${node.text} ${node.desc}`),
@@ -328,22 +404,45 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     { exact: true },
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link attachment");
-  const { w: deviceWidth, h: deviceHeight } = await android.getScreenSizeAsync(context.serial);
-  const centerX = Math.round(deviceWidth / 2);
-  const centerY = Math.round(deviceHeight / 2);
+  state = await dump(context.serial);
+  const attachedLink = findAttachedLinkTarget(state.nodes, url);
+  if (!attachedLink) {
+    context.onLog(
+      "Upload a Snap stopped: Snapchat's attached link label and URL host did not identify one unique live sticker; no drag sent.",
+    );
+    return false;
+  }
+  const { x: startX, y: startY } = attachedLink.point;
+  const endY = startY + 75;
   context.onLog(
-    `Upload a Snap: dragging down 75px from screen center (${centerX},${centerY}) ` +
-    `to (${centerX},${centerY + 75}) after the link attachment settle.`,
+    `Upload a Snap: Snapchat's live link sticker for ${attachedLink.host} is at ` +
+    `[${attachedLink.bounds.join(",")}]; dragging from its center (${startX},${startY}) ` +
+    `to (${startX},${endY}), 75px down.`,
   );
   await android.swipe(
     context.serial,
-    centerX,
-    centerY,
-    centerX,
-    centerY + 75,
+    startX,
+    startY,
+    startX,
+    endY,
     300,
     false,
   );
-  await waitForSnapchatPageSettle(context, "Upload a Snap editor after center drag");
+  await waitForSnapchatPageSettle(context, "Upload a Snap editor after link sticker drag");
+  state = await dump(context.serial);
+  const movedLink = findAttachedLinkTarget(state.nodes, url);
+  if (!movedLink) {
+    context.onLog("Upload a Snap stopped: the attached link sticker was not found after the drag; Send To was not opened.");
+    return false;
+  }
+  const movedBy = movedLink.point.y - startY;
+  if (Math.abs(movedBy - 75) > 20) {
+    context.onLog(
+      `Upload a Snap stopped: the link sticker moved ${movedBy}px vertically; ` +
+      `the requested 75px downward move was not confirmed, so Send To was not opened.`,
+    );
+    return false;
+  }
+  context.onLog(`Upload a Snap: verified the attached link sticker moved down ${movedBy}px.`);
   return true;
 }

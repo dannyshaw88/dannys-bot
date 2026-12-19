@@ -178,6 +178,12 @@ After a confirmed Attach to Snap tap, do not require the accessibility tree to e
 
 **How to apply:** For the immediate link-to-caption handoff only, trust the confirmed Attach to Snap transition, skip the pre-tap keyboard check and press the top-right T icon directly, then require the caption keyboard before typing. Do not send Android Back after attaching the link.
 
+After Upload a Snap attaches a URL, start any drag from the attached link card identified by its live Snapchat title and URL-host text bounds. Never use the whole device center or Replit mirror coordinates; verify the card moved before continuing, and do not retry a failed drag.
+
+**Why:** The user runs Snapchat on phones with different screen resolutions. A swipe from the full-screen midpoint landed below the visible link card and did not move it.
+
+**How to apply:** Read the post-attachment UIAutomator tree, match one visible title/domain pair for the configured URL, derive the drag start from those live bounds, then compare the same pair's position after the settle delay. Keep the behavior scoped to Upload a Snap.
+
 ## Snapchat page settling
 
 After each Snapchat tool navigation that opens a different page or viewer, wait a fresh random whole-number delay from 5,000 through 7,500 milliseconds before reading or acting on that page. Log the page name and selected delay.

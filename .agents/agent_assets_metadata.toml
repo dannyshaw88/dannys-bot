@@ -869,3 +869,17 @@ mtime_ms = 1797716856968
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e52caa53-d751-46eb-9673-71c3e2fa65c9/cc1cf938-346e-4ab8-abbd-2f4d7fb2fbaa"
 storage_version_token = "1797716863016643"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "LWGLKVAUc73qbrVA__85n"
+uri = "file://generated-artifacts/upload-snap-link-target-hotfix.zip"
+type = "unspecified"
+title = "Corrected Upload a Snap hotfix"
+description = "Windows API hotfix: drags the actual attached link card using live UI bounds and confirms the 75px move."
+logical_id = "651ee680-b0ce-45c3-b783-0d94cb9d49e2"
+content_hash = "sha256:674405434c4641c90aaee56a789505c88abd4ecec9c3dd1d2860a7b552def649"
+size = 2066828
+mtime_ms = 1797717606120
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/651ee680-b0ce-45c3-b783-0d94cb9d49e2/3a15287d-f50c-4ff6-b1f4-f1cfb612aebe"
+storage_version_token = "1797717613471880"
+content_type = "application/octet-stream"

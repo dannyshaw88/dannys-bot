@@ -32,11 +32,43 @@ try {
           loader: "js",
           contents: importPath === "runtime"
             ? `
-              const root = { text: "", desc: "", clickable: false, bounds: [0, 227, 1080, 2627], resourceId: "", className: "Root" };
-              const editorNodes = [root, { ...root, text: "Send To", clickable: true }];
+              let screenWidth = 1080;
+              let screenHeight = 2460;
+              const makeRoot = () => ({
+                text: "", desc: "", clickable: false, bounds: [0, 0, screenWidth, screenHeight],
+                resourceId: "", className: "Root",
+              });
+              const makeLinkNodes = (dy = 0) => {
+                const sx = screenWidth / 1080;
+                const sy = screenHeight / 2460;
+                const scaled = bounds => bounds.map((value, index) =>
+                  Math.round(value * (index % 2 === 0 ? sx : sy)));
+                const base = { desc: "", clickable: false, resourceId: "com.snapchat.android:id/0_resource_name_obfuscated",
+                  className: "android.widget.TextView", packageName: "com.snapchat.android",
+                  focusable: false, focused: false, selected: false, visibleToUser: true };
+                const titleBounds = scaled([290, 972, 978, 1106]);
+                const hostBounds = scaled([290, 1106, 499, 1157]);
+                const cardBounds = scaled([103, 971, 978, 1158]);
+                const textGroupBounds = scaled([290, 971, 978, 1158]);
+                titleBounds[1] += dy;
+                titleBounds[3] += dy;
+                hostBounds[1] += dy;
+                hostBounds[3] += dy;
+                cardBounds[1] += dy;
+                cardBounds[3] += dy;
+                textGroupBounds[1] += dy;
+                textGroupBounds[3] += dy;
+                return [
+                  { ...base, text: "", className: "android.widget.FrameLayout", bounds: cardBounds },
+                  { ...base, text: "", className: "android.view.ViewGroup", bounds: textGroupBounds },
+                  { ...base, text: "Tap to add me on Boundlus @lisa", bounds: titleBounds },
+                  { ...base, text: "boundlus.com", bounds: hostBounds },
+                ];
+              };
               let currentNodes = [
-                ...editorNodes,
-                { ...root, text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
+                makeRoot(),
+                { ...makeRoot(), text: "Send To", clickable: true },
+                { ...makeRoot(), text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
               ];
               export const center = node => ({
                 x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
@@ -50,22 +82,33 @@ try {
               export const shortResourceId = node => node.resourceId.split("/").pop();
               export const waitForSnapchatPageSettle = async () => {
                 globalThis.__uploadSnapLinkTest.settleCount++;
-                 globalThis.__uploadSnapLinkTest.events.push("settle");
+                globalThis.__uploadSnapLinkTest.events.push("settle");
                 return 5000;
               };
               globalThis.__uploadSnapLinkTest.resetEditor = () => { currentNodes = [
-                ...editorNodes,
-                { ...root, text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
+                makeRoot(),
+                { ...makeRoot(), text: "Send To", clickable: true },
+                { ...makeRoot(), text: "More", desc: "More tools", clickable: true, bounds: [900, 120, 1020, 240] },
               ]; };
+              globalThis.__uploadSnapLinkTest.setScreenSize = (width, height) => {
+                screenWidth = width;
+                screenHeight = height;
+                globalThis.__uploadSnapLinkTest.screenWidth = width;
+                globalThis.__uploadSnapLinkTest.screenHeight = height;
+                globalThis.__uploadSnapLinkTest.resetEditor();
+              };
+              globalThis.__uploadSnapLinkTest.setAttachedLink = (dy = 0) => {
+                currentNodes = [makeRoot(), { ...makeRoot(), text: "Send To", clickable: true }, ...makeLinkNodes(dy)];
+              };
               globalThis.__uploadSnapLinkTest.setLinkEditor = () => {
-                currentNodes = [root, {
-                  ...root,
+                currentNodes = [makeRoot(), {
+                  ...makeRoot(),
                   className: "android.widget.EditText",
                   resourceId: "com.snapchat.android:id/attachment-editor-text-field",
                   focused: true,
                 }];
               };
-              globalThis.__uploadSnapLinkTest.setPreview = () => { currentNodes = [root]; };
+              globalThis.__uploadSnapLinkTest.setPreview = () => { currentNodes = [makeRoot()]; };
             `
             : `
               globalThis.__uploadSnapLinkTest = {
@@ -77,10 +120,15 @@ try {
                 nodeTaps: [],
                 keyboardKeys: [],
                 settleCount: 0,
+                screenWidth: 1080,
+                screenHeight: 2400,
                 missingAttachButton: false,
+                swipeMovesLink: true,
                 setLinkEditor: null,
                 setPreview: null,
                 resetEditor: null,
+                setScreenSize: null,
+                setAttachedLink: null,
                 reset() {
                   this.navigationIds.length = 0;
                   this.typedTexts.length = 0;
@@ -91,15 +139,18 @@ try {
                   this.keyboardKeys.length = 0;
                   this.settleCount = 0;
                   this.missingAttachButton = false;
+                  this.swipeMovesLink = true;
                   this.resetEditor();
                 },
               };
               export const captureScreenPixels = async () => {
-                const width = 1080, height = 2400, channels = 4;
+                const width = globalThis.__uploadSnapLinkTest.screenWidth ?? 1080;
+                const height = globalThis.__uploadSnapLinkTest.screenHeight ?? 2400;
+                const channels = 4;
                 const pixels = Buffer.alloc(width * height * channels);
                 if (!globalThis.__uploadSnapLinkTest.missingAttachButton) {
-                  for (let y = 2100; y < 2220; y++) {
-                    for (let x = 320; x < 760; x++) {
+                  for (let y = Math.floor(height * 0.875); y < Math.ceil(height * 0.925); y++) {
+                    for (let x = Math.floor(width * 0.296); x < Math.ceil(width * 0.704); x++) {
                       const offset = (y * width + x) * channels;
                       pixels[offset] = 20;
                       pixels[offset + 1] = 160;
@@ -127,11 +178,14 @@ try {
               export const tap = async (_serial, x, y) => {
                 globalThis.__uploadSnapLinkTest.taps.push({ x, y });
                 globalThis.__uploadSnapLinkTest.events.push("attach");
+                globalThis.__uploadSnapLinkTest.setAttachedLink(0);
               };
-              export const getScreenSizeAsync = async () => ({ w: 1080, h: 2400 });
               export const swipe = async (_serial, x1, y1, x2, y2, durationMs, applyLegacyJitter) => {
                 globalThis.__uploadSnapLinkTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
                 globalThis.__uploadSnapLinkTest.events.push("swipe");
+                if (globalThis.__uploadSnapLinkTest.swipeMovesLink) {
+                  globalThis.__uploadSnapLinkTest.setAttachedLink(75);
+                }
               };
             `,
         }));
@@ -220,17 +274,17 @@ try {
     audienceNode("My Story - Public", "", true, [0, 300, 500, 380], false),
   ], "public"), undefined, "hidden Public rows are not selected");
 
-  assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), true);
+  assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), true);
   assert.deepEqual(state.navigationIds, ["snapchatUploadSnapClickPaperclip"],
     "Upload a Snap uses its own Paperclip calibration, separate from Upload a Video");
-  assert.deepEqual(state.typedTexts, ["https://example.com/story"]);
+  assert.deepEqual(state.typedTexts, ["https://www.boundlus.com/@lisa"]);
   assert.deepEqual(state.keyboardKeys, [{ keyName: "search", options: undefined }],
     "Upload a Snap must press the Search action, not the generic Enter calibration");
   assert.deepEqual(state.taps, [{ x: 540, y: 2160 }],
     "Attach to Snap uses absolute screenshot pixels and does not add the UI root's 227px top offset");
   assert.deepEqual(state.swipes, [{
-    x1: 540, y1: 1200, x2: 540, y2: 1275, durationMs: 300, applyLegacyJitter: false,
-  }], "after the attach settle, Upload a Snap drags down exactly 75px from the live screen center");
+    x1: 541, y1: 1065, x2: 541, y2: 1140, durationMs: 300, applyLegacyJitter: false,
+  }], "after the attach settle, Upload a Snap drags the live link text card down 75px");
   assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
     "the center drag runs between the two post-attach page-settle waits");
   assert.deepEqual(state.nodeTaps, [],
@@ -240,11 +294,33 @@ try {
     message.includes("Upload a Snap Paperclip calibration directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
   assert(logs.some(message => message.includes("screenshot confirmed the blue Attach to Snap button")));
+  assert(logs.some(message => message.includes("verified the attached link sticker moved down 75px")),
+    "Upload a Snap verifies the attached sticker moved before continuing");
+
+  state.reset();
+  state.setScreenSize(720, 1640);
+  logs.length = 0;
+  assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), true,
+    "Upload a Snap finds and drags the link sticker on a second screen resolution");
+  assert.deepEqual(state.taps, [{ x: 360, y: 1476 }],
+    "Attach to Snap is detected using the live 720x1640 screenshot");
+  assert.deepEqual(state.swipes, [{
+    x1: 361, y1: 710, x2: 361, y2: 785, durationMs: 300, applyLegacyJitter: false,
+  }], "the link drag uses the smaller device's live UI bounds, not the prior device's coordinates");
+
+  state.reset();
+  state.swipeMovesLink = false;
+  logs.length = 0;
+  assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), false,
+    "Upload a Snap stops when the one requested drag does not move the link");
+  assert.equal(state.swipes.length, 1, "a failed link drag is not retried");
+  assert(logs.some(message => message.includes("requested 75px downward move was not confirmed")),
+    "a failed move is logged and Send To remains unopened");
 
   state.reset();
   state.missingAttachButton = true;
   logs.length = 0;
-  assert.equal(await helper.attachImageSnapLink(context, "https://example.com/story"), false,
+  assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), false,
     "Upload a Snap stops rather than tapping when the blue Attach to Snap control is absent");
   assert.deepEqual(state.taps, [], "no Attach to Snap tap is sent when the live screenshot has no matching button");
   assert(logs.some(message => message.includes("not visually confirmed after Search") && message.includes("matches=0")),
