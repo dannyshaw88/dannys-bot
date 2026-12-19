@@ -6893,15 +6893,25 @@ export async function runGoogleChromeDm(
           messageClickedAt = Date.now();
           messageClickMonotonicAt = process.hrtime.bigint();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          emit("Waiting 10 seconds after clicking Message.");
+          emit("Waiting one minute after clicking Message; logging PC and monotonic timing each second.");
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: starting one uninterrupted 10-second Message wait`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: one-minute Message wait started ` +
+            `PC local=${new Date().toLocaleString()}, PC UTC=${new Date().toISOString()}, ` +
+            `monotonicMs=${Math.round(performance.now())}`,
             "browser",
           );
-          const messageWaitElapsedMs = await waitForGoogleChromeDmFixedDelay(10);
+          const messageWaitResult = await waitForGoogleChromeDmFixedDelay(60, tick => {
+            log(
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: real-time wait tick ` +
+              `${tick.tick}; PC local=${tick.pcLocalTime}; PC UTC=${tick.pcUtcTime}; ` +
+              `wallElapsed=${tick.wallElapsedMs}ms; monotonicElapsed=${tick.monotonicElapsedMs}ms; ` +
+              `wallVsMonotonicDrift=${tick.wallMonotonicDriftMs}ms`,
+              "browser",
+            );
+          });
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: uninterrupted Message wait finished ` +
-            `after ${Math.round(messageWaitElapsedMs)}ms (requested=10000ms)`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: one-minute Message wait finished ` +
+            `${JSON.stringify(messageWaitResult)}`,
             "browser",
           );
           if (isStopped()) {
