@@ -344,7 +344,7 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     attachVideo: body.attachVideo === true,
     amount: body.amount,
     continueWhereLeftOff: body.continueWhereLeftOff === true,
-    preserveSourceViewport: body._preserveSourceViewport === true || body.continueWhereLeftOff === true,
+    preserveSourceViewport: body._preserveSourceViewport === true,
     cursor: body.startIndex ?? 0,
     scrollPasses: body.startScrollPasses ?? 0,
     messagedCount: Array.isArray(body.alreadyMessagedUrls) ? body.alreadyMessagedUrls.length : 0,
@@ -359,8 +359,6 @@ async function executeGoogleChromeDmRequest(
 ): Promise<Record<string, any>> {
   const runStartedAt = Date.now();
   const backgroundScheduled = body._backgroundScheduled === true;
-  const preserveSourceViewport =
-    body._preserveSourceViewport === true || body.continueWhereLeftOff === true;
   appendGoogleChromeDmDiagnostic(profileId, "run-request-start", {
     runId,
     trigger: backgroundScheduled ? "scheduled" : "manual",
@@ -378,7 +376,6 @@ async function executeGoogleChromeDmRequest(
     delayMinSeconds: body.delayMinSeconds,
     delayMaxSeconds: body.delayMaxSeconds,
     continueWhereLeftOff: body.continueWhereLeftOff === true,
-    preserveSourceViewport,
     skipAlreadyMessaged: typeof body.skipAlreadyMessaged === "boolean"
       ? body.skipAlreadyMessaged
       : "default-on",
@@ -511,7 +508,7 @@ async function executeGoogleChromeDmRequest(
         : [],
       startIndex: numberOrUndefined(body.startIndex),
       startScrollPasses: numberOrUndefined(body.startScrollPasses),
-      preserveSourceViewport,
+      preserveSourceViewport: body._preserveSourceViewport === true,
     }, reservation);
     appendGoogleChromeDmDiagnostic(profileId, "run-result", {
       runId,

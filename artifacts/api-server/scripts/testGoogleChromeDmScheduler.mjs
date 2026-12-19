@@ -58,9 +58,6 @@ assert.match(routeSource, /Scheduled Google Chrome execution fired in the API se
 assert.match(routeSource, /const backgroundScheduled = body\._backgroundScheduled === true/);
 assert.match(routeSource, /_preserveSourceViewport:\s*true/,
   "scheduled runs keep using the existing source tab and scroll position");
-assert.match(routeSource,
-  /body\._preserveSourceViewport === true \|\| body\.continueWhereLeftOff === true/,
-  "manual continuation runs also preserve the existing source tab and scroll position");
 assert.doesNotMatch(routeSource, /if \(body\.continueWhereLeftOff !== true\)\s*\{\s*scheduledBody\.processedUrls/,
   "automatic repeats do not reset the source-list progress between executions");
 assert.match(routeSource, /processedUrls:\s*\[\.\.\.new Set\(\[\.\.\.priorProcessed,\s*\.\.\.processedUrls\]\)\]/,

@@ -6368,7 +6368,9 @@ export async function runGoogleChromeDm(
       // Closing the profile tab is the whole return journey when a profile tab was
       // used: the Followers tab was never navigated away from, so it still holds
       // the exact row, scroll offset and rendered rows the run was working from.
+      const usedSeparateProfileTab = !!dmWorkTab && !dmWorkTab.isClosed();
       const backOnFollowersTab = await closeDmWorkTab(`after ${profileName}`);
+      const sourceTabWasAlreadyOnList = isFollowersPage();
       if (!isFollowersPage()) {
         log(
           `[googleChromeDm:${profileId}] Returning from ${profileName} to the configured Followers URL` +
@@ -6410,11 +6412,12 @@ export async function runGoogleChromeDm(
           throw new Error("The configured Followers URL could not be restored.");
         }
       }
-      log(`[googleChromeDm:${profileId}] Configured Followers URL restored before the return wait`, "browser");
-      // Put the list back on the row the run was working from. This also covers the
-      // case where closing the chat panel already moved the browser onto the
-      // Followers list, which otherwise resumes at the top of the list.
-      if (followersListPosition) {
+      log(`[googleChromeDm:${profileId}] Followers source tab is active before the return wait`, "browser");
+      // A dedicated recipient tab leaves the source page live and untouched. Do not
+      // apply an anchor delta to Facebook's virtualized list in that case: the DOM
+      // can move the saved anchor during rendering, and applying that delta can jump
+      // the source list backwards even though its scroll position never changed.
+      if (followersListPosition && !(usedSeparateProfileTab && sourceTabWasAlreadyOnList)) {
         const restoredPosition = await session.page.evaluate(restoreGoogleChromeDmFollowersScroll, followersListPosition)
           .catch(() => null);
         log(
@@ -6423,6 +6426,12 @@ export async function runGoogleChromeDm(
             ? `restored=${restoredPosition.restored}, surface=${restoredPosition.target}, top=${restoredPosition.top}, ` +
               `anchorFound=${restoredPosition.anchorFound}, moved=${restoredPosition.delta}, saved=${followersListPosition.top}`
             : "unavailable"),
+          "browser",
+        );
+      } else if (followersListPosition && usedSeparateProfileTab && sourceTabWasAlreadyOnList) {
+        log(
+          `[googleChromeDm:${profileId}] Kept the live source-list scroll position after ${profileName}; ` +
+          `the source tab was not navigated away from (saved top=${followersListPosition.top}).`,
           "browser",
         );
       }

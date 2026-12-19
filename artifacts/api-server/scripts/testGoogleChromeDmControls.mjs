@@ -2198,19 +2198,19 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     message: "Local fixture only", amount: 2, delayMinSeconds: 0, delayMaxSeconds: 0,
   });
   assert.equal(savedPosition.sent, 2);
-  assert.equal(followersPositionRestoreCalls, 2,
-    "put the Followers list back where it was after every return instead of leaving it at the top");
+  assert.equal(followersPositionRestoreCalls, 0,
+    "do not apply an anchor restore to the live source tab when only the separate recipient tab was navigated");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes("saved the Followers position")),
   "record where the Followers list stood before opening a profile");
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
-    line.includes("Followers position restore")),
-  "record the restored Followers position after the return");
+    line.includes("Kept the live source-list scroll position")),
+  "leave the live source list at its current position after returning from a recipient tab");
   fixtureCandidates = [
     { url: "https://www.facebook.com/profile.php?id=123", name: "Test Recipient" },
     { url: "https://www.facebook.com/profile.php?id=456", name: "Second Recipient" },
   ];
-  console.log("PASS: the Followers position is saved before each profile and restored on the way back.");
+  console.log("PASS: the live Followers list is not repositioned after closing a separate recipient tab.");
 }
 {
   fixtureCandidates = [{ url: "https://www.facebook.com/profile.php?id=123", name: "Previously Processed" }];
