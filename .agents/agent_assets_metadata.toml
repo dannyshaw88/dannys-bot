@@ -729,3 +729,17 @@ mtime_ms = 1797638531456
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/237509bc-bfab-4e65-b2dd-413ffee5da5c/f66f0272-c948-4577-b542-643536950497"
 storage_version_token = "1797638559547010"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "5vfVkx_ZNuHYwgZyb-b1G"
+uri = "file://generated-artifacts/google-chrome-dm-10-second-system-clock-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome 10-second wait hot patch"
+description = "Removes the Messenger fallback and uses the Windows system clock for the fixed 10-second wait after clicking Message."
+logical_id = "568ac5e7-dbf9-42a4-a660-513cd8b8d7f2"
+content_hash = "sha256:8f6ac774699fb2050e736df3d6813283512b49c2a2b7c5eace46a1e421761528"
+size = 2067085
+mtime_ms = 1797639234080
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/568ac5e7-dbf9-42a4-a660-513cd8b8d7f2/12d98739-0057-4720-87d1-467da2e2910f"
+storage_version_token = "1797639241875965"
+content_type = "application/octet-stream"

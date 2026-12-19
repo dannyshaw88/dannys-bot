@@ -414,8 +414,7 @@ const {
   console.log("PASS: screenshot OCR classifies existing, clearly empty, and unknown chats fail-closed.");
 }
 {
-  const { googleChromeDmRecipientKey: key, googleChromeDmMessengerThreadUrl: threadUrl,
-    readGoogleChromeDmContacts: readContacts,
+  const { googleChromeDmRecipientKey: key, readGoogleChromeDmContacts: readContacts,
     readGoogleChromeDmPendingContacts: readPending, recordGoogleChromeDmContacts: recordContacts,
     recordGoogleChromeDmPendingContacts: recordPending, clearGoogleChromeDmContacts: clearContacts,
     inspectGoogleChromeDmHistory: inspect } = historyModule;
@@ -423,9 +422,6 @@ const {
   assert.equal(key("https://m.facebook.com/people/Someone/600/"), "id:600");
   assert.equal(key("https://www.facebook.com/groups/123/user/600/"), "id:600");
   assert.equal(key("https://facebook.com.evil.test/profile.php?id=600"), null);
-  assert.equal(threadUrl("https://www.facebook.com/groups/123/user/600/"), "https://www.facebook.com/messages/t/600");
-  assert.equal(threadUrl("https://www.facebook.com/profile.php?id=601"), "https://www.facebook.com/messages/t/601");
-  assert.equal(threadUrl("https://facebook.com.evil.test/profile.php?id=600"), null);
   const file = path.join(historyDirectory, "ledger-test.json");
   recordContacts(file, "1", ["https://facebook.com/profile.php?id=600"]);
   assert(readContacts(file, "1").has("id:600"), "reload persisted contacts from disk");
@@ -1330,9 +1326,6 @@ const page = {
     if (fn === globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat) {
       return unavailableNoticeProfileIds.some(id => location.includes(`id=${id}`));
     }
-    if (fn === globalThis.__chromeDmFixture.composerModule.findGoogleChromeDmComposer) {
-      return globalThis.__chromeDmFixture.popupComposerAvailable || location.includes("/messages/t/");
-    }
     if (fn === globalThis.__chromeDmFixture.captureFollowersScroll) return captureFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.restoreFollowersScroll) return restoreFollowersPositionFixture();
     if (fn === globalThis.__chromeDmFixture.sentModule.clickGoogleChromeDmSend) return clickSendFixture();
@@ -1518,7 +1511,7 @@ globalThis.__chromeDmFixture = {
   diagnoseMessageTarget,
   captureFollowersScroll, restoreFollowersScroll: restoreFollowersPositionFixture,
   closeChats, closeChatsRun: closeChatsFixture, chatRefusesToClose: false,
-  composerUnavailable: false, popupComposerAvailable: true, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
+  composerUnavailable: false, browserLogs: [], diagnosticLogs: [], pausedScreencastProfiles: new Set(),
   workTabBackgroundOptions,
   autoStopAtEnd: true,
   windowSelection: "selected",
@@ -1533,14 +1526,11 @@ globalThis.__chromeDmFixture = {
     };
   },
   reject,
-  wait: async (seconds, stopped, onSlice) => {
+  wait: async (seconds, stopped) => {
     const started = Date.now();
-    const result = await waitForGoogleChromeDmDelay(seconds, stopped, onSlice);
-    if (seconds > 0 && seconds < 1) {
-      gaps.push({ seconds, elapsed: Date.now() - started });
-      events.push("delay");
-    }
-    return result;
+    await waitForGoogleChromeDmDelay(seconds, stopped);
+    gaps.push({ seconds, elapsed: Date.now() - started });
+    events.push("delay");
   },
 };
 const prelude = `
@@ -1548,7 +1538,7 @@ const waitForGoogleChromeDmFollowers = (read, stopped) => globalThis.__chromeDmF
 const waitForGoogleChromeDmFollowersEnd = (probe, stopped, stableSamplesRequired) =>
   globalThis.__chromeDmFixture.waitFollowersEnd(probe, stopped, stableSamplesRequired, async () => {});
 const setTimeout = callback => globalThis.setTimeout(callback, 0);
-const { googleChromeDmRecipientKey, googleChromeDmMessengerThreadUrl, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
+const { googleChromeDmRecipientKey, readGoogleChromeDmContacts, readGoogleChromeDmPendingContacts, recordGoogleChromeDmContacts, recordGoogleChromeDmPendingContacts, clearGoogleChromeDmContacts, clearGoogleChromeDmPendingContacts, inspectGoogleChromeDmHistory } = globalThis.__chromeDmFixture.historyModule;
 const findGoogleChromeDmUnavailableChat = globalThis.__chromeDmFixture.historyModule.findGoogleChromeDmUnavailableChat;
 const { findGoogleChromeDmComposer, diagnoseGoogleChromeDmComposer } = globalThis.__chromeDmFixture.composerModule;
 const { inspectGoogleChromeDmSentMessage, clickGoogleChromeDmSend, diagnoseGoogleChromeDmSendState } = globalThis.__chromeDmFixture.sentModule;
@@ -1606,12 +1596,10 @@ const { runGoogleChromeDm } = await import(`data:text/javascript;base64,${Buffer
 const followersReturnsBefore = followersReturnCount;
 checkpointWaits.length = 0;
 composerWaitTimeouts.length = 0;
-globalThis.__chromeDmFixture.popupComposerAvailable = false;
 const result = await runGoogleChromeDm(10_000_000, {
   url: "https://www.facebook.com/profile.php?id=999&sk=followers",
   message: "Local fixture only", amount: 1,
 });
-globalThis.__chromeDmFixture.popupComposerAvailable = true;
 assert.equal(result.sent, 1, JSON.stringify({ result, events, logs: globalThis.__chromeDmFixture.browserLogs }));
 assert.equal(result.failed, 0);
 assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
@@ -1620,14 +1608,14 @@ assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
 for (const stage of [
   "before-configured-url", "configured-url-domcontentloaded", "initial-followers-collected",
   "before-profile-navigation", "profile-domcontentloaded", "before-message-click",
-  "stable-messenger-thread-loaded", "recipient-composer-settled", "message-chat-ready", "chat-history-checked",
+  "message-click-plus-wait", "message-chat-ready", "chat-history-checked",
   "composer-typed", "send-clicked", "followers-return-domcontentloaded", "followers-return-settled",
 ]) {
   assert(globalThis.__chromeDmFixture.browserLogs.some(line =>
     line.includes(`Workflow render probe ${stage}:`) && line.includes('"taskDeltaMs"')),
   `record renderer workload at ${stage}`);
 }
-assert.deepEqual(events, ["navigate", "navigate", "message", "navigate", "history", "composer", "send", "render", "close"]);
+assert.deepEqual(events, ["navigate", "navigate", "message", "history", "composer", "send", "render", "close"]);
 assert.equal(viewportScreenshotCount + chatScreenshotCount, 0, "the background-safe workflow does not request compositor screenshots");
 assert.equal(globalThis.__chromeDmFixture.pausedScreencastProfiles.size, 0, "resume browser streaming after the run exits");
 assert.equal(followersReturnCount - followersReturnsBefore, 0,
@@ -1636,20 +1624,18 @@ assert(followersTabNavigations.every(url => url.includes("sk=followers")),
   "the Followers tab is only ever sent to the configured Followers URL");
 assert(profileTabNavigations.some(url => url.includes("id=123")),
   "open the selected profile in its own tab instead of the Followers tab");
-assert(profileTabNavigations.includes("https://www.facebook.com/messages/t/123"),
-  "switch to the stable recipient Messenger thread when the docked popup has no verified composer");
 assert.equal(workTabBackgroundOptions[0]?.background, false,
   "create the recipient tab in the foreground when Chrome is known visible");
 assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-  "wait 5–10 randomized seconds after the recipient-matched composer is confirmed");
+assert.equal(checkpointWaits[2], 10,
+  "wait exactly 10 seconds after clicking Message");
 assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
-  "poll for the recipient composer for at most 30 seconds on the stable thread");
+  "poll for the recipient composer for at most 30 seconds after the initial pause");
 assert.equal(editor.isConnected, false);
 assert.equal(gaps.length, 0, "no delay before first or after last recipient");
 {
@@ -2259,16 +2245,16 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
-    "wait 5–10 randomized seconds after the Message click");
+  assert.equal(checkpointWaits[2], 10,
+    "wait exactly 10 seconds after the first Message click");
   assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
   assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
   assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert(checkpointWaits[6] >= 5 && checkpointWaits[6] <= 10,
-    "wait 5–10 randomized seconds after the later Message click");
+  assert.equal(checkpointWaits[6], 10,
+    "wait exactly 10 seconds after the later Message click");
   assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");

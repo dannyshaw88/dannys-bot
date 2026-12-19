@@ -49,7 +49,6 @@ import {
   readGoogleChromeDmPendingContacts,
   recordGoogleChromeDmContacts,
   recordGoogleChromeDmPendingContacts,
-  googleChromeDmMessengerThreadUrl,
   findGoogleChromeDmUnavailableChat,
   inspectGoogleChromeDmHistory,
 } from "./googleChromeDmHistory";
@@ -6832,10 +6831,6 @@ export async function runGoogleChromeDm(
       let messageButtonClicked = false;
       let messageButtonFailure = "";
       let messageButtonAttempts = 0;
-      let messageThreadRecoveryFailed = false;
-      let messageUnavailableHandled = false;
-      let unavailableSkipRestored = true;
-      let popupComposerReady = false;
       // Set when the blue primary control is a Sign up / Log in control rather
       // than Message. Facebook shows that instead of Message for users this
       // account cannot message; the run must skip just that user.
@@ -6897,89 +6892,40 @@ export async function runGoogleChromeDm(
           messageClickedAt = Date.now();
           messageClickMonotonicAt = process.hrtime.bigint();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          let unavailableDuringPopupSettle = false;
-          const popupSettle = await waitForGoogleChromeDmDelay(1.25, isStopped, async ({ elapsedMs, timerSlices }) => {
-            if (![1, 2, 4].includes(timerSlices)) return;
-            const unavailable = await recipientPage
-              .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
-              .catch(() => false);
-            unavailableDuringPopupSettle ||= unavailable;
+          const messageWaitStartedAt = Date.now();
+          const messageWaitStartClock = new Date(messageWaitStartedAt).toLocaleString();
+          emit("Waiting exactly 10 seconds after clicking Message, using the Windows PC clock.");
+          log(
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: fixed 10-second Message wait started ` +
+            `at Windows local time ${messageWaitStartClock}; target=10000ms`,
+            "browser",
+          );
+          const messageWaitProbeSlices = new Set([1, 2, 4, 8, 16, 24, 32, 40]);
+          const probeMessageWait = async ({ elapsedMs, timerSlices }: GoogleChromeDmDelaySlice) => {
+            if (!messageWaitProbeSlices.has(timerSlices)) return;
             const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmComposer, candidate.name)
               .catch(() => null);
             log(
-              `[googleChromeDm:${profileId}] ${expectedProfileKey}: Message-popup state after ` +
-              `${Math.round(elapsedMs)}ms (timerSlices=${timerSlices}, pageClosed=${recipientPage.isClosed()}, ` +
-              `unavailableNotice=${unavailable}): ${JSON.stringify(diagnostics)}`,
+              `[googleChromeDm:${profileId}] ${expectedProfileKey}: live chat probe after ` +
+              `${Math.round(elapsedMs)}ms (timerSlices=${timerSlices}, pageClosed=${recipientPage.isClosed()}): ` +
+              `${JSON.stringify(diagnostics)}`,
               "browser",
             );
-          });
+          };
+          const messageWaitResult = await waitForGoogleChromeDmCheckpoint(10, isStopped, probeMessageWait);
+          const messageWaitEndedAt = Date.now();
+          const messageWaitElapsedMs = Math.max(0, messageWaitResult.elapsedMs);
+          const messageWaitStopped = messageWaitResult.interrupted || isStopped();
+          const messageWaitCompleted = !messageWaitStopped && messageWaitElapsedMs >= 10_000;
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: initial Message-popup settle ` +
-            `${popupSettle.interrupted ? "interrupted by Stop" : "completed"} after ` +
-            `${Math.round(popupSettle.elapsedMs)}ms (${popupSettle.timerSlices} timer slices).`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: fixed Message wait ` +
+            `${messageWaitStopped ? "interrupted by Stop" : messageWaitCompleted ? "completed" : "ended early"}; ` +
+            `Windows local time ${messageWaitStartClock} → ${new Date(messageWaitEndedAt).toLocaleString()}, ` +
+            `elapsed=${messageWaitElapsedMs}ms, target=10000ms, helperElapsed=${Math.round(messageWaitResult.elapsedMs)}ms.`,
             "browser",
           );
-          if (isStopped()) break;
-          const unavailableAfterPopupSettle = unavailableDuringPopupSettle || await recipientPage
-            .evaluate(findGoogleChromeDmUnavailableChat, candidate.name)
-            .catch(() => false);
-          if (unavailableAfterPopupSettle) {
-            messageUnavailableHandled = true;
-            unavailableSkipRestored = await skipUnavailableRecipient(candidate);
-            break;
-          }
-          popupComposerReady = await recipientPage
-            .evaluate(findGoogleChromeDmComposer, candidate.name)
-            .then(Boolean)
-            .catch(() => false);
-          if (!popupComposerReady) {
-            const threadUrl = googleChromeDmMessengerThreadUrl(candidate.url);
-            if (!threadUrl) {
-              messageThreadRecoveryFailed = true;
-              messageButtonFailure = "The selected profile did not contain a verified Facebook user ID for its Messenger thread.";
-              break;
-            }
-            log(
-              `[googleChromeDm:${profileId}] ${expectedProfileKey}: the docked Message panel did not retain a ` +
-              `recipient-matched composer; opening the stable Messenger thread route in the same recipient tab`,
-              "browser",
-            );
-            try {
-              await recipientPage.goto(threadUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-              const expectedId = threadUrl.match(/\/messages\/t\/(\d+)$/)?.[1];
-              const landed = new URL(recipientPage.url());
-              const allowedHost = /^(?:www\.|m\.)?facebook\.com$/i.test(landed.hostname);
-              const expectedThreadPath = expectedId
-                ? new RegExp(`^/messages/(?:e2ee/)?t/${expectedId}/?$`).test(landed.pathname)
-                : false;
-              if (!allowedHost || !expectedThreadPath) {
-                messageThreadRecoveryFailed = true;
-                messageButtonFailure = "Facebook redirected away from the selected recipient's Messenger thread.";
-                log(
-                  `[googleChromeDm:${profileId}] ${expectedProfileKey}: stable-thread navigation landed on an ` +
-                  `unexpected route (hostAllowed=${allowedHost}, recipientRouteMatched=${expectedThreadPath})`,
-                  "browser",
-                );
-                break;
-              }
-              await captureWorkflowProbe("stable-messenger-thread-loaded", candidate.name);
-            } catch (error: any) {
-              messageThreadRecoveryFailed = true;
-              messageButtonFailure = `The stable Messenger thread could not be opened: ${String(error?.message ?? error).slice(0, 160)}`;
-              log(
-                `[googleChromeDm:${profileId}] ${expectedProfileKey}: stable-thread navigation failed: ` +
-                `${String(error?.message ?? error).slice(0, 180)}`,
-                "browser",
-              );
-              break;
-            }
-          } else {
-            log(
-              `[googleChromeDm:${profileId}] ${expectedProfileKey}: the docked Message panel retained a ` +
-              `recipient-matched composer; keeping that surface`,
-              "browser",
-            );
-          }
+          if (messageWaitStopped) break;
+          await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
           stopChatNetworkTrace?.();
           stopChatNetworkTrace = null;
@@ -7001,10 +6947,6 @@ export async function runGoogleChromeDm(
         stopChatNetworkTrace?.();
         logUserOutcome(candidate, "STOPPED", "Stop was pressed while checking for the Message control.", "stop");
         break;
-      }
-      if (messageUnavailableHandled) {
-        if (!unavailableSkipRestored) break;
-        continue;
       }
       if (!messageButtonClicked) {
         stopChatNetworkTrace?.();
@@ -7087,26 +7029,12 @@ export async function runGoogleChromeDm(
         emit(`The selected profile's Message button did not become safely clickable within 30 seconds; no message was entered. ${messageButtonFailure}`, "fail");
         break;
       }
-      if (messageThreadRecoveryFailed) {
-        stopChatNetworkTrace?.();
-        stopChatNetworkTrace = null;
-        result.failed++;
-        logUserOutcome(
-          candidate,
-          "FAILED",
-          `${messageButtonFailure || "The stable Messenger thread could not be verified."} No message was entered.`,
-          "fail",
-        );
-        emit(`${candidate.name}'s Messenger thread could not be verified; no message was entered.`);
-        await closeDmWorkTab("after Messenger thread recovery failed");
-        continue;
-      }
       log(
         `[googleChromeDm:${profileId}] ${expectedProfileKey}: polling for the recipient's composer ` +
-        `for up to 30 seconds${popupComposerReady ? " in the docked panel" : " on the stable Messenger thread"}`,
+        `for up to 30 seconds after the initial Message wait`,
         "browser",
       );
-      emit("Checking the selected recipient's Messenger thread; no message will be entered until its composer is verified.");
+      emit("Checking for the selected user's chat; continuing as soon as its composer is ready (up to 30 more seconds).");
       if (isStopped()) {
         result.stopped = true;
         break;
@@ -7173,18 +7101,6 @@ export async function runGoogleChromeDm(
       // belong to the same JavaScript world"). Resolve a handle in the current
       // context right before it is used.
       await composerHandle.dispose().catch(() => {});
-      log(
-        `[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient-matched composer appeared ` +
-        `${Date.now() - messageClickedAt}ms after the Message click; starting the settle wait on this verified surface`,
-        "browser",
-      );
-      await waitAtRandomCheckpoint(5, 10, "after the recipient-matched composer is confirmed");
-      if (isStopped()) {
-        result.stopped = true;
-        logUserOutcome(candidate, "STOPPED", "Stop was pressed during the composer settle wait; no message was entered.", "stop");
-        break;
-      }
-      await captureWorkflowProbe("recipient-composer-settled", candidate.name);
       const composerRecheckStartedAt = Date.now();
       try {
         composerHandle = await recipientPage.waitForFunction(
@@ -7231,7 +7147,7 @@ export async function runGoogleChromeDm(
       }
       log(
         `[googleChromeDm:${profileId}] ${expectedProfileKey}: recipient-specific composer confirmed ` +
-        `${Date.now() - composerWaitStartedAt}ms after the composer readiness wait ` +
+        `${Date.now() - composerWaitStartedAt}ms after the initial 30-second wait ` +
         `(${Date.now() - messageClickedAt}ms after Message click).`,
         "browser",
       );

@@ -14,10 +14,10 @@ const { waitForGoogleChromeDmDelay } = await import(moduleUrl);
 
 const originalDateNow = Date.now;
 const originalSetTimeout = globalThis.setTimeout;
-let wallClockCalls = 0;
+let systemClockCalls = 0;
 Date.now = () => {
-  wallClockCalls++;
-  return originalDateNow() + wallClockCalls * 5_000;
+  systemClockCalls++;
+  return originalDateNow();
 };
 let timerCalls = 0;
 globalThis.setTimeout = (callback, _delay, ...args) => {
@@ -25,6 +25,7 @@ globalThis.setTimeout = (callback, _delay, ...args) => {
   return originalSetTimeout(callback, 1, ...args);
 };
 const monotonicStart = process.hrtime.bigint();
+const systemClockStart = originalDateNow();
 let delayResult;
 const observedSlices = [];
 try {
@@ -36,9 +37,12 @@ try {
   globalThis.setTimeout = originalSetTimeout;
 }
 const elapsedMs = Number(process.hrtime.bigint() - monotonicStart) / 1_000_000;
+const systemClockElapsedMs = originalDateNow() - systemClockStart;
 assert.ok(elapsedMs >= 160, `wait ended too early after ${elapsedMs.toFixed(0)}ms`);
 assert.ok(elapsedMs < 1_000, `short wait took too long (${elapsedMs.toFixed(0)}ms)`);
-assert.equal(wallClockCalls, 0, "wait duration must not depend on the adjustable system clock");
+assert.ok(systemClockCalls > 0, "wait duration must read the Windows system clock");
+assert.ok(systemClockElapsedMs >= 160,
+  `Windows system clock advanced only ${systemClockElapsedMs}ms during the wait`);
 assert.ok(timerCalls > 50, `expected early timer callbacks to be measured, got ${timerCalls}`);
 assert.ok(delayResult.timerSlices > 50, `expected repeated timer slices, got ${delayResult.timerSlices}`);
 assert.deepEqual(observedSlices, Array.from({ length: delayResult.timerSlices }, (_, index) => index + 1));
@@ -55,5 +59,5 @@ assert.ok(stopElapsedMs >= 60 && stopElapsedMs < 350,
   `Stop should interrupt a long wait promptly, elapsed=${stopElapsedMs.toFixed(0)}ms`);
 
 console.log(
-  `PASS: delay uses process.hrtime (${elapsedMs.toFixed(0)}ms, ${timerCalls} timer slices) and remains responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
+  `PASS: delay follows the system clock (${systemClockElapsedMs}ms, ${timerCalls} timer slices) and remains responsive to Stop (${stopElapsedMs.toFixed(0)}ms).`,
 );

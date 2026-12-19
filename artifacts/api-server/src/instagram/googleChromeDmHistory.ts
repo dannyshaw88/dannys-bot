@@ -14,13 +14,6 @@ export function googleChromeDmRecipientKey(value: string): string | null {
   } catch { return null; }
 }
 
-/** Build Facebook's native Messenger thread route only from a verified numeric profile ID. */
-export function googleChromeDmMessengerThreadUrl(profileUrl: string): string | null {
-  const recipientKey = googleChromeDmRecipientKey(profileUrl);
-  const recipientId = recipientKey?.match(/^id:(\d+)$/)?.[1];
-  return recipientId ? `https://www.facebook.com/messages/t/${recipientId}` : null;
-}
-
 type History = {
   version: 1;
   accounts: Record<string, Record<string, string>>;
