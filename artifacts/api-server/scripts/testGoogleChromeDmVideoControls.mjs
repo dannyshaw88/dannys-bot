@@ -20,6 +20,19 @@ assert.doesNotMatch(browserSessionSource, /inspectGoogleChromeDmVideoDraft/,
   "do not block Send on the file input retaining a file after Facebook consumes it");
 assert.doesNotMatch(browserSessionSource.slice(videoSelectionIndex, sendLookupIndex), /15_000/,
   "do not insert the previous 15-second file-input confirmation between attachment and Send");
+const sendClickIndex = browserSessionSource.indexOf("await sendElement.click()");
+const postSendWaitIndex = browserSessionSource.indexOf(
+  "await waitForGoogleChromeDmFixedDelay(20,",
+  sendClickIndex,
+);
+const sendProbeIndex = browserSessionSource.indexOf('await captureWorkflowProbe("send-clicked")', sendClickIndex);
+const outgoingConfirmationIndex = browserSessionSource.indexOf(
+  "waiting for the outgoing ${outgoingContent}",
+  postSendWaitIndex,
+);
+assert.ok(sendClickIndex >= 0 && postSendWaitIndex > sendClickIndex &&
+  sendProbeIndex > postSendWaitIndex && outgoingConfirmationIndex > postSendWaitIndex,
+  "keep the recipient chat open for 20 seconds after Send before probing or confirming delivery");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
