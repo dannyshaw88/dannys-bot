@@ -9,8 +9,3 @@ Server timer elapsed time does not prove that Facebook's Messenger composer stay
 
 **How to apply:** Keep the fixed wait independent of the Windows wall clock and avoid page probes during it. Validate the actual Chrome surface on Windows before claiming the visible behavior is fixed.
 
-For Google Chrome Send DMs, keep the recipient's Messenger chat open for a fixed 20 seconds after the Send click before probing delivery or closing the chat.
-
-**Why:** the user observed the chat close immediately after Send; the Windows log confirmed the video rendered and the chat closed in the same second.
-
-**How to apply:** place a monotonic, per-second logged hold directly after the Send click. Do not treat immediate render confirmation as permission to close early.

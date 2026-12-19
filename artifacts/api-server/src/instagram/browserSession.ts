@@ -7459,26 +7459,8 @@ export async function runGoogleChromeDm(
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: clicking Send in the matching conversation`, "browser");
         sendMayHaveBeenTriggered = true;
         await sendElement.click();
-        await sendButtonHandle!.dispose();
-        log(
-          `[googleChromeDm:${profileId}] ${expectedProfileKey}: Send was clicked; keeping the chat open for a fixed 20-second post-Send wait`,
-          "browser",
-        );
-        const postSendWaitResult = await waitForGoogleChromeDmFixedDelay(20, tick => {
-          log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: post-Send wait tick ` +
-            `${tick.tick}; PC local=${tick.pcLocalTime}; PC UTC=${tick.pcUtcTime}; ` +
-            `wallElapsed=${tick.wallElapsedMs}ms; monotonicElapsed=${tick.monotonicElapsedMs}ms; ` +
-            `wallVsMonotonicDrift=${tick.wallMonotonicDriftMs}ms`,
-            "browser",
-          );
-        });
-        log(
-          `[googleChromeDm:${profileId}] ${expectedProfileKey}: 20-second post-Send wait finished ` +
-          `${JSON.stringify(postSendWaitResult)}`,
-          "browser",
-        );
         await captureWorkflowProbe("send-clicked");
+        await sendButtonHandle!.dispose();
 
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the outgoing ${outgoingContent} to render in the conversation`, "browser");
         // Poll the live document instead of an element handle: Facebook replaces

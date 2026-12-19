@@ -21,18 +21,15 @@ assert.doesNotMatch(browserSessionSource, /inspectGoogleChromeDmVideoDraft/,
 assert.doesNotMatch(browserSessionSource.slice(videoSelectionIndex, sendLookupIndex), /15_000/,
   "do not insert the previous 15-second file-input confirmation between attachment and Send");
 const sendClickIndex = browserSessionSource.indexOf("await sendElement.click()");
-const postSendWaitIndex = browserSessionSource.indexOf(
-  "await waitForGoogleChromeDmFixedDelay(20,",
-  sendClickIndex,
-);
 const sendProbeIndex = browserSessionSource.indexOf('await captureWorkflowProbe("send-clicked")', sendClickIndex);
 const outgoingConfirmationIndex = browserSessionSource.indexOf(
   "waiting for the outgoing ${outgoingContent}",
-  postSendWaitIndex,
+  sendClickIndex,
 );
-assert.ok(sendClickIndex >= 0 && postSendWaitIndex > sendClickIndex &&
-  sendProbeIndex > postSendWaitIndex && outgoingConfirmationIndex > postSendWaitIndex,
-  "keep the recipient chat open for 20 seconds after Send before probing or confirming delivery");
+assert.ok(sendClickIndex >= 0 && sendProbeIndex > sendClickIndex && outgoingConfirmationIndex > sendProbeIndex,
+  "probe and confirm delivery immediately after Send without adding a post-Send wait");
+assert.doesNotMatch(browserSessionSource.slice(sendClickIndex, outgoingConfirmationIndex), /waitForGoogleChromeDmFixedDelay/,
+  "the 20-second holds apply before Send, not after it");
 
 const result = await build({
   entryPoints: [new URL("../src/instagram/googleChromeDmControls.ts", import.meta.url).pathname],
