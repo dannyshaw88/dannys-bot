@@ -5194,6 +5194,7 @@ type GoogleChromeDmOptions = {
   excludedNameTokens?: string[];
   startIndex?: number;
   startScrollPasses?: number;
+  preserveSourceViewport?: boolean;
   diagnosticRunId?: string;
 };
 
@@ -5288,6 +5289,8 @@ export async function runGoogleChromeDm(
 
   const session = sessions.get(profileId);
   if (!session) throw new Error("Open the Google Chrome browser before starting Send DMs");
+  const sourceTab = session.page;
+  const preserveSourceViewport = options.preserveSourceViewport === true;
   const sourceType = options.sourceType === "groupMembers" || options.sourceType === "likes" || options.sourceType === "search"
     ? options.sourceType
     : "followers";
@@ -5710,6 +5713,7 @@ export async function runGoogleChromeDm(
       platform: process.platform,
       sourceType,
       targetUrl: targetUrl.href,
+      preserveSourceViewport,
       successfulMessageTarget: amount,
       startingCursor: result.nextIndex,
       startingScrollPasses: options.startScrollPasses ?? 0,
@@ -5745,9 +5749,34 @@ export async function runGoogleChromeDm(
     }
     startChatNetworkTrace("Full workflow");
     await captureWorkflowProbe("before-configured-url");
-    emit(`Opening configured page: ${targetUrl.href}`);
-    session.navProtectedUntil = Date.now() + 35_000;
-    await session.page.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    const sourcePageMatchesConfiguredUrl = () => {
+      try {
+        const current = new URL(sourceTab.url());
+        if (current.origin !== targetUrl.origin || current.pathname !== targetUrl.pathname) return false;
+        for (const [key, value] of targetUrl.searchParams) {
+          if (current.searchParams.get(key) !== value) return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const reuseExistingSourceViewport = preserveSourceViewport && sourcePageMatchesConfiguredUrl();
+    if (reuseExistingSourceViewport) {
+      emit("Scheduled execution is continuing on the already-open source list at its current scroll position.");
+      appendGoogleChromeDmDiagnostic(profileId, "source-viewport-reused", {
+        runId: diagnosticRunId,
+        sourceType,
+        currentPageUrl: sourceTab.url(),
+        configuredUrl: targetUrl.href,
+        savedScrollPasses: options.startScrollPasses ?? 0,
+        savedProcessedCount: options.processedUrls?.length ?? 0,
+      }, "ok");
+    } else {
+      emit(`Opening configured page: ${targetUrl.href}`);
+      session.navProtectedUntil = Date.now() + 35_000;
+      await sourceTab.goto(targetUrl.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    }
     await captureWorkflowProbe("configured-url-domcontentloaded");
     const facebookCookies = await session.page.cookies("https://www.facebook.com");
     senderAccount = facebookCookies.find(cookie => cookie.name === "c_user")?.value ?? "";
