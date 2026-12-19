@@ -50,14 +50,15 @@ try {
                 const hostBounds = scaled([290, 1106, 499, 1157]);
                 const cardBounds = scaled([103, 971, 978, 1158]);
                 const textGroupBounds = scaled([290, 971, 978, 1158]);
+                const layoutGap = globalThis.__uploadSnapLinkTest.layoutGap ?? 0;
                 titleBounds[1] += dy;
                 titleBounds[3] += dy;
-                hostBounds[1] += dy;
-                hostBounds[3] += dy;
+                hostBounds[1] += dy + layoutGap;
+                hostBounds[3] += dy + layoutGap;
                 cardBounds[1] += dy;
-                cardBounds[3] += dy;
+                cardBounds[3] += dy + layoutGap;
                 textGroupBounds[1] += dy;
-                textGroupBounds[3] += dy;
+                textGroupBounds[3] += dy + layoutGap;
                 return [
                   { ...base, text: "", className: "android.widget.FrameLayout", bounds: cardBounds },
                   { ...base, text: "", className: "android.view.ViewGroup", bounds: textGroupBounds },
@@ -124,6 +125,7 @@ try {
                 screenHeight: 2400,
                 missingAttachButton: false,
                 swipeMovesLink: true,
+                layoutGap: 0,
                 setLinkEditor: null,
                 setPreview: null,
                 resetEditor: null,
@@ -140,6 +142,7 @@ try {
                   this.settleCount = 0;
                   this.missingAttachButton = false;
                   this.swipeMovesLink = true;
+                  this.layoutGap = 0;
                   this.resetEditor();
                 },
               };
@@ -299,14 +302,15 @@ try {
 
   state.reset();
   state.setScreenSize(720, 1640);
+  state.layoutGap = 70;
   logs.length = 0;
   assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), true,
     "Upload a Snap finds and drags the link sticker on a second screen resolution");
   assert.deepEqual(state.taps, [{ x: 360, y: 1476 }],
     "Attach to Snap is detected using the live 720x1640 screenshot");
   assert.deepEqual(state.swipes, [{
-    x1: 361, y1: 710, x2: 361, y2: 785, durationMs: 300, applyLegacyJitter: false,
-  }], "the link drag uses the smaller device's live UI bounds, not the prior device's coordinates");
+    x1: 361, y1: 745, x2: 361, y2: 820, durationMs: 300, applyLegacyJitter: false,
+  }], "the link drag uses live bounds on a smaller screen despite different card spacing");
 
   state.reset();
   state.swipeMovesLink = false;

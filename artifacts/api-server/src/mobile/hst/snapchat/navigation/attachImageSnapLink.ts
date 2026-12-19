@@ -50,6 +50,13 @@ type AttachedLinkTarget = {
   host: string;
 };
 
+type AttachedLinkTargetLookup = {
+  target: AttachedLinkTarget | null;
+  host: string | null;
+  hostMatches: number;
+  titleMatches: number;
+};
+
 function normalizedHostname(value: string): string | null {
   try {
     const candidate = value.trim();
@@ -60,32 +67,34 @@ function normalizedHostname(value: string): string | null {
   }
 }
 
-function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTarget | null {
-  const host = normalizedHostname(rawUrl);
-  if (!host) return null;
+function uniqueByBounds(nodes: UiNode[]): UiNode[] {
+  const unique = new Map<string, UiNode>();
+  for (const node of nodes) {
+    const key = node.bounds.join(",");
+    if (!unique.has(key)) unique.set(key, node);
+  }
+  return [...unique.values()];
+}
 
-  const hostNodes = nodes.filter(node =>
+function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTargetLookup {
+  const host = normalizedHostname(rawUrl);
+  if (!host) return { target: null, host: null, hostMatches: 0, titleMatches: 0 };
+
+  const hostNodes = uniqueByBounds(nodes.filter(node =>
     node.visibleToUser !== false &&
     /TextView/i.test(node.className) &&
     [node.text, node.desc].some(value => normalizedHostname(value) === host),
-  );
-  if (hostNodes.length !== 1) return null;
+  ));
+  const titleNodes = uniqueByBounds(nodes.filter(node =>
+    node.visibleToUser !== false &&
+    /TextView/i.test(node.className) &&
+    /^tap to add me on\b/i.test(node.text.trim()),
+  ));
+  if (hostNodes.length !== 1 || titleNodes.length !== 1) {
+    return { target: null, host, hostMatches: hostNodes.length, titleMatches: titleNodes.length };
+  }
   const hostNode = hostNodes[0];
   const [hostLeft, hostTop, hostRight, hostBottom] = hostNode.bounds;
-
-  const titleNodes = nodes.filter(node => {
-    if (node.visibleToUser === false || !/TextView/i.test(node.className)) return false;
-    if (!/^tap to add me on\b/i.test(node.text.trim())) return false;
-    const [left, top, right, bottom] = node.bounds;
-    const horizontalOverlap = Math.min(right, hostRight) - Math.max(left, hostLeft);
-    const verticalGap = hostTop - bottom;
-    return horizontalOverlap > 0 &&
-      top <= hostTop &&
-      verticalGap >= 0 &&
-      verticalGap <= Math.max(12, hostBottom - hostTop);
-  });
-  if (titleNodes.length !== 1) return null;
-
   const titleNode = titleNodes[0];
   const contentBounds: [number, number, number, number] = [
     Math.min(titleNode.bounds[0], hostLeft),
@@ -93,8 +102,10 @@ function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTa
     Math.max(titleNode.bounds[2], hostRight),
     Math.max(titleNode.bounds[3], hostBottom),
   ];
-  const contentHeight = contentBounds[3] - contentBounds[1];
-  const maxContainerHeight = contentHeight + Math.max(24, Math.round(contentHeight * 0.25));
+  const screenHeight = nodes[0]?.bounds[3] ?? 0;
+  const maxContainerHeight = screenHeight > 0
+    ? Math.round(screenHeight * 0.25)
+    : contentBounds[3] - contentBounds[1] + 100;
   const containers = nodes.filter(node => {
     if (node.visibleToUser === false || !/(FrameLayout|ViewGroup|LinearLayout|RelativeLayout)/i.test(node.className)) {
       return false;
@@ -111,12 +122,17 @@ function findAttachedLinkTarget(nodes: UiNode[], rawUrl: string): AttachedLinkTa
     ((left.bounds[2] - left.bounds[0]) * (left.bounds[3] - left.bounds[1])),
   )[0]?.bounds ?? contentBounds;
   return {
-    point: {
-      x: Math.round((bounds[0] + bounds[2]) / 2),
-      y: Math.round((bounds[1] + bounds[3]) / 2),
+    target: {
+      point: {
+        x: Math.round((bounds[0] + bounds[2]) / 2),
+        y: Math.round((bounds[1] + bounds[3]) / 2),
+      },
+      bounds,
+      host,
     },
-    bounds,
     host,
+    hostMatches: hostNodes.length,
+    titleMatches: titleNodes.length,
   };
 }
 
@@ -405,10 +421,12 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link attachment");
   state = await dump(context.serial);
-  const attachedLink = findAttachedLinkTarget(state.nodes, url);
+  const attachedLookup = findAttachedLinkTarget(state.nodes, url);
+  const attachedLink = attachedLookup.target;
   if (!attachedLink) {
     context.onLog(
-      "Upload a Snap stopped: Snapchat's attached link label and URL host did not identify one unique live sticker; no drag sent.",
+      `Upload a Snap stopped: could not identify one unique live link sticker for host "${attachedLookup.host ?? "invalid URL"}" ` +
+      `(matching URL text nodes=${attachedLookup.hostMatches}, matching sticker titles=${attachedLookup.titleMatches}); no drag sent.`,
     );
     return false;
   }
@@ -430,9 +448,13 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
   );
   await waitForSnapchatPageSettle(context, "Upload a Snap editor after link sticker drag");
   state = await dump(context.serial);
-  const movedLink = findAttachedLinkTarget(state.nodes, url);
+  const movedLookup = findAttachedLinkTarget(state.nodes, url);
+  const movedLink = movedLookup.target;
   if (!movedLink) {
-    context.onLog("Upload a Snap stopped: the attached link sticker was not found after the drag; Send To was not opened.");
+    context.onLog(
+      `Upload a Snap stopped: the attached link sticker was not identified after the drag ` +
+      `(matching URL text nodes=${movedLookup.hostMatches}, matching sticker titles=${movedLookup.titleMatches}); Send To was not opened.`,
+    );
     return false;
   }
   const movedBy = movedLink.point.y - startY;
