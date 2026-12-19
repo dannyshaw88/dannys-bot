@@ -743,3 +743,17 @@ mtime_ms = 1797639234080
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/568ac5e7-dbf9-42a4-a660-513cd8b8d7f2/12d98739-0057-4720-87d1-467da2e2910f"
 storage_version_token = "1797639241875965"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zPEj3V1L9oozbZ9OY5sNE"
+uri = "file://generated-artifacts/google-chrome-dm-fixed-monotonic-wait-hotpatch.zip"
+type = "unspecified"
+title = "Google Chrome fixed 10-second wait hot patch"
+description = "API replacement bundle. The Message wait is now one uninterrupted 10-second monotonic timer with no page probes."
+logical_id = "d135616b-19fe-4997-adf3-a62e434aa496"
+content_hash = "sha256:00e4fffd1a54737dad41796b65bc3069cd333a80b4d675aab78bc77c86f2d682"
+size = 2066834
+mtime_ms = 1797642070364
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d135616b-19fe-4997-adf3-a62e434aa496/2725f790-5f06-4bdb-ab46-db19b7ad7e00"
+storage_version_token = "1797642087935812"
+content_type = "application/octet-stream"

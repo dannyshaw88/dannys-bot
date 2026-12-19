@@ -1473,6 +1473,7 @@ const scrollFixture = (activePageUrl) => {
 };
 const gaps = [];
 const checkpointWaits = [];
+const fixedMessageWaits = [];
 const captureFollowersPositionFixture = () => ({
   top: 450, maxTop: 1200, target: "profile-list", anchor: null, anchorOffset: 0,
 });
@@ -1524,6 +1525,9 @@ globalThis.__chromeDmFixture = {
       timerSlices: 0,
       interrupted: stopped(),
     };
+  },
+  waitFixedMessage: async seconds => {
+    fixedMessageWaits.push(seconds);
   },
   reject,
   wait: async (seconds, stopped) => {
@@ -1587,6 +1591,7 @@ const sessions = new Map([[10000000, fixtureSession]]);
 const findGoogleChromeDmControl = globalThis.__chromeDmFixture.find;
 const waitForGoogleChromeDmDelay = globalThis.__chromeDmFixture.wait;
 const waitForGoogleChromeDmCheckpoint = globalThis.__chromeDmFixture.checkpoint;
+const waitForGoogleChromeDmFixedDelay = globalThis.__chromeDmFixture.waitFixedMessage;
 const googleChromeGirlsOnlyRejection = globalThis.__chromeDmFixture.reject;
 const wsWrite = () => {};
 const log = message => globalThis.__chromeDmFixture.browserLogs.push(message);
@@ -1630,9 +1635,9 @@ assert(checkpointWaits[0] >= 5 && checkpointWaits[0] <= 10,
   "wait 5–10 randomized seconds after the configured URL loads");
 assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
-assert.equal(checkpointWaits[2], 10,
-  "wait exactly 10 seconds after clicking Message");
-assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
+assert.equal(fixedMessageWaits[0], 10,
+  "hold for a fixed, uninterrupted 10 seconds after clicking Message");
+assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
 assert.equal(composerWaitTimeouts[0], 30_000,
   "poll for the recipient composer for at most 30 seconds after the initial pause");
@@ -1691,6 +1696,7 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
   scrollPasses = 0;
   scrollLocations.length = 0;
   checkpointWaits.length = 0;
+  fixedMessageWaits.length = 0;
   events.length = 0;
   waits = 0;
   const initialScroll = await runGoogleChromeDm(10_000_000, {
@@ -2245,17 +2251,17 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "wait 5–10 randomized seconds after the configured URL loads");
   assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
     "use the shorter pre-Message range before the first Message click");
-  assert.equal(checkpointWaits[2], 10,
-    "wait exactly 10 seconds after the first Message click");
-  assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
+  assert.equal(fixedMessageWaits[0], 10,
+    "use the fixed Message wait after the first click");
+  assert.equal(fixedMessageWaits[1], 10,
+    "use the fixed Message wait after the second click");
+  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
-  assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
+  assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
     "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[5] >= 3 && checkpointWaits[5] <= 5,
+  assert(checkpointWaits[4] >= 3 && checkpointWaits[4] <= 5,
     "use the shorter pre-Message range before the second Message click");
-  assert.equal(checkpointWaits[6], 10,
-    "wait exactly 10 seconds after the later Message click");
-  assert(checkpointWaits[7] >= 5 && checkpointWaits[7] <= 10,
+  assert(checkpointWaits[5] >= 5 && checkpointWaits[5] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
   assert(incremental.attemptedUrls[0].endsWith("id=910"));

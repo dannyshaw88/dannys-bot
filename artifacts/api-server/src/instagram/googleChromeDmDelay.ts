@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+
 /** Wait against the Windows system clock while keeping Stop responsive. */
 export type GoogleChromeDmDelayResult = {
   targetMs: number;
@@ -10,6 +12,14 @@ export type GoogleChromeDmDelaySlice = {
   elapsedMs: number;
   timerSlices: number;
 };
+
+/** A non-cancellable fixed hold measured by Node's monotonic timer. */
+export async function waitForGoogleChromeDmFixedDelay(seconds: number): Promise<number> {
+  const targetMs = Math.max(0, seconds * 1000);
+  const startedAt = performance.now();
+  await new Promise<void>(resolve => setTimeout(resolve, targetMs));
+  return Math.max(0, performance.now() - startedAt);
+}
 
 export async function waitForGoogleChromeDmDelay(
   seconds: number,

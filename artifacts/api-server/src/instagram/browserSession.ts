@@ -27,6 +27,7 @@ import {
 } from "./googleChromeDmControls";
 import { attachGoogleChromeDmVideo } from "./googleChromeDmFileChooser";
 import {
+  waitForGoogleChromeDmFixedDelay,
   waitForGoogleChromeDmDelay,
   type GoogleChromeDmDelayResult,
   type GoogleChromeDmDelaySlice,
@@ -6892,39 +6893,21 @@ export async function runGoogleChromeDm(
           messageClickedAt = Date.now();
           messageClickMonotonicAt = process.hrtime.bigint();
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: Message control clicked after ${Date.now() - messageButtonWaitStartedAt}ms (${messageButtonAttempts} lookup attempt${messageButtonAttempts === 1 ? "" : "s"})`, "browser");
-          const messageWaitStartedAt = Date.now();
-          const messageWaitStartClock = new Date(messageWaitStartedAt).toLocaleString();
-          emit("Waiting exactly 10 seconds after clicking Message, using the Windows PC clock.");
+          emit("Waiting 10 seconds after clicking Message.");
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: fixed 10-second Message wait started ` +
-            `at Windows local time ${messageWaitStartClock}; target=10000ms`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: starting one uninterrupted 10-second Message wait`,
             "browser",
           );
-          const messageWaitProbeSlices = new Set([1, 2, 4, 8, 16, 24, 32, 40]);
-          const probeMessageWait = async ({ elapsedMs, timerSlices }: GoogleChromeDmDelaySlice) => {
-            if (!messageWaitProbeSlices.has(timerSlices)) return;
-            const diagnostics = await recipientPage.evaluate(diagnoseGoogleChromeDmComposer, candidate.name)
-              .catch(() => null);
-            log(
-              `[googleChromeDm:${profileId}] ${expectedProfileKey}: live chat probe after ` +
-              `${Math.round(elapsedMs)}ms (timerSlices=${timerSlices}, pageClosed=${recipientPage.isClosed()}): ` +
-              `${JSON.stringify(diagnostics)}`,
-              "browser",
-            );
-          };
-          const messageWaitResult = await waitForGoogleChromeDmCheckpoint(10, isStopped, probeMessageWait);
-          const messageWaitEndedAt = Date.now();
-          const messageWaitElapsedMs = Math.max(0, messageWaitResult.elapsedMs);
-          const messageWaitStopped = messageWaitResult.interrupted || isStopped();
-          const messageWaitCompleted = !messageWaitStopped && messageWaitElapsedMs >= 10_000;
+          const messageWaitElapsedMs = await waitForGoogleChromeDmFixedDelay(10);
           log(
-            `[googleChromeDm:${profileId}] ${expectedProfileKey}: fixed Message wait ` +
-            `${messageWaitStopped ? "interrupted by Stop" : messageWaitCompleted ? "completed" : "ended early"}; ` +
-            `Windows local time ${messageWaitStartClock} → ${new Date(messageWaitEndedAt).toLocaleString()}, ` +
-            `elapsed=${messageWaitElapsedMs}ms, target=10000ms, helperElapsed=${Math.round(messageWaitResult.elapsedMs)}ms.`,
+            `[googleChromeDm:${profileId}] ${expectedProfileKey}: uninterrupted Message wait finished ` +
+            `after ${Math.round(messageWaitElapsedMs)}ms (requested=10000ms)`,
             "browser",
           );
-          if (messageWaitStopped) break;
+          if (isStopped()) {
+            result.stopped = true;
+            break;
+          }
           await captureWorkflowProbe("message-click-plus-wait", candidate.name);
         } catch (error: any) {
           stopChatNetworkTrace?.();
