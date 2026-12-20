@@ -181,6 +181,29 @@ try {
     line.includes("normal per-row position check"),
   ), `A blocked post-Dismiss alignment must continue only after confirming the exact next live row.\n${dismissedWithoutLane.done.logs.join("\n")}`);
   console.log("PASS: Dismiss continues to the exact verified next row without an unsafe fallback swipe.");
+  const pendingAfterBlockedPosition = await execute(
+    noSafePostDismissLane,
+    "Entourage Mike Hunt",
+    "dismiss",
+    {
+      requestedCount: 2,
+      stopAfterSteps: 2,
+      cycleState: { totalTarget: 2, addedCount: 0, processedFriendKeys: [] },
+    },
+  );
+  assert.deepEqual(pendingAfterBlockedPosition.done.actions.map(action => action.action), ["dismiss"],
+    "A contact that cannot be safely positioned must not receive an Add or Dismiss action.");
+  assert.equal(pendingAfterBlockedPosition.done.cycleState.nextFriendName, "Yes 119",
+    "The exact unprocessed contact remains saved for a later split Add Friends session.");
+  assert(
+    !pendingAfterBlockedPosition.done.cycleState.processedFriendKeys.some(key => key.includes("yes 119")),
+    "A contact that was never positioned or acted on must not be recorded as processed.",
+  );
+  assert(pendingAfterBlockedPosition.done.logs.some(line =>
+    line.includes("keeping it as the next pending contact") &&
+    line.includes("stopping this session"),
+  ), "A blocked contact must stop with an explicit reason and preserve its identity.");
+  console.log("PASS: a blocked contact remains pending instead of being silently skipped by split Adds.");
   const retainedDismissal = await execute(contacts, "Entourage Mike Hunt", "dismiss", {
     requestedCount: 2, retainDismissedTitle: true,
   });

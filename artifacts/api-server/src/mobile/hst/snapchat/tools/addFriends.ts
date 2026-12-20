@@ -290,6 +290,7 @@ async function runAddFriendsFromList(
   let added = 0;
   let noMoreAvailable = false;
   let resumeBlocked = false;
+  let positioningBlocked = false;
   let needsSuggestionSectionReveal = true;
   const attemptedFriends = new Set<string>(cycleState?.processedFriendKeys ?? []);
   const markAttempted = (friendKey: string) => {
@@ -520,23 +521,19 @@ async function runAddFriendsFromList(
     matchDescription: string,
     requireDismissControl = false,
   ): Promise<boolean> => {
-    setNextFriend(nextContactNameAfter(state.nodes, selectedFriend.friendName));
-    markAttempted(selectedFriend.friendKey);
     const positioned = await positionFriendForAction(state, selectedFriend);
     if (!positioned) {
+      setNextFriend(selectedFriend.friendName);
+      positioningBlocked = true;
       context.onLog(
-        `Add Friends: could not bring ${selectedFriend.friendName} to the first contact position before dismissing it; ` +
-        `skipping it without an Add tap${requireDismissControl ? " because it is already on the farm-wide list" : ""}; continuing.`,
+        `Add Friends: could not safely position ${selectedFriend.friendName} before its ${requireDismissControl ? "required Dismiss" : "filter action"}; ` +
+        `keeping it as the next pending contact and stopping this session without tapping or skipping it.`,
       );
-      // The contact was already marked attempted above. If a known farm-wide
-      // contact cannot be safely positioned for Hide, skip that row rather
-      // than ending the entire Add Friends tool; every later contact still
-      // goes through the same live-row positioning check before any Add tap.
-      return true;
+      return false;
     }
     state = positioned.state;
     selectedFriend = positioned.selected;
-    const { friendName, row } = selectedFriend;
+    const { friendName, friendKey, row } = selectedFriend;
     const previousTopY = row.bounds[1];
     const expectedNextName = nextContactNameAfter(state.nodes, friendName);
     setNextFriend(expectedNextName);
@@ -556,9 +553,11 @@ async function runAddFriendsFromList(
     );
     if (!dismiss) {
       if (requireDismissControl) {
+        setNextFriend(friendName);
+        positioningBlocked = true;
         context.onLog(
           `Add Friends stopped: ${friendName} is on the farm-wide list, but its live Hide control was not exposed; ` +
-          `the contact was not added or scrolled past.`,
+          `keeping it as the next pending contact without adding or scrolling past it.`,
         );
         return false;
       }
@@ -588,10 +587,12 @@ async function runAddFriendsFromList(
         priorHeadingBottom,
       );
       if (!advanced) {
-        context.onLog("Add Friends: could not confirm the next contact after Skip; stopping this tool before another row can be selected.");
-        await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
+        setNextFriend(friendName);
+        positioningBlocked = true;
+        context.onLog("Add Friends: could not confirm the next contact after Skip; keeping this contact pending and stopping this session.");
         return false;
       }
+      markAttempted(friendKey);
       await context.onAddFriendsStepComplete?.({ action: "skip", friendName });
       return !context.isAborted();
     }
@@ -611,12 +612,15 @@ async function runAddFriendsFromList(
         "automation",
       );
     } catch (error) {
+      setNextFriend(friendName);
+      positioningBlocked = true;
       context.onLog(
         `Add Friends stopped: the live Hide control could not be tapped safely` +
-        `${error instanceof Error ? ` (${error.message})` : ""}.`,
+        `${error instanceof Error ? ` (${error.message})` : ""}; keeping ${friendName} as the next pending contact.`,
       );
       return false;
     }
+    markAttempted(friendKey);
     await context.sleep(3000, "exact");
     if (context.isAborted()) return false;
     const afterDismiss = await dump(context.serial);
@@ -785,12 +789,13 @@ async function runAddFriendsFromList(
     setNextFriend(nextContactNameAfter(state.nodes, friendName));
     const positioned = await positionFriendForAction(state, selected);
     if (!positioned) {
-      markAttempted(friendKey);
+      setNextFriend(friendName);
+      positioningBlocked = true;
       context.onLog(
-        `Add Friends: could not bring ${friendName} to the first contact position; ` +
-        `skipping this row without sending an Add tap.`,
+        `Add Friends: could not safely position ${friendName}; keeping it as the next pending contact ` +
+        `and stopping this session without an Add tap.`,
       );
-      continue;
+      break;
     }
     state = positioned.state;
     selected = positioned.selected;
@@ -944,6 +949,8 @@ async function runAddFriendsFromList(
         ? "no more available"
         : resumeBlocked
           ? "stopped because the exact next contact could not be verified"
+        : positioningBlocked
+          ? "stopped because the next contact could not be positioned safely"
           : context.isAborted()
             ? "cycle stopped"
             : `stopped before the target of ${requested}`
