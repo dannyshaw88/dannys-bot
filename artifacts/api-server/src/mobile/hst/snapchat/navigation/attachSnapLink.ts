@@ -98,7 +98,11 @@ function hasClipboardAccessPrompt(nodes: UiNode[]): boolean {
   return hasTitle && hasExplanation;
 }
 
-export async function attachSnapLink(context: SnapchatContext, rawUrl: string): Promise<boolean> {
+export async function attachSnapLink(
+  context: SnapchatContext,
+  rawUrl: string,
+  dragDistancePx?: number | null,
+): Promise<boolean> {
   const url = rawUrl.trim();
   if (!url) {
     context.onLog("Upload a Video stopped: Add a link is enabled but its link field is empty.");
@@ -242,5 +246,5 @@ export async function attachSnapLink(context: SnapchatContext, rawUrl: string): 
     { exact: true },
   );
   context.onLog("Upload a Video: Attach to Snap tap sent; positioning the link card before continuing.");
-  return dragAttachedSnapLinkCard(context, "Upload a Video");
+  return dragAttachedSnapLinkCard(context, "Upload a Video", dragDistancePx);
 }

@@ -22,6 +22,7 @@ export function UploadVideoSetting({
   onUpdate,
 }: UploadVideoSettingProps) {
   const captionFieldId = `upload-video-caption-${slotIdx ?? 0}`;
+  const linkDragFieldId = `upload-video-link-drag-${slotIdx ?? 0}`;
   const advancedOptionsId = useId();
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   return (
@@ -55,6 +56,32 @@ export function UploadVideoSetting({
               disabled={loading || !value.enabled || !value.addLink}
               aria-label="Link to add to the video Snap"
             />
+            <div className="flex shrink-0 items-center gap-1">
+              <label htmlFor={linkDragFieldId} className="text-xs text-muted-foreground whitespace-nowrap">
+                Drag px
+              </label>
+              <Input
+                id={linkDragFieldId}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                value={value.linkCardDragPixels ?? ""}
+                onChange={event => {
+                  const digits = event.target.value.replace(/\D/g, "");
+                  const pixels = digits
+                    ? Math.max(1, Math.min(9999, Number(digits)))
+                    : null;
+                  onUpdate({ linkCardDragPixels: pixels });
+                }}
+                placeholder="500"
+                title="Blank uses the default 500-pixel drag"
+                className="h-8 w-[5ch] px-1 text-center text-xs"
+                disabled={loading || !value.enabled || !value.addLink}
+                aria-label="Upload a Video link-card drag distance in pixels"
+                data-testid="input-upload-video-link-drag-pixels"
+              />
+            </div>
           </div>
           <div className="grid w-full gap-1">
             <label htmlFor={captionFieldId} className="text-xs text-muted-foreground">

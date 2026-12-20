@@ -13,6 +13,7 @@ export const uploadSnapSettingsDefault = {
   selectAtRandom: false,
   addLink: false,
   linkUrl: "",
+  linkCardDragPixels: null,
   caption: "",
 };
 
@@ -29,5 +30,6 @@ export const uploadSnapSettingsSchema = z.object({
   selectAtRandom: z.boolean().default(false),
   addLink: z.boolean().default(false),
   linkUrl: z.string().max(2048).default(""),
+  linkCardDragPixels: z.number().int().min(1).max(9999).nullable().default(null),
   caption: z.string().default(""),
 }).default(uploadSnapSettingsDefault);

@@ -426,7 +426,7 @@ export async function runUploadSnap(context: SnapchatContext): Promise<UploadSna
 
       let linkWasJustAttached = false;
       if (settings.addLink) {
-        if (!await attachImageSnapLink(context, settings.linkUrl)) return "failed";
+        if (!await attachImageSnapLink(context, settings.linkUrl, settings.linkCardDragPixels)) return "failed";
         linkWasJustAttached = true;
       }
       if (settings.caption.trim() &&

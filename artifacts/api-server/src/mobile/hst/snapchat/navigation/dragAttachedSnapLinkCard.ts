@@ -3,7 +3,8 @@ import type { SnapchatContext } from "../context";
 import { dump, waitForSnapchatPageSettle } from "../runtime";
 import { decodeXmlText } from "../xmlText";
 
-const LINK_CARD_DRAG_DISTANCE_PX = 500;
+const DEFAULT_LINK_CARD_DRAG_DISTANCE_PX = 500;
+const MAX_LINK_CARD_DRAG_DISTANCE_PX = 9999;
 const LINK_CARD_DRAG_TOLERANCE_PX = 20;
 
 type AttachedLinkContainer = {
@@ -122,7 +123,14 @@ function findAttachedLinkContainer(xml: string): AttachedLinkContainer | null {
 export async function dragAttachedSnapLinkCard(
   context: SnapchatContext,
   toolName: "Upload a Snap" | "Upload a Video",
+  configuredDistancePx?: number | null,
 ): Promise<boolean> {
+  const dragDistancePx = typeof configuredDistancePx === "number" &&
+    Number.isInteger(configuredDistancePx) &&
+    configuredDistancePx >= 1 &&
+    configuredDistancePx <= MAX_LINK_CARD_DRAG_DISTANCE_PX
+    ? configuredDistancePx
+    : DEFAULT_LINK_CARD_DRAG_DISTANCE_PX;
   await waitForSnapchatPageSettle(context, `${toolName} editor after link attachment`);
   let state = await dump(context.serial);
   const attachedLink = findAttachedLinkContainer(state.xml);
@@ -132,11 +140,11 @@ export async function dragAttachedSnapLinkCard(
   }
 
   const { x: startX, y: startY } = attachedLink.point;
-  const endY = startY + LINK_CARD_DRAG_DISTANCE_PX;
+  const endY = startY + dragDistancePx;
   context.onLog(
     `${toolName}: found the live Snapchat link-card container [${attachedLink.bounds.join(",")}]; ` +
     `dragging from its center (${startX},${startY}) to (${startX},${endY}), ` +
-    `${LINK_CARD_DRAG_DISTANCE_PX}px down.`,
+    `${dragDistancePx}px down${configuredDistancePx == null ? " (default)" : ""}.`,
   );
   await android.swipe(
     context.serial,
@@ -157,10 +165,10 @@ export async function dragAttachedSnapLinkCard(
   }
 
   const movedBy = movedLink.point.y - startY;
-  if (Math.abs(movedBy - LINK_CARD_DRAG_DISTANCE_PX) > LINK_CARD_DRAG_TOLERANCE_PX) {
+  if (Math.abs(movedBy - dragDistancePx) > LINK_CARD_DRAG_TOLERANCE_PX) {
     context.onLog(
       `${toolName} stopped: the link sticker moved ${movedBy}px vertically; ` +
-      `the requested ${LINK_CARD_DRAG_DISTANCE_PX}px downward move was not confirmed, so Send To was not opened.`,
+      `the requested ${dragDistancePx}px downward move was not confirmed, so Send To was not opened.`,
     );
     return false;
   }

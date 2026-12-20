@@ -11,6 +11,7 @@ export type UploadSnapSettings = {
   selectAtRandom: boolean;
   addLink: boolean;
   linkUrl: string;
+  linkCardDragPixels: number | null;
   caption: string;
 };
 
@@ -27,5 +28,6 @@ export const uploadSnapSettingsDefault: UploadSnapSettings = {
   selectAtRandom: false,
   addLink: false,
   linkUrl: "",
+  linkCardDragPixels: null,
   caption: "",
 };

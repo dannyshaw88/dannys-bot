@@ -3973,6 +3973,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   ]);
   const COPYABLE_ACCOUNT_SPECIFIC_FIELDS = new Set([
     "snapchatRunWindow",
+    "linkCardDragPixels",
     "followSources",
     "followFiltersEnabled",
     "followFilterPrivateUsers",

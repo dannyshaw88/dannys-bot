@@ -11,6 +11,7 @@ export type UploadVideoSettings = {
   selectAtRandom: boolean;
   addLink: boolean;
   linkUrl: string;
+  linkCardDragPixels: number | null;
   caption: string;
 };
 
@@ -27,5 +28,6 @@ export const uploadVideoSettingsDefault: UploadVideoSettings = {
   selectAtRandom: false,
   addLink: false,
   linkUrl: "",
+  linkCardDragPixels: null,
   caption: "",
 };

@@ -130,7 +130,7 @@ try {
                 globalThis.__uploadVideoLinkDragTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
                 globalThis.__uploadVideoLinkDragTest.events.push("swipe");
                 if (globalThis.__uploadVideoLinkDragTest.swipeMovesContainer) {
-                  globalThis.__uploadVideoLinkDragTest.setAttachedCard(500);
+                  globalThis.__uploadVideoLinkDragTest.setAttachedCard(y2 - y1);
                 }
               };
             `,
@@ -161,6 +161,15 @@ try {
   assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
     "the verified drag happens after attaching and settling the link card");
   assert(logs.some(message => message.includes("Upload a Video: verified the attached link sticker moved down 500px")));
+  assert(logs.some(message => message.includes("500px down (default)")),
+    "an unset Upload a Video drag setting uses 500px");
+
+  state.reset();
+  logs.length = 0;
+  assert.equal(await helper.attachSnapLink(context, "https://www.boundlus.com/@lisa", 275), true);
+  assert.equal(state.swipes[0].y2 - state.swipes[0].y1, 275,
+    "Upload a Video uses its per-slot drag distance");
+  assert(logs.some(message => message.includes("verified the attached link sticker moved down 275px")));
 
   state.reset();
   state.swipeMovesContainer = false;

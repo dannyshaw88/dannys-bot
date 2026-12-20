@@ -313,7 +313,7 @@ async function uploadOneVideo(context: SnapchatContext, fileName: string): Promi
       }
       let linkWasJustAttached = false;
       if (settings.addLink) {
-        if (!await attachSnapLink(context, settings.linkUrl)) return "failed";
+        if (!await attachSnapLink(context, settings.linkUrl, settings.linkCardDragPixels)) return "failed";
         linkWasJustAttached = true;
       }
       if (!await addSnapCaption(context, settings.caption, linkWasJustAttached)) return "failed";

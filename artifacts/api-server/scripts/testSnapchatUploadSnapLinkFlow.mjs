@@ -232,7 +232,7 @@ try {
                 globalThis.__uploadSnapLinkTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
                 globalThis.__uploadSnapLinkTest.events.push("swipe");
                 if (globalThis.__uploadSnapLinkTest.swipeMovesLink) {
-                  globalThis.__uploadSnapLinkTest.setAttachedLink(500);
+                  globalThis.__uploadSnapLinkTest.setAttachedLink(y2 - y1);
                 }
               };
             `,
@@ -344,6 +344,15 @@ try {
   assert(logs.some(message => message.includes("screenshot confirmed the blue Attach to Snap button")));
   assert(logs.some(message => message.includes("verified the attached link sticker moved down 500px")),
     "Upload a Snap verifies the attached sticker moved before continuing");
+  assert(logs.some(message => message.includes("500px down (default)")),
+    "an unset Upload a Snap drag setting uses 500px");
+
+  state.reset();
+  logs.length = 0;
+  assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa", 320), true);
+  assert.equal(state.swipes[0].y2 - state.swipes[0].y1, 320,
+    "Upload a Snap uses its per-slot drag distance");
+  assert(logs.some(message => message.includes("verified the attached link sticker moved down 320px")));
 
   state.reset();
   state.setScreenSize(720, 1640);

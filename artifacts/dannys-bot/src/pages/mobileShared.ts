@@ -563,6 +563,7 @@ export const TRUST_SCORE_TEMPLATE_LOCKED_FIELDS = new Set(
 /** Values that may be copied between Human Session Tool slots. */
 export const COPYABLE_ACCOUNT_SPECIFIC_FIELDS = new Set([
   "snapchatRunWindow",
+  "linkCardDragPixels",
   "followSources",
   "followFiltersEnabled",
   "followFilterPrivateUsers",

@@ -176,7 +176,11 @@ function findAttachToSnapButton(
   };
 }
 
-export async function attachImageSnapLink(context: SnapchatContext, rawUrl: string): Promise<boolean> {
+export async function attachImageSnapLink(
+  context: SnapchatContext,
+  rawUrl: string,
+  dragDistancePx?: number | null,
+): Promise<boolean> {
   const url = rawUrl.trim();
   if (!url) {
     context.onLog("Upload a Snap stopped: Add a link is enabled but its link field is empty.");
@@ -328,5 +332,5 @@ export async function attachImageSnapLink(context: SnapchatContext, rawUrl: stri
     "automation",
     { exact: true },
   );
-  return dragAttachedSnapLinkCard(context, "Upload a Snap");
+  return dragAttachedSnapLinkCard(context, "Upload a Snap", dragDistancePx);
 }

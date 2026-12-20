@@ -6789,6 +6789,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "maxUploads", label: "Max Uploads / Day", fields: ["maxUploadsEnabled", "maxUploadsMin", "maxUploadsMax"] },
     { key: "addLink", label: "Add a link", fields: ["addLink"] },
     { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
+    { key: "linkCardDragPixels", label: "URL-card drag (px)", fields: ["linkCardDragPixels"] },
     { key: "caption", label: "Caption", fields: ["caption"] },
   ] },
   { key: "uploadVideo", label: "Upload a Video", settings: [
@@ -6800,6 +6801,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "maxUploads", label: "Max Uploads / Day", fields: ["maxUploadsEnabled", "maxUploadsMin", "maxUploadsMax"] },
     { key: "addLink", label: "Add a link", fields: ["addLink"] },
     { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
+    { key: "linkCardDragPixels", label: "URL-card drag (px)", fields: ["linkCardDragPixels"] },
     { key: "caption", label: "Caption", fields: ["caption"] },
   ] },
   { key: "addFriends", label: "Add Friends", settings: [

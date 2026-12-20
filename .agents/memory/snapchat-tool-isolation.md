@@ -178,11 +178,11 @@ After a confirmed Attach to Snap tap, do not require the accessibility tree to e
 
 **How to apply:** For the immediate link-to-caption handoff only, trust the confirmed Attach to Snap transition, skip the pre-tap keyboard check and press the top-right T icon directly, then require the caption keyboard before typing. Do not send Android Back after attaching the link.
 
-After Upload a Snap or Upload a Video attaches a URL, drag the link-card container 500 pixels down using its live Snapchat hierarchy, not its title or URL text. Never use fixed device coordinates or Replit mirror coordinates; verify the same container moved before continuing, and do not retry a failed drag.
+After Upload a Snap or Upload a Video attaches a URL, drag the link-card container by that tool's per-slot `linkCardDragPixels` setting. Blank means 500 pixels; accepted values are 1–9999. Use its live Snapchat hierarchy, not title or URL text. Never use fixed device coordinates or Replit mirror coordinates; verify the same container moved before continuing, and do not retry a failed drag.
 
-**Why:** The user runs Snapchat on different devices, and some UI trees omit the card's title and URL text even while the card remains visible.
+**Why:** The user runs Snapchat on different devices and wants to tune the drag per account slot; some UI trees also omit the card's title and URL text even while the card remains visible.
 
-**How to apply:** Read the post-attachment UIAutomator hierarchy, identify the card container by its image-plus-content child structure, derive the drag start from that live container, then compare its position after the settle delay. Keep the 500-pixel movement scoped to the two URL-attachment flows.
+**How to apply:** Read the post-attachment UIAutomator hierarchy, identify the card container by its image-plus-content child structure, derive the drag start from that live container, apply the owning tool's configured distance (or 500 when unset), then compare its position after the settle delay. Keep the control scoped to the two URL-attachment settings.
 
 ## Snapchat page settling
 
