@@ -83,6 +83,7 @@ try {
   model.setDevice(device);
   let completedStep = null;
   const completedSteps = [];
+  const sleepRequests = [];
   const stopAfterSteps = Math.max(1, Number(input.stopAfterSteps) || 1);
   const stop = new Error("REPLAY_STEP_COMPLETE");
   const logs = [];
@@ -105,7 +106,10 @@ try {
     onProgress() {}, onMetric: key => emit({ type: "metric", key }),
     isAborted: () => false, effectiveTypingProfile: () => ({}),
     // Preserve the real post-action settling period in the visible replay.
-    sleep: async ms => new Promise(resolve => setTimeout(resolve, ms === 3000 ? ms : Math.min(ms, 220))),
+    sleep: async ms => {
+      sleepRequests.push(ms);
+      return new Promise(resolve => setTimeout(resolve, ms === 3000 || ms === 5000 ? ms : Math.min(ms, 220)));
+    },
     onAddFriendsStepComplete: async step => {
       completedStep = step;
       completedSteps.push(step);
@@ -134,7 +138,7 @@ try {
       processedFriendKeys: [...cycleState.processedFriendKeys],
       nextFriendName: cycleState.nextFriendName ?? null,
     } : null,
-    completedSteps, nodes: device.nodes, actions: device.actions, swipes: device.swipes, logs,
+    completedSteps, nodes: device.nodes, actions: device.actions, swipes: device.swipes, logs, sleepRequests,
     nextVisibleContact: named?.name ?? null,
     message: completedStep ? `Real tool finished its ${completedStep.action} step for ${completedStep.friendName}.`
       : "The live tool returned without completing a contact action. Inspect its actual logs." });

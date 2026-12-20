@@ -967,3 +967,17 @@ mtime_ms = 1797788091996
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e7f6b55f-1a4b-45f8-a000-c4027b2b3a99/d0d1207e-3581-4aa6-9e9a-0f61c13b5955"
 storage_version_token = "1797788134082680"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "6njzzQV3d_wtZRVO1ntyQ"
+uri = "file://generated-artifacts/add-friends-five-second-dismiss-hotfix.zip"
+type = "unspecified"
+title = "Add Friends five-second Dismiss hotfix"
+description = "Updated replacement API bundle; archive contains only index.mjs."
+logical_id = "234d9781-6002-418c-9bf3-4a0fe0baf72e"
+content_hash = "sha256:993440df22cf5bb30b40fe9bf97339f7570f740f20cdcf4d230f111d47a64dde"
+size = 2067125
+mtime_ms = 1797789416503
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/234d9781-6002-418c-9bf3-4a0fe0baf72e/f7f613de-dcc5-41d9-bfa1-340f65d40c98"
+storage_version_token = "1797789428730271"
+content_type = "application/octet-stream"

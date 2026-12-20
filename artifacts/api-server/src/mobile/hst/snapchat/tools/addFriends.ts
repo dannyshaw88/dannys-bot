@@ -463,7 +463,7 @@ async function runAddFriendsFromList(
   };
   const positionFriendForAction = async (
     state: UiState,
-    selectedFriend: { friendName: string; friendKey: string },
+    selectedFriend: { friendName: string; friendKey: string; row: UiNode; candidate: UiNode },
   ): Promise<{
     state: UiState;
     selected: { friendName: string; friendKey: string; row: UiNode; candidate: UiNode; identityText: string[] };
@@ -622,7 +622,10 @@ async function runAddFriendsFromList(
       return false;
     }
     markAttempted(friendKey);
-    await context.sleep(3000, "exact");
+    context.onLog(
+      `Add Friends: waiting at least 5 seconds after Dismiss before reading row changes and deciding whether to scroll.`,
+    );
+    await context.sleep(5000, "exact");
     if (context.isAborted()) return false;
     const afterDismiss = await dump(context.serial);
     if (context.isAborted()) return false;

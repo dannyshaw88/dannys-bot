@@ -76,7 +76,9 @@ try {
     for (const filename of [...start.sourceFiles].sort()) hash.update(await fs.readFile(path.resolve(apiRoot, filename)));
     assert.equal(start.sourceHash, hash.digest("hex").slice(0, 12), "The runner must compile/hash today's source, not a cached tool copy.");
     assert(done);
-    if (done.completedStep) {
+    if (done.completedStep?.action === "dismiss") {
+      assert(Date.now() - startedAt >= 5000, "The visible replay must preserve the five-second post-Dismiss dwell.");
+    } else if (done.completedStep) {
       assert(Date.now() - startedAt >= 3000, "The visible replay must preserve the three-second post-action settle.");
     }
     return { events, done };
@@ -128,6 +130,14 @@ try {
     }
     assert.equal(model.contactsFrom(done.nodes).find(card => card.name === "Yes 119").top, 506);
     assert(done.logs.some(line => line.includes(action === "skip" ? "Skip because" : `is ${action === "add" ? "Add" : "Dismiss"}`)));
+    if (action === "dismiss") {
+      assert(done.sleepRequests.includes(5000),
+        "A successful Dismiss must wait at least five seconds before checking the changed list.");
+      const waitLog = done.logs.findIndex(line => line.includes("waiting at least 5 seconds after Dismiss"));
+      const inspectLog = done.logs.findIndex(line => line.includes("dismissed Entourage Mike Hunt"));
+      assert(waitLog >= 0 && inspectLog > waitLog,
+        "The five-second wait must happen before the post-Dismiss list inspection and scroll decision.");
+    }
     const waits = done.logs.filter(line => line.includes("waiting 25s between actions"));
     assert.equal(waits.length, action === "add" ? 1 : 0,
       "Only a completed Add may consume the configured delay, before the next contact is considered.");
@@ -154,6 +164,23 @@ try {
   assert(dismissedWithHeaderSwipe.done.swipes.every(swipe => swipe.y1 < 657 && swipe.y2 < 657),
     "The header swipe must begin and end above the next contact row.");
   console.log("PASS: Dismiss advances the next contact through the measured live list header lane.");
+  const consecutiveDismissals = await execute(contacts, "No matching identity", "add", {
+    requestedCount: 1,
+    stopAfterSteps: 2,
+    onlyUsersContainingEnabled: true,
+    onlyUsersContainingWords: "not-present-in-the-list",
+  });
+  assert.deepEqual(
+    consecutiveDismissals.done.actions.map(action => action.action),
+    ["dismiss", "dismiss"],
+    `Both mismatched rows should follow the normal Dismiss flow.\n${consecutiveDismissals.done.logs.join("\n")}`,
+  );
+  assert.equal(
+    consecutiveDismissals.done.sleepRequests.filter(ms => ms === 5000).length,
+    2,
+    "Every successful Dismiss must receive its own five-second dwell before the next decision.",
+  );
+  console.log("PASS: every consecutive Dismiss receives a five-second dwell.");
   const noSafePostDismissLane = {
     ...contacts,
     nodes: contacts.nodes

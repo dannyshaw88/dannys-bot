@@ -39,11 +39,11 @@ The configured Min/Max delay in seconds applies only between Add attempts, not S
 
 **How to apply:** Consume the configured delay inside the completed Add sequence, after its scroll and before considering another contact (unless the requested Add count is complete). Never defer an Add's pending delay until the next eligible Add: intervening dismissals would then appear to trigger that wait. Skip and Dismiss retain only their fixed pre-scroll settle.
 
-After each Add, Dismiss, or Skip action, wait about three seconds before reading the resulting card and scrolling. Preserve this delay in the visible replay too.
+After an Add or Skip, keep the existing three-second settle before reading the resulting card and scrolling. After every successful Dismiss, wait at least five seconds before reading the changed row and deciding whether a pixel scroll is needed. Preserve both waits in the visible replay too.
 
-**Why:** The user explicitly requires action → three-second settle → scroll so the action result is visible before movement.
+**Why:** The user observed Snapchat sometimes removes a dismissed row and sometimes leaves a feedback row; they require a minimum five-second wait so the tool can inspect the actual result before deciding whether to scroll.
 
-**How to apply:** Keep the post-action delay in the real tool; the replay must not shorten it.
+**How to apply:** Put the five-second Dismiss wait between the successful Hide tap and the first fresh post-Dismiss dump or scroll decision. Do not apply it to Skip or Add, and do not replace the configured Add-to-Add delay.
 
 Do not invent a subtitle for a missing `result-reason`. Blank, mutual-friends, recently-joined, contact-book, and wrapped-name cards must retain their own imported heights. Keep the imported visible position; RecyclerView's cached y=0 cards belong off-screen, not ahead of the visible cards. Every recommendation in the test screen needs a Dismiss control.
 
