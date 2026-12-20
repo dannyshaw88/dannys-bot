@@ -32,7 +32,7 @@ try {
     }],
   });
 
-  const { scrollAddFriendsListOneSlot } = await import(pathToFileURL(outfile).href);
+  const { alignAddFriendsContactToTop, scrollAddFriendsListOneSlot } = await import(pathToFileURL(outfile).href);
   const node = (resourceId, text, bounds, extra = {}) => ({
     resourceId, text, desc: "", className: "", bounds, clickable: false, ...extra,
   });
@@ -77,6 +77,52 @@ try {
   assert(swipeEndY < swipeStartY);
   assert.equal(swipeDurationMs, 532, "190px swipe should use the bounded base pace, not inherit a slower duration.");
   assert(logs.some(line => line.includes("closed the accidental options sheet")));
+
+  let rowOffset = 0;
+  let headerLaneSwipes = [];
+  const positioningNodes = () => [
+    node("add_friends_by_username", "", [0, 264, 720, 1640], { scrollable: true }),
+    node("section-title", "Find friends", [20, 350, 700, 390]),
+    node("scu_search_friend_cell", "", [0, 434 + rowOffset, 720, 550 + rowOffset]),
+    node("avatar", "", [100, 450 + rowOffset, 140, 520 + rowOffset], {
+      className: "android.widget.ImageView",
+    }),
+    node("result-title", "First Contact", [200, 460 + rowOffset, 350, 490 + rowOffset], {
+      className: "android.widget.TextView",
+    }),
+    node("scu_search_action_button", "Add", [600, 450 + rowOffset, 670, 520 + rowOffset], {
+      clickable: true,
+    }),
+    node("scu_search_friend_cell", "", [0, 565 + rowOffset, 720, 681 + rowOffset], {
+      clickable: true,
+    }),
+    node("result-title", "Target Contact", [200, 590 + rowOffset, 350, 620 + rowOffset], {
+      className: "android.widget.TextView",
+    }),
+    node("scu_search_action_button", "Add", [600, 581 + rowOffset, 670, 651 + rowOffset], {
+      clickable: true,
+    }),
+  ];
+  const headerLaneAligned = await alignAddFriendsContactToTop({
+    serial: "TEST-ADD-FRIENDS-PER-ROW-HEADER-LANE",
+    isAborted: () => false,
+    onLog: line => logs.push(line),
+    sleep: async () => {},
+  }, positioningNodes(), 720, 1640, "Target Contact", {
+    dump: async () => ({ nodes: positioningNodes() }),
+    swipe: async (_serial, x1, y1, x2, y2) => {
+      headerLaneSwipes.push({ x1, y1, x2, y2 });
+      rowOffset += y2 - y1;
+    },
+  });
+  assert.equal(headerLaneAligned, true,
+    "pre-action alignment must use a verified list-header corridor when the target row has no side gutter");
+  assert(headerLaneSwipes.length >= 1);
+  assert(headerLaneSwipes.every(swipe => swipe.x1 === swipe.x2 && swipe.y2 < swipe.y1));
+  assert(logs.some(line =>
+    line.includes("positioning Target Contact") &&
+    line.includes("live list's measured header lane"),
+  ), "pre-action alignment reports its live header-lane use");
 } finally {
   await fs.rm(dir, { recursive: true, force: true });
 }

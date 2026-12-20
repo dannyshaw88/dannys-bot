@@ -107,6 +107,11 @@ function buildFixtureNodes() {
 
 function buildRegressionFixtureNodes() {
   const nodes = [{
+    text: "", desc: "", resourceId: "com.snapchat.android:id/add_friends_by_username",
+    className: "android.view.ViewGroup", packageName: "com.snapchat.android",
+    clickable: false, focusable: false, focused: false, selected: false, scrollable: true,
+    bounds: [0, 264, 1080, 2300],
+  }, {
     text: "Find friends", desc: "", resourceId: "com.snapchat.android:id/section-title",
     className: "android.widget.TextView", packageName: "com.snapchat.android",
     clickable: false, focusable: false, focused: false, selected: false, bounds: [20, 440, 700, 500],
@@ -124,7 +129,8 @@ function buildRegressionFixtureNodes() {
     nodes.push({
       text: "", desc: "", resourceId: "com.snapchat.android:id/scu_search_friend_cell",
       className: "android.view.ViewGroup", packageName: "com.snapchat.android",
-      clickable: true, focusable: false, focused: false, selected: false, bounds: [0, top, 1080, top + 186],
+      clickable: name === "Rehab Ed Robotham", focusable: false, focused: false, selected: false,
+      bounds: [0, top, 1080, top + 186],
     });
     nodes.push({
       text: name, desc: "", resourceId: "com.snapchat.android:id/result-title",

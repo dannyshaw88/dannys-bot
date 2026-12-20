@@ -1164,7 +1164,16 @@ export async function alignAddFriendsContactToTop(
       );
       return false;
     }
-    const lane = blankRowLane(currentNodes, target, screenWidth, minimumLaneWidth);
+    const headerPath = liveListHeaderSwipePath(
+      currentNodes,
+      target,
+      gestureDistance,
+      screenWidth,
+      screenHeight,
+    );
+    const lane = headerPath
+      ? { x: headerPath.x, leftWidth: headerPath.laneWidth, rightWidth: 0, fallback: false }
+      : blankRowLane(currentNodes, target, screenWidth, minimumLaneWidth);
     if (lane.fallback) {
       context.onLog(
         `Add Friends stopped: no verified blank swipe lane was exposed while positioning ${friendName}; no swipe was sent.`,
@@ -1172,7 +1181,7 @@ export async function alignAddFriendsContactToTop(
       return false;
     }
     const fingerDelta = -gestureDistance;
-    const gesture = fitVerticalGesture(
+    const gesture = headerPath ?? fitVerticalGesture(
       center(target).y,
       fingerDelta,
       Math.max(listTop + 6, safeTop),
@@ -1182,7 +1191,8 @@ export async function alignAddFriendsContactToTop(
     context.onLog(
       `Add Friends: positioning ${friendName} at the first contact position before its action ` +
       `(row y=${target.bounds[1]}, target y=${targetTop}, swipe ${gesture.distance}px/${durationMs}ms at x=${lane.x}, ` +
-      `y=${gesture.startY}→${gesture.endY}).`,
+      `y=${gesture.startY}→${gesture.endY}` +
+      (headerPath ? ` through the live list's measured header lane (${headerPath.laneWidth}px wide)).` : ")."),
     );
     if (context.isAborted()) return false;
     await replayIO.swipe(
