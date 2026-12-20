@@ -2565,13 +2565,10 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         //     retry stalls, switch to PNG rather than looping H.264 restarts
         //     that have only emitted codec headers.
         //
-        //  2. Real frames were flowing + automation cycle is active:
-        //     Wait 30 s.  UIAutomator accessibility dumps take 1–2 s each and
-        //     are chained during launch — 6 s would fire mid-dump and kill the
-        //     stream while the phone is legitimately busy.
-        //
-        //  3. Real frames were flowing + no automation:
-        //     6 s.  Normal idle mirror watchdog.
+        //  2. Real frames were flowing:
+        //     Wait 30 s whether or not automation is active. Accessibility
+        //     dumps and manual phone use can both pause output; a short quiet
+        //     interval must not repeatedly kill an otherwise usable stream.
         //
         // A complete IDR is definitive frame evidence. The size check below
         // remains as a fallback for non-IDR frame streams and transport chunks.
@@ -2585,9 +2582,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             if (!displayReadinessComplete || displayScreenOn !== true) return 10_000;
             return displayReadinessRecoveryStarted ? 750 : 2_500;
           }
-          // Real frames were flowing + automation active — UIAutomator dumps
-          // can cause legitimate 3–5 s gaps between frames.  Wait patiently.
-          return automationCycleInProgress.has(serial) ? 30_000 : 6_000;
+          // Once real frames have flowed, allow pauses for automation dumps or
+          // manual phone use before forcing screenrecord recovery.
+          return 30_000;
         };
         let stallTimer: NodeJS.Timeout | null = null;
         const armStall = (ms: number) => {

@@ -8,3 +8,9 @@ The mirror owns startup wake. A Farm selection should navigate with `autopower=1
 **Why:** The user expects a Farm-selected mirror to be ready immediately. Device logs showed the Farm click and H.264 stream both waking the same screen, while `screenrecord` was spawned before verified wake; affected phones repeatedly restarted capture before the first IDR and some later lost decoded frames. Letting the mirror own a single, lease-protected wake avoids competing power actions and avoids capturing while the panel is still off.
 
 **How to apply:** Acquire the screen-timeout lease before waking. Run the wake check and stale-process cleanup concurrently, then spawn capture only when both finish; do not add a second Farm-page wake request or a retry loop. Keep at most one delayed wake during initial startup, never a periodic wake during automation. Make client stale-frame thresholds match the server's automation-aware stall policy rather than treating every short decode gap as a sleeping phone. Separately detect sustained near-black pixels inside the phone image (not letterbox bars) so the mirror and Power button can report asleep when black frames continue.
+
+Preserve a 30-second no-output watchdog after a real frame has streamed. Manual phone use may happen outside the app's automation scheduler, so a six-second watchdog can repeatedly interrupt an active mirror.
+
+**Why:** The mirror cannot reliably tell when a person is using the phone directly, outside a scheduled automation cycle. A six-second no-output threshold caused repeated screenrecord SIGTERM/restart cycles during manual mirror use.
+
+**How to apply:** Keep the first-frame and automation-aware stall handling intact; use the longer threshold only after the stream has already produced a real frame.
