@@ -939,3 +939,17 @@ mtime_ms = 1797726138128
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ec5b2f30-a4d3-4482-8ab1-8a6fd4906fb8/3510d741-64f4-419b-9134-55a471d422ca"
 storage_version_token = "1797760595409022"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "346P9i2dVA9eWyFeWV9st"
+uri = "file://generated-artifacts/snapchat-url-card-drag-500px-hotfix.zip"
+type = "unspecified"
+title = "Snapchat URL-card 500-pixel drag hotfix"
+description = "Replacement API bundle for Upload a Snap and Upload a Video."
+logical_id = "c6270f57-f2d4-4331-921c-3b680baa1bc1"
+content_hash = "sha256:4f0e0c5fc70bc50946aee43cbe3f49288906c54f4954deb60c6fea41e2fd8398"
+size = 2067466
+mtime_ms = 1797762651150
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c6270f57-f2d4-4331-921c-3b680baa1bc1/9ef1cfe5-9148-479c-94e9-f2c53009c07a"
+storage_version_token = "1797762676148307"
+content_type = "application/octet-stream"

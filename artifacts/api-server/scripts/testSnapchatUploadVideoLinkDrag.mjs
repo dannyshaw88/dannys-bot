@@ -130,7 +130,7 @@ try {
                 globalThis.__uploadVideoLinkDragTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
                 globalThis.__uploadVideoLinkDragTest.events.push("swipe");
                 if (globalThis.__uploadVideoLinkDragTest.swipeMovesContainer) {
-                  globalThis.__uploadVideoLinkDragTest.setAttachedCard(75);
+                  globalThis.__uploadVideoLinkDragTest.setAttachedCard(500);
                 }
               };
             `,
@@ -156,11 +156,11 @@ try {
   assert.deepEqual(state.typedUrls, ["https://www.boundlus.com/@lisa"]);
   assert.deepEqual(state.keyboardKeys, ["search"]);
   assert.deepEqual(state.swipes, [{
-    x1: 541, y1: 1065, x2: 541, y2: 1140, durationMs: 300, applyLegacyJitter: false,
-  }], "Upload a Video drags the live link-card container down exactly 75px");
+    x1: 541, y1: 1065, x2: 541, y2: 1565, durationMs: 300, applyLegacyJitter: false,
+  }], "Upload a Video drags the live link-card container down exactly 500px");
   assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
     "the verified drag happens after attaching and settling the link card");
-  assert(logs.some(message => message.includes("Upload a Video: verified the attached link sticker moved down 75px")));
+  assert(logs.some(message => message.includes("Upload a Video: verified the attached link sticker moved down 500px")));
 
   state.reset();
   state.swipeMovesContainer = false;
@@ -168,9 +168,9 @@ try {
   assert.equal(await helper.attachSnapLink(context, "https://www.boundlus.com/@lisa"), false,
     "Upload a Video stops when the one requested drag does not move the card");
   assert.equal(state.swipes.length, 1, "a failed drag is not retried");
-  assert(logs.some(message => message.includes("requested 75px downward move was not confirmed")));
+  assert(logs.some(message => message.includes("requested 500px downward move was not confirmed")));
 
-  console.log("PASS: Upload a Video drags the live link-card container down 75px and verifies movement.");
+  console.log("PASS: Upload a Video drags the live link-card container down 500px and verifies movement.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }

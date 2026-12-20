@@ -232,7 +232,7 @@ try {
                 globalThis.__uploadSnapLinkTest.swipes.push({ x1, y1, x2, y2, durationMs, applyLegacyJitter });
                 globalThis.__uploadSnapLinkTest.events.push("swipe");
                 if (globalThis.__uploadSnapLinkTest.swipeMovesLink) {
-                  globalThis.__uploadSnapLinkTest.setAttachedLink(75);
+                  globalThis.__uploadSnapLinkTest.setAttachedLink(500);
                 }
               };
             `,
@@ -331,8 +331,8 @@ try {
   assert.deepEqual(state.taps, [{ x: 540, y: 2160 }],
     "Attach to Snap uses absolute screenshot pixels and does not add the UI root's 227px top offset");
   assert.deepEqual(state.swipes, [{
-    x1: 541, y1: 1065, x2: 541, y2: 1140, durationMs: 300, applyLegacyJitter: false,
-  }], "after the attach settle, Upload a Snap drags the live link-card container down 75px");
+    x1: 541, y1: 1065, x2: 541, y2: 1565, durationMs: 300, applyLegacyJitter: false,
+  }], "after the attach settle, Upload a Snap drags the live link-card container down 500px");
   assert.deepEqual(state.events.slice(-4), ["attach", "settle", "swipe", "settle"],
     "the center drag runs between the two post-attach page-settle waits");
   assert.deepEqual(state.nodeTaps, [],
@@ -342,7 +342,7 @@ try {
     message.includes("Upload a Snap Paperclip calibration directly")),
   "Upload a Snap should go straight from the crop confirmation to the calibrated Paperclip action");
   assert(logs.some(message => message.includes("screenshot confirmed the blue Attach to Snap button")));
-  assert(logs.some(message => message.includes("verified the attached link sticker moved down 75px")),
+  assert(logs.some(message => message.includes("verified the attached link sticker moved down 500px")),
     "Upload a Snap verifies the attached sticker moved before continuing");
 
   state.reset();
@@ -357,7 +357,7 @@ try {
   assert.equal(state.getLinkTextNodeCount(), 0,
     "the smaller-screen fixture omits both link title and URL accessibility nodes");
   assert.deepEqual(state.swipes, [{
-    x1: 361, y1: 745, x2: 361, y2: 820, durationMs: 300, applyLegacyJitter: false,
+    x1: 361, y1: 745, x2: 361, y2: 1245, durationMs: 300, applyLegacyJitter: false,
   }], "the container drag uses live hierarchy bounds on a smaller screen without title/URL nodes");
 
   state.reset();
@@ -366,7 +366,7 @@ try {
   assert.equal(await helper.attachImageSnapLink(context, "https://www.boundlus.com/@lisa"), false,
     "Upload a Snap stops when the one requested drag does not move the link");
   assert.equal(state.swipes.length, 1, "a failed link drag is not retried");
-  assert(logs.some(message => message.includes("requested 75px downward move was not confirmed")),
+  assert(logs.some(message => message.includes("requested 500px downward move was not confirmed")),
     "a failed move is logged and Send To remains unopened");
 
   state.reset();

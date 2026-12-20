@@ -3,7 +3,7 @@ import type { SnapchatContext } from "../context";
 import { dump, waitForSnapchatPageSettle } from "../runtime";
 import { decodeXmlText } from "../xmlText";
 
-const LINK_CARD_DRAG_DISTANCE_PX = 75;
+const LINK_CARD_DRAG_DISTANCE_PX = 500;
 const LINK_CARD_DRAG_TOLERANCE_PX = 20;
 
 type AttachedLinkContainer = {
