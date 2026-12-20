@@ -953,3 +953,17 @@ mtime_ms = 1797762651150
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c6270f57-f2d4-4331-921c-3b680baa1bc1/9ef1cfe5-9148-479c-94e9-f2c53009c07a"
 storage_version_token = "1797762676148307"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "u47Ya75ypNVm_vLzr4O9M"
+uri = "file://generated-artifacts/add-friends-live-action-hotfix.zip"
+type = "unspecified"
+title = "Add Friends live-row hotfix"
+description = "Replacement API bundle for Aura Farming; archive contains only index.mjs."
+logical_id = "e7f6b55f-1a4b-45f8-a000-c4027b2b3a99"
+content_hash = "sha256:a50d57b190c35faac9dc9cf5e425039bc1c2dd7c041d803991ac6a197de34fb6"
+size = 2067074
+mtime_ms = 1797788091996
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e7f6b55f-1a4b-45f8-a000-c4027b2b3a99/d0d1207e-3581-4aa6-9e9a-0f61c13b5955"
+storage_version_token = "1797788134082680"
+content_type = "application/octet-stream"

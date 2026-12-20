@@ -468,18 +468,19 @@ async function runAddFriendsFromList(
     state: UiState;
     selected: { friendName: string; friendKey: string; row: UiNode; candidate: UiNode; identityText: string[] };
   } | null> => {
-    if (!await alignAddFriendsContactToTop(
-      context,
-      state.nodes,
-      screenWidth,
-      screenHeight,
-      selectedFriend.friendName,
-    )) return null;
-    const refreshedState = await dump(context.serial);
-    const refreshedSelected = findAddCandidates(refreshedState.nodes).candidates.find(candidate =>
-      candidate.friendKey === selectedFriend.friendKey,
+    const sameBounds = (left: UiNode, right: UiNode) =>
+      left.bounds.every((value, index) => value === right.bounds[index]);
+    const liveSelected = findAddCandidates(state.nodes).candidates.find(candidate =>
+      candidate.friendKey === selectedFriend.friendKey &&
+      sameBounds(candidate.row, selectedFriend.row) &&
+      sameBounds(candidate.candidate, selectedFriend.candidate),
     );
-    return refreshedSelected ? { state: refreshedState, selected: refreshedSelected } : null;
+    if (!liveSelected) return null;
+    context.onLog(
+      `Add Friends: confirmed ${liveSelected.friendName}'s live row and Add control in the current screen; ` +
+      `acting in place without repositioning the list.`,
+    );
+    return { state, selected: liveSelected };
   };
   const getAvoidedTerm = (selectedFriend: { identityText: string[] }): string | undefined => {
     const match = avoidTerms.find(term =>
