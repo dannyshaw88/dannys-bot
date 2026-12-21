@@ -103,6 +103,12 @@ export async function persistHstToggle(input: {
     if (!response.ok || !body?.ok) {
       throw new Error(body?.error ?? `Toggle save failed (${response.status})`);
     }
+    if (typeof body.slotIdx === "number" && Number.isInteger(body.slotIdx) && body.slotIdx >= 0) {
+      event.slotIdx = body.slotIdx;
+    }
+    if (typeof body.slotId === "string" && body.slotId.length >= 8) {
+      event.slotId = body.slotId;
+    }
     // Give the originating runtime a chance to mark its own request before the
     // same-window CustomEvent is delivered back through App.tsx. This prevents
     // a local Phone Farm toggle from being applied a second time by the direct

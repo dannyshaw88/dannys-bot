@@ -4127,7 +4127,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   app.get("/api/mobile/enabled-hst-slots", async (_req: Request, res: Response) => {
     try {
       const cfg = loadInstanceConfigs();
-      const slots: { serial: string; slotIdx: number }[] = [];
+      const slots: { serial: string; slotIdx: number; slotId?: string }[] = [];
       for (const [serial, deviceCfg] of Object.entries(cfg)) {
         const slotAuto = (deviceCfg as InstanceConfig).slotAutomation ?? {};
         const accountSlots = (deviceCfg as InstanceConfig).account?.slots ?? [];
@@ -4159,7 +4159,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         }
 
         for (const slotIdx of [...seen].sort((a, b) => a - b)) {
-          slots.push({ serial, slotIdx });
+          const slotId = accountSlots[slotIdx]?.slotId;
+          slots.push({
+            serial,
+            slotIdx,
+            ...(typeof slotId === "string" && slotId.length >= 8 ? { slotId } : {}),
+          });
         }
       }
       await Promise.all(
@@ -4309,15 +4314,32 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       ? slotIdx
       : null;
   };
+  const resolveMobileSlotIndex = (
+    serial: string,
+    requestedIndex: number,
+    requestedSlotId?: string,
+  ): number | null => {
+    if (!requestedSlotId) return requestedIndex;
+    const slots = loadInstanceConfigs()[serial]?.account?.slots ?? [];
+    const matches = slots.flatMap((slot, index) =>
+      slot.slotId === requestedSlotId ? [index] : [],
+    );
+    return matches.length === 1 ? matches[0] : null;
+  };
   app.get("/api/mobile/devices/:serial/slots/:slotIdx/automation-state", (req: Request, res: Response) => {
     try {
-      const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
-      if (slotIdx === null) {
+      const requestedIndex = parseMobileSlotIndex(req.params.slotIdx);
+      if (requestedIndex === null) {
         res.status(400).json({ error: "Invalid slot index" });
         return;
       }
       const serial = p(req, "serial");
       const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
+      const slotIdx = resolveMobileSlotIndex(serial, requestedIndex, requestedSlotId);
+      if (slotIdx === null) {
+        res.status(404).json({ error: "Account slot no longer exists" });
+        return;
+      }
       const cfg = loadInstanceConfigs();
       const saved = cfg[serial]?.slotAutomation?.[slotAutomationKey(serial, slotIdx, requestedSlotId)]
         ?? cfg[serial]?.slotAutomation?.[String(slotIdx)]
@@ -4336,8 +4358,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   });
   app.post("/api/mobile/devices/:serial/slots/:slotIdx/automation-toggle", async (req: Request, res: Response) => {
     try {
-      const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
-      if (slotIdx === null) {
+      const requestedIndex = parseMobileSlotIndex(req.params.slotIdx);
+      if (requestedIndex === null) {
         res.status(400).json({ error: "Invalid slot index" });
         return;
       }
@@ -4346,6 +4368,11 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const requestedSlotId = input.slotId
         ?? (typeof req.query.slotId === "string" ? req.query.slotId : undefined);
       const cfg = loadInstanceConfigs();
+      const slotIdx = resolveMobileSlotIndex(serial, requestedIndex, requestedSlotId);
+      if (slotIdx === null) {
+        res.status(409).json({ error: "Account slot changed or was deleted; refresh before toggling" });
+        return;
+      }
       const stableKey = slotAutomationKey(serial, slotIdx, requestedSlotId);
       const existing = cfg[serial]?.slotAutomation?.[stableKey]
         ?? cfg[serial]?.slotAutomation?.[String(slotIdx)]
@@ -4385,11 +4412,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   });
   app.get("/api/mobile/devices/:serial/slots/:slotIdx/automation-settings", async (req: Request, res: Response) => {
     try {
-      const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
-      if (slotIdx === null) { res.status(400).json({ error: "Invalid slot index" }); return; }
-      const cfg = loadInstanceConfigs();
+      const requestedIndex = parseMobileSlotIndex(req.params.slotIdx);
+      if (requestedIndex === null) { res.status(400).json({ error: "Invalid slot index" }); return; }
       const serial = p(req, "serial");
       const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
+      const slotIdx = resolveMobileSlotIndex(serial, requestedIndex, requestedSlotId);
+      if (slotIdx === null) { res.status(404).json({ error: "Account slot no longer exists" }); return; }
+      const cfg = loadInstanceConfigs();
       const defaults: AutomationSettings = {
         enabled: false, cycleIntervalMin: 20, cycleIntervalMax: 30,
         snapchatRunWindow: { start: "", end: "", timeZone: "" },
@@ -4541,6 +4570,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // read the Account Settings panel's React state.  Include the
         // persisted account identity in the per-slot response so a restart
         // preserves both slotIdx and slotUsername in cycle/dashboard events.
+        slotIdx,
         slotId: cfg[serial]?.account?.slots?.[slotIdx]?.slotId ?? "",
         slotUsername: cfg[serial]?.account?.slots?.[slotIdx]?.username ?? "",
       };
@@ -4618,16 +4648,21 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   app.post("/api/mobile/devices/:serial/slots/:slotIdx/automation-settings", async (req: Request, res: Response) => {
     const debugRequestId = String(req.get("x-settings-debug-id") ?? "missing").slice(0, 100);
     try {
-      const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
-      if (slotIdx === null) { res.status(400).json({ error: "Invalid slot index" }); return; }
+      const requestedIndex = parseMobileSlotIndex(req.params.slotIdx);
+      if (requestedIndex === null) { res.status(400).json({ error: "Invalid slot index" }); return; }
       const serial = p(req, "serial");
+      const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
+      const slotIdx = resolveMobileSlotIndex(serial, requestedIndex, requestedSlotId);
+      if (slotIdx === null) {
+        res.status(409).json({ error: "Account slot changed or was deleted; settings were not saved" });
+        return;
+      }
       const cfg = loadInstanceConfigs();
       // Load whatever is already saved for this slot.  For Copy Settings the
       // client only sends the selected fields, so we must merge the partial
       // payload on top of the existing values — not replace everything.
       // Also provide hard-coded fallbacks for the few schema fields that have
       // no zod .default() so a brand-new slot never fails validation.
-      const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
       const stableKey = slotAutomationKey(serial, slotIdx, requestedSlotId);
       const existing = cfg[serial]?.slotAutomation?.[stableKey]
         ?? cfg[serial]?.slotAutomation?.[String(slotIdx)] ?? {};
@@ -6073,9 +6108,15 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
   app.delete("/api/mobile/devices/:serial/slots/:slotIdx", async (req: Request, res: Response) => {
     try {
       const serial = p(req, "serial");
-      const slotIdx = Number.parseInt(String(req.params.slotIdx), 10);
-      if (!Number.isInteger(slotIdx) || slotIdx < 0) {
+      const requestedIndex = parseMobileSlotIndex(req.params.slotIdx);
+      if (requestedIndex === null) {
         res.status(400).json({ error: "Invalid slot index" });
+        return;
+      }
+      const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
+      const slotIdx = resolveMobileSlotIndex(serial, requestedIndex, requestedSlotId);
+      if (slotIdx === null) {
+        res.status(409).json({ error: "Account slot changed or was already deleted" });
         return;
       }
       const all = await storage.getGlobalSettings();
@@ -6104,6 +6145,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const slotAutomation = { ...(cfg[serial]?.slotAutomation ?? {}) };
       delete slotAutomation[String(slotIdx)];
       delete slotAutomation[slotAutomationKey(serial, slotIdx)];
+      if (deletedSlotId) delete slotAutomation[deletedSlotId];
       cfg[serial] = { ...cfg[serial], slotAutomation };
       saveInstanceConfigs(cfg);
       res.json({ ok: true });

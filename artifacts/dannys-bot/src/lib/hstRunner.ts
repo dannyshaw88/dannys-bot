@@ -46,6 +46,10 @@ export const _hstToggleHandlers = new Map<string, HstToggleHandler>();
 const _hstPendingImmediate = new Map<string, HstToggleEvent>();
 const _hstStarting = new Set<string>();
 
+export function hstSlotKey(serial: string, slotIdx: number, slotId?: string): string {
+  return `${serial}:${slotId ? `id:${slotId}` : `index:${slotIdx}`}`;
+}
+
 type HstDebugFields = Record<string, string | number | boolean | null | undefined>;
 
 /**
@@ -76,8 +80,9 @@ export function registerHstToggleHandler(
   serial: string,
   slotIdx: number,
   handler: HstToggleHandler,
+  slotId?: string,
 ): () => void {
-  const key = `${serial}:${slotIdx}`;
+  const key = hstSlotKey(serial, slotIdx, slotId);
   _hstToggleHandlers.set(key, handler);
   const pending = _hstPendingImmediate.get(key);
   if (pending) {
@@ -103,7 +108,7 @@ export function registerHstToggleHandler(
  * for a restart-recovered slot and receive a full interval delay.
  */
 export function routeHstToggle(event: HstToggleEvent): void {
-  const key = `${event.serial}:${event.slotIdx}`;
+  const key = hstSlotKey(event.serial, event.slotIdx, event.slotId);
   const handler = _hstToggleHandlers.get(key);
   if (handler) {
     _hstPendingImmediate.delete(key);
@@ -115,12 +120,13 @@ export function routeHstToggle(event: HstToggleEvent): void {
     startHstLoop(event.serial, event.slotIdx, {
       immediate: true,
       force: true,
+      slotId: event.slotId,
       requestId: event.requestId,
       source: event.source,
     });
   } else {
     _hstPendingImmediate.delete(key);
-    stopHstLoop(event.serial, event.slotIdx);
+    stopHstLoop(event.serial, event.slotIdx, "explicit-toggle-off", event.slotId);
   }
 }
 
@@ -146,9 +152,9 @@ import {
 export function startHstLoop(
   serial: string,
   slotIdx: number,
-  options: { immediate?: boolean; force?: boolean; requestId?: string; source?: string } = {},
+  options: { immediate?: boolean; force?: boolean; slotId?: string; requestId?: string; source?: string } = {},
 ): void {
-  const key = `${serial}:${slotIdx}`;
+  const key = hstSlotKey(serial, slotIdx, options.slotId);
   // A mounted MobilePage runtime owns this slot's timer and should also own
   // its settings lifecycle. Recovery must not create a second timer while the
   // UI instance is present; both paths still share the collision coordinator.
@@ -181,7 +187,7 @@ export function startHstLoop(
   });
   _hstStop.delete(key);
   if (options.immediate !== false) {
-    scheduleNextBg(serial, slotIdx, key, 0, true); // manual toggle-on
+    scheduleNextBg(serial, slotIdx, key, 0, true, undefined, options.slotId); // manual toggle-on
     return;
   }
 
@@ -189,20 +195,25 @@ export function startHstLoop(
   // settings request fails, retry after a safe minute instead of accidentally
   // turning a software restart into an immediate automation burst.
   _hstStarting.add(key);
-  void scheduleRestartRecovery(serial, slotIdx, key);
+  void scheduleRestartRecovery(serial, slotIdx, key, options.slotId);
 }
 
 /**
  * Stop the automation loop for a given serial+slot and record why it stopped.
  */
-export function stopHstLoop(serial: string, slotIdx: number, reason = "explicit-toggle-off"): void {
-  const key = `${serial}:${slotIdx}`;
+export function stopHstLoop(
+  serial: string,
+  slotIdx: number,
+  reason = "explicit-toggle-off",
+  slotId?: string,
+): void {
+  const key = hstSlotKey(serial, slotIdx, slotId);
   const t = _hstTimers.get(key);
   if (t !== undefined) { clearTimeout(t); _hstTimers.delete(key); }
   _hstStarting.delete(key);
   _hstStop.add(key);
   _hstNextRunAt.delete(key);
-  cancelCollisionSlot(serial, slotIdx);
+  cancelCollisionSlot(serial, slotIdx, undefined, slotId);
   const cycleId = _hstActiveCycleIds.get(key);
   logBackgroundHst("stop", serial, slotIdx, {
     key,
@@ -224,6 +235,27 @@ export function stopHstLoop(serial: string, slotIdx: number, reason = "explicit-
   }
 }
 
+/** Stop and detach only the account that was removed from a device. */
+export function retireHstSlot(serial: string, slotIdx: number, slotId?: string): void {
+  const key = hstSlotKey(serial, slotIdx, slotId);
+  const handler = _hstToggleHandlers.get(key);
+  if (handler) {
+    handler({
+      serial,
+      slotIdx,
+      ...(slotId ? { slotId } : {}),
+      enabled: false,
+      revision: 1,
+      requestId: `slot-deleted-${slotId ?? slotIdx}-${Date.now()}`,
+      source: "phone-farm",
+    });
+  }
+  stopHstLoop(serial, slotIdx, "account-slot-deleted", slotId);
+  _hstToggleHandlers.delete(key);
+  _hstPendingImmediate.delete(key);
+  _hstUiMounted.delete(key);
+}
+
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 function scheduleNextBg(
@@ -233,6 +265,7 @@ function scheduleNextBg(
   delayMs: number,
   manualOverride = false,
   window?: SnapchatRunWindow,
+  slotId?: string,
 ): void {
   const windowedDelayMs = window ? getSnapchatWindowedDelay(delayMs, window) : delayMs;
   if (windowedDelayMs === null) {
@@ -254,7 +287,7 @@ function scheduleNextBg(
     // the next execution; it will schedule the normal HST interval on finish.
     // Explicit manual toggles remain eligible and enter the coordinator's
     // manual-priority lane instead.
-    if (!manualOverride && hasPendingCollisionSlot(serial, slotIdx)) {
+    if (!manualOverride && hasPendingCollisionSlot(serial, slotIdx, slotId)) {
       if (_hstTimers.get(key) === t) {
         _hstTimers.delete(key);
         if (_hstNextRunAt.get(key) === fireAt) _hstNextRunAt.delete(key);
@@ -272,7 +305,7 @@ function scheduleNextBg(
       stopFlag: _hstStop.has(key),
       uiOwner: _hstUiMounted.has(key),
     });
-    void runCycleBg(serial, slotIdx, key, manualOverride).catch((error: any) => {
+    void runCycleBg(serial, slotIdx, key, manualOverride, slotId).catch((error: any) => {
       logBackgroundHst("unexpected-run-rejection", serial, slotIdx, {
         key,
         name: error?.name ?? "Error",
@@ -283,7 +316,7 @@ function scheduleNextBg(
       // A rejected promise otherwise kills this background slot permanently.
       // Keep it observable and alive unless ownership has changed explicitly.
       if (!_hstStop.has(key) && !_hstUiMounted.has(key)) {
-        scheduleNextBg(serial, slotIdx, key, 60_000);
+        scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
         logBackgroundHst("unexpected-run-retry-scheduled", serial, slotIdx, {
           key,
           retryDelayMs: 60_000,
@@ -300,8 +333,13 @@ function scheduleNextBg(
   });
 }
 
-async function scheduleRestartRecovery(serial: string, slotIdx: number, key: string): Promise<void> {
-  if (hasPendingCollisionSlot(serial, slotIdx)) {
+async function scheduleRestartRecovery(
+  serial: string,
+  slotIdx: number,
+  key: string,
+  slotId?: string,
+): Promise<void> {
+  if (hasPendingCollisionSlot(serial, slotIdx, slotId)) {
     _hstStarting.delete(key);
     logBackgroundHst("recovery-skipped-collision-pending", serial, slotIdx, { key });
     return;
@@ -311,7 +349,7 @@ async function scheduleRestartRecovery(serial: string, slotIdx: number, key: str
   logBackgroundHst("recovery-settings-fetch-start", serial, slotIdx, { key });
   try {
     const r = await fetch(
-      `/api/mobile/devices/${encodeURIComponent(serial)}/slots/${slotIdx}/automation-settings`,
+      `/api/mobile/devices/${encodeURIComponent(serial)}/slots/${slotIdx}/automation-settings${slotId ? `?slotId=${encodeURIComponent(slotId)}` : ""}`,
     );
     const body = await r.json().catch(() => null);
     if (r.ok && body && typeof body === "object") settings = body as Record<string, unknown>;
@@ -332,7 +370,7 @@ async function scheduleRestartRecovery(serial: string, slotIdx: number, key: str
   }
 
   _hstStarting.delete(key);
-  const collisionTurnPending = hasPendingCollisionSlot(serial, slotIdx);
+  const collisionTurnPending = hasPendingCollisionSlot(serial, slotIdx, slotId);
   if (_hstTimers.has(key) || _hstStop.has(key) || _hstUiMounted.has(key) || collisionTurnPending) {
     logBackgroundHst("recovery-exit-after-settings", serial, slotIdx, {
       key,
@@ -346,11 +384,12 @@ async function scheduleRestartRecovery(serial: string, slotIdx: number, key: str
     // Keep trying to hydrate the interval after an API startup race.  Do not
     // call runCycleBg here: that path is allowed to return on a network error,
     // while recovery must remain durable until settings are available.
-    scheduleNextBg(serial, slotIdx, key, 60_000);
+    scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
     return;
   }
+  const currentSlotIdx = Number.isInteger(settings.slotIdx) ? Number(settings.slotIdx) : slotIdx;
   if (!settings.enabled) {
-    logBackgroundHst("recovery-stopped-disabled", serial, slotIdx, { key });
+    logBackgroundHst("recovery-stopped-disabled", serial, currentSlotIdx, { key });
     return;
   }
 
@@ -363,14 +402,14 @@ async function scheduleRestartRecovery(serial: string, slotIdx: number, key: str
   const window = settings.snapchatRunWindow as SnapchatRunWindow | undefined;
   const windowStatus = getSnapchatRunWindowStatus(window);
   if (!windowStatus.valid) {
-    logBackgroundHst("recovery-paused-invalid-snapchat-window", serial, slotIdx, {
+    logBackgroundHst("recovery-paused-invalid-snapchat-window", serial, currentSlotIdx, {
       key,
       window: `${window?.start ?? ""}-${window?.end ?? ""}`,
     });
-    scheduleNextBg(serial, slotIdx, key, 60_000);
+    scheduleNextBg(serial, currentSlotIdx, key, 60_000, false, undefined, slotId);
     return;
   }
-  scheduleNextBg(serial, slotIdx, key, delayMs, false, window);
+  scheduleNextBg(serial, currentSlotIdx, key, delayMs, false, window, slotId);
 }
 
 async function runCycleBg(
@@ -378,6 +417,7 @@ async function runCycleBg(
   slotIdx: number,
   key: string,
   manualOverride = false,
+  slotId?: string,
 ): Promise<void> {
   _hstTimers.delete(key);
   const hstTurnAt = _hstNextRunAt.get(key) ?? Date.now();
@@ -406,7 +446,7 @@ async function runCycleBg(
   logBackgroundHst("cycle-settings-fetch-start", serial, slotIdx, { key });
   try {
     const r = await fetch(
-      `/api/mobile/devices/${encodeURIComponent(serial)}/slots/${slotIdx}/automation-settings`,
+      `/api/mobile/devices/${encodeURIComponent(serial)}/slots/${slotIdx}/automation-settings${slotId ? `?slotId=${encodeURIComponent(slotId)}` : ""}`,
     );
     const body = await r.json().catch(() => null);
     if (!r.ok || !body) {
@@ -419,7 +459,7 @@ async function runCycleBg(
       });
       // The API may still be restarting. Keep recovery alive without ever
       // converting an unavailable settings response into an immediate cycle.
-      scheduleNextBg(serial, slotIdx, key, 60_000);
+      if (!_hstStop.has(key)) scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
       return;
     }
     s = body as Record<string, unknown>;
@@ -433,10 +473,12 @@ async function runCycleBg(
     // Keep the background loop alive even when the API briefly restarts.  A
     // retry is deliberately delayed so a network failure can never turn into
     // an immediate cycle after software restart.
-    scheduleNextBg(serial, slotIdx, key, 60_000);
+    if (!_hstStop.has(key)) scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
     return;
   }
 
+  slotIdx = Number.isInteger(s.slotIdx) ? Number(s.slotIdx) : slotIdx;
+  slotId = typeof s.slotId === "string" && s.slotId.length >= 8 ? s.slotId : slotId;
   if (!s.enabled) {
     logBackgroundHst("cycle-stopped-disabled", serial, slotIdx, { key });
     return; // toggle was turned off in the DB
@@ -448,7 +490,7 @@ async function runCycleBg(
       key,
       window: `${window?.start ?? ""}-${window?.end ?? ""}`,
     });
-    scheduleNextBg(serial, slotIdx, key, 60_000);
+    scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
     return;
   }
   if (!windowStatus.open) {
@@ -458,7 +500,7 @@ async function runCycleBg(
       nextOpenAt: windowStatus.nextOpenAt,
       delayMs,
     });
-    scheduleNextBg(serial, slotIdx, key, delayMs, false, window);
+    scheduleNextBg(serial, slotIdx, key, delayMs, false, window, slotId);
     return;
   }
   if (_hstStop.has(key) || _hstUiMounted.has(key)) {
@@ -480,6 +522,7 @@ async function runCycleBg(
     collisionLease = await requestCollisionSlot(serial, slotIdx, hstTurnAt, {
       source: "hst-background",
       owner: key,
+      slotId,
       manualOverride,
     });
     logBackgroundHst("collision-request-resolved", serial, slotIdx, {
@@ -515,7 +558,7 @@ async function runCycleBg(
       nextOpenAt: postCollisionWindow.nextOpenAt,
       delayMs,
     });
-    scheduleNextBg(serial, slotIdx, key, delayMs, false, postCollisionWindow.valid ? window : undefined);
+    scheduleNextBg(serial, slotIdx, key, delayMs, false, postCollisionWindow.valid ? window : undefined, slotId);
     return;
   }
 
@@ -768,6 +811,7 @@ async function runCycleBg(
         delayMs,
         false,
         cycleBody.invalidScheduleWindow === true ? undefined : window,
+        slotId,
       );
       return;
     }
@@ -775,7 +819,7 @@ async function runCycleBg(
       // Another slot on this device is currently running. Keep this slot's
       // turn alive and retry shortly rather than waiting for the full interval
       // and making an enabled HST appear inert.
-      scheduleNextBg(serial, slotIdx, key, 10_000 + Math.random() * 10_000, false, window);
+      scheduleNextBg(serial, slotIdx, key, 10_000 + Math.random() * 10_000, false, window, slotId);
       return;
     }
     if (!cycleResponse.ok) {
@@ -795,7 +839,7 @@ async function runCycleBg(
     });
     // Keep the loop alive through a transient API/network failure. A delayed
     // retry is safer than relying on MobilePage to be mounted.
-    scheduleNextBg(serial, slotIdx, key, 60_000);
+    scheduleNextBg(serial, slotIdx, key, 60_000, false, undefined, slotId);
     return;
   } finally {
     if (_hstActiveCycleIds.get(key) === cycleId) _hstActiveCycleIds.delete(key);
@@ -812,5 +856,5 @@ async function runCycleBg(
   const safeMin = Math.max(1, Math.min(Number(s.cycleIntervalMin ?? 20), Number(s.cycleIntervalMax ?? 20)));
   const safeMax = Math.max(safeMin, Number(s.cycleIntervalMax ?? 20));
   const gapMs   = (safeMin + Math.random() * (safeMax - safeMin)) * 60_000;
-  scheduleNextBg(serial, slotIdx, key, gapMs, false, window);
+  scheduleNextBg(serial, slotIdx, key, gapMs, false, window, slotId);
 }

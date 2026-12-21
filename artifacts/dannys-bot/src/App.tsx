@@ -177,7 +177,7 @@ function HstAutoRestart() {
     const knownDeviceStates = new Map<string, string>();
     const pendingTimers = new Set<number>();
 
-    const readEnabledSlots = async (): Promise<{ serial: string; slotIdx: number }[] | null> => {
+    const readEnabledSlots = async (): Promise<{ serial: string; slotIdx: number; slotId?: string }[] | null> => {
       try {
         const response = await fetch("/api/mobile/enabled-hst-slots", { cache: "no-store" });
         if (!response.ok) {
@@ -188,7 +188,7 @@ function HstAutoRestart() {
           lastEnabledSlotsError = error;
           return null;
         }
-        const body = await response.json() as { slots?: { serial?: unknown; slotIdx?: unknown }[] };
+        const body = await response.json() as { slots?: { serial?: unknown; slotIdx?: unknown; slotId?: unknown }[] };
         if (!Array.isArray(body?.slots)) {
           const error = "Enabled-slot response did not include a slot list";
           if (lastEnabledSlotsError !== error) {
@@ -198,7 +198,7 @@ function HstAutoRestart() {
           return null;
         }
         lastEnabledSlotsError = null;
-        const slots: { serial: string; slotIdx: number }[] = [];
+        const slots: { serial: string; slotIdx: number; slotId?: string }[] = [];
         for (const slot of body.slots) {
           if (
             typeof slot?.serial === "string" &&
@@ -207,7 +207,11 @@ function HstAutoRestart() {
             Number.isInteger(slot.slotIdx) &&
             slot.slotIdx >= 0
           ) {
-            slots.push({ serial: slot.serial, slotIdx: slot.slotIdx });
+            slots.push({
+              serial: slot.serial,
+              slotIdx: slot.slotIdx,
+              ...(typeof slot.slotId === "string" && slot.slotId.length >= 8 ? { slotId: slot.slotId } : {}),
+            });
           }
         }
         return slots;
@@ -222,15 +226,15 @@ function HstAutoRestart() {
     };
 
     const scheduleRecovery = (
-      slots: { serial: string; slotIdx: number }[],
+      slots: { serial: string; slotIdx: number; slotId?: string }[],
       serialFilter?: Set<string>,
       source = "startup-recovery",
     ) => {
       const selected = slots.filter(slot => !serialFilter || serialFilter.has(slot.serial));
-      selected.forEach(({ serial, slotIdx }, index) => {
+      selected.forEach(({ serial, slotIdx, slotId }, index) => {
         const timer = window.setTimeout(() => {
           pendingTimers.delete(timer);
-          if (!cancelled) startHstLoop(serial, slotIdx, { immediate: false, source });
+          if (!cancelled) startHstLoop(serial, slotIdx, { immediate: false, slotId, source });
         }, index * 5_000);
         pendingTimers.add(timer);
       });
@@ -280,7 +284,7 @@ function HstAutoRestart() {
 
         // Keep the previous state when enabled-slot lookup fails so this poll
         // retries the same transition instead of silently losing the recovery.
-        let enabledSlots: { serial: string; slotIdx: number }[] | null = null;
+        let enabledSlots: { serial: string; slotIdx: number; slotId?: string }[] | null = null;
         if (disconnected.length || reconnected.length || !startupRecoveryComplete) {
           enabledSlots = await readEnabledSlots();
           if (!enabledSlots) return;
@@ -300,7 +304,7 @@ function HstAutoRestart() {
           );
           const offlineSlots = enabledSlots.filter(slot => !readySerials.has(slot.serial));
           for (const slot of offlineSlots) {
-            stopHstLoop(slot.serial, slot.slotIdx, "adb-unavailable-at-startup");
+            stopHstLoop(slot.serial, slot.slotIdx, "adb-unavailable-at-startup", slot.slotId);
           }
           for (const serial of new Set(offlineSlots.map(slot => slot.serial))) {
             writeUiSpeedLog("usb-hst-initial-device-unavailable", {
@@ -318,7 +322,7 @@ function HstAutoRestart() {
 
         for (const serial of disconnected) {
           const slots = (enabledSlots ?? []).filter(slot => slot.serial === serial);
-          for (const slot of slots) stopHstLoop(serial, slot.slotIdx, "adb-device-unavailable");
+          for (const slot of slots) stopHstLoop(serial, slot.slotIdx, "adb-device-unavailable", slot.slotId);
           writeUiSpeedLog("usb-hst-device-unavailable", {
             serial,
             previousState: knownDeviceStates.get(serial) ?? "unknown",

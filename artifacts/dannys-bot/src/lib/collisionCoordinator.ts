@@ -24,6 +24,7 @@ export type CollisionLease = {
 export type CollisionRequestOptions = {
   source: CollisionSource;
   owner: string;
+  slotId?: string;
   onQueued?: () => void;
   /** Explicit user-triggered HST runs bypass the scheduled rest window. */
   manualOverride?: boolean;
@@ -32,6 +33,8 @@ export type CollisionRequestOptions = {
 type CollisionQueueEntry = {
   id: string;
   slotIdx: number;
+  slotId?: string;
+  slotKey: string;
   readyAt: number;
   queuedAt: number;
   requestOrder: number;
@@ -50,10 +53,12 @@ type CollisionState = {
   // A slot remains pending from the moment it requests a collision lease
   // until that lease is released. This survives React runtime remounts while
   // the request is waiting in the device cooldown queue.
-  pendingSlotCounts: Map<number, number>;
+  pendingSlotCounts: Map<string, number>;
+  pendingSlotVersions: Map<string, number>;
   busy: boolean;
   activeLeaseId: string | null;
   activeSlot: number | null;
+  activeSlotKey: string | null;
   activeSource: CollisionSource | null;
   activeOwner: string | null;
   restTimer: ReturnType<typeof setTimeout> | null;
@@ -79,9 +84,11 @@ function getCollisionState(serial: string): CollisionState {
     configLoading: null,
     queue: [],
     pendingSlotCounts: new Map(),
+    pendingSlotVersions: new Map(),
     busy: false,
     activeLeaseId: null,
     activeSlot: null,
+    activeSlotKey: null,
     activeSource: null,
     activeOwner: null,
     restTimer: null,
@@ -111,19 +118,23 @@ function describe(source: CollisionSource, owner: string, slotIdx: number): stri
   return `${source}/${owner}/slot${slotIdx}`;
 }
 
-function markPending(state: CollisionState, slotIdx: number): void {
-  state.pendingSlotCounts.set(slotIdx, (state.pendingSlotCounts.get(slotIdx) ?? 0) + 1);
+function collisionSlotKey(slotIdx: number, slotId?: string): string {
+  return slotId ? `id:${slotId}` : `index:${slotIdx}`;
 }
 
-function unmarkPending(state: CollisionState, slotIdx: number): void {
-  const count = state.pendingSlotCounts.get(slotIdx) ?? 0;
-  if (count <= 1) state.pendingSlotCounts.delete(slotIdx);
-  else state.pendingSlotCounts.set(slotIdx, count - 1);
+function markPending(state: CollisionState, slotKey: string): void {
+  state.pendingSlotCounts.set(slotKey, (state.pendingSlotCounts.get(slotKey) ?? 0) + 1);
+}
+
+function unmarkPending(state: CollisionState, slotKey: string): void {
+  const count = state.pendingSlotCounts.get(slotKey) ?? 0;
+  if (count <= 1) state.pendingSlotCounts.delete(slotKey);
+  else state.pendingSlotCounts.set(slotKey, count - 1);
 }
 
 /** True while a slot owns or is waiting for a collision lease. */
-export function hasPendingCollisionSlot(serial: string, slotIdx: number): boolean {
-  return (getCollisionState(serial).pendingSlotCounts.get(slotIdx) ?? 0) > 0;
+export function hasPendingCollisionSlot(serial: string, slotIdx: number, slotId?: string): boolean {
+  return (getCollisionState(serial).pendingSlotCounts.get(collisionSlotKey(slotIdx, slotId)) ?? 0) > 0;
 }
 
 function resolveCancelled(entry: CollisionQueueEntry): void {
@@ -137,6 +148,7 @@ function processCollisionQueue(serial: string): void {
     state.busy = false;
     state.activeLeaseId = null;
     state.activeSlot = null;
+    state.activeSlotKey = null;
     state.activeSource = null;
     state.activeOwner = null;
     return;
@@ -153,6 +165,7 @@ function processCollisionQueue(serial: string): void {
   state.busy = true;
   state.activeLeaseId = next.id;
   state.activeSlot = next.slotIdx;
+  state.activeSlotKey = next.slotKey;
   state.activeSource = next.source;
   state.activeOwner = next.owner;
   const waitMs = Math.max(0, Date.now() - next.queuedAt);
@@ -227,9 +240,15 @@ export async function requestCollisionSlot(
   collisionRequestSequence += 1;
   const requestOrder = collisionRequestSequence;
   const pendingState = getCollisionState(serial);
-  markPending(pendingState, slotIdx);
+  const slotKey = collisionSlotKey(slotIdx, options.slotId);
+  const slotVersion = pendingState.pendingSlotVersions.get(slotKey) ?? 0;
+  markPending(pendingState, slotKey);
   await loadCollisionConfig(serial);
   const state = getCollisionState(serial);
+  if ((state.pendingSlotVersions.get(slotKey) ?? 0) !== slotVersion) {
+    unmarkPending(state, slotKey);
+    return { id: "", collisionPrevented: false, manualOverride: options.manualOverride === true };
+  }
   const id = nextLeaseId(serial);
 
   return new Promise<CollisionLease>(resolve => {
@@ -237,6 +256,7 @@ export async function requestCollisionSlot(
       state.busy = true;
       state.activeLeaseId = id;
       state.activeSlot = slotIdx;
+      state.activeSlotKey = slotKey;
       state.activeSource = options.source;
       state.activeOwner = options.owner;
       console.info(
@@ -254,6 +274,8 @@ export async function requestCollisionSlot(
     state.queue.push({
       id,
       slotIdx,
+      ...(options.slotId ? { slotId: options.slotId } : {}),
+      slotKey,
       readyAt,
       queuedAt,
       requestOrder,
@@ -305,11 +327,13 @@ export function releaseCollisionSlot(
     state.activeSlot ?? -1,
   );
   const releasedSlot = state.activeSlot;
+  const releasedSlotKey = state.activeSlotKey;
   state.activeLeaseId = null;
   state.activeSlot = null;
+  state.activeSlotKey = null;
   state.activeSource = null;
   state.activeOwner = null;
-  if (releasedSlot !== null) unmarkPending(state, releasedSlot);
+  if (releasedSlotKey !== null) unmarkPending(state, releasedSlotKey);
 
   const manualQueued = state.queue.some(entry => entry.manualOverride);
   if (skipRest || lease.manualOverride || !state.config.enabled || manualQueued) {
@@ -333,21 +357,26 @@ export function cancelCollisionSlot(
   serial: string,
   slotIdx: number,
   source?: CollisionSource,
+  slotId?: string,
 ): void {
   const state = getCollisionState(serial);
+  const slotKey = collisionSlotKey(slotIdx, slotId);
+  state.pendingSlotVersions.set(slotKey, (state.pendingSlotVersions.get(slotKey) ?? 0) + 1);
   const cancelled = state.queue.filter(entry =>
-    entry.slotIdx === slotIdx && (!source || entry.source === source),
+    (slotId ? entry.slotId === slotId : entry.slotIdx === slotIdx) &&
+    (!source || entry.source === source),
   );
   if (cancelled.length === 0) return;
   state.queue = state.queue.filter(entry =>
-    !(entry.slotIdx === slotIdx && (!source || entry.source === source)),
+    !((slotId ? entry.slotId === slotId : entry.slotIdx === slotIdx) &&
+      (!source || entry.source === source)),
   );
   console.info(
     `[COLLISION] ${serial} cancelled ${cancelled.length} queued turn(s) ` +
     `slot=${slotIdx}${source ? ` source=${source}` : ""}`,
   );
   for (const entry of cancelled) resolveCancelled(entry);
-  for (const entry of cancelled) unmarkPending(state, entry.slotIdx);
+  for (const entry of cancelled) unmarkPending(state, entry.slotKey);
 }
 
 export function resetCollision(serial: string): void {
@@ -356,10 +385,12 @@ export function resetCollision(serial: string): void {
   for (const entry of state.queue) resolveCancelled(entry);
   state.queue = [];
   state.pendingSlotCounts.clear();
+  state.pendingSlotVersions.clear();
   state.restTimer = null;
   state.busy = false;
   state.activeLeaseId = null;
   state.activeSlot = null;
+  state.activeSlotKey = null;
   state.activeSource = null;
   state.activeOwner = null;
   console.info(`[COLLISION] ${serial} reset`);

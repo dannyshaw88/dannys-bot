@@ -6,7 +6,7 @@ import React, { useState, useEffect, useCallback, useRef, useImperativeHandle, u
 import { useLocation, useParams, useSearch } from "wouter";
 import { adjacentFarmDevice, type FarmNavigationDevice } from "@/lib/farmDeviceNavigation";
 import { automationCycleRequest } from "@/lib/automationCycleRequest";
-import { _hstTimers, _hstStop, _hstNextRunAt, _hstUiMounted, registerHstToggleHandler } from "@/lib/hstRunner";
+import { _hstTimers, _hstStop, _hstNextRunAt, _hstUiMounted, hstSlotKey, registerHstToggleHandler, retireHstSlot } from "@/lib/hstRunner";
 import { persistHstToggle, type HstToggleEvent } from "@/lib/hstToggleCoordinator";
 import {
   requestCollisionSlot,
@@ -4868,7 +4868,7 @@ const MAX_HST_ACCOUNT_SLOTS = 1000;
 
 // ── Module-level HST timer registry ─────────────────────────────────────────
 // Timers live here, OUTSIDE React, so component cleanup, dep changes, and
-// USB-poll flickers cannot cancel them. Keyed by `${serial}:${slotIdx}`.
+// USB-poll flickers cannot cancel them. Keyed by persistent slot identity.
 //
 // Why module-level and not useRef?
 //   useRef lives inside the component instance. React cleanup runs whenever
@@ -4884,7 +4884,7 @@ const MAX_HST_ACCOUNT_SLOTS = 1000;
 // the Human Session Tool tab never unmounts this and interrupts an
 // in-progress automation cycle — the loop must keep running in the
 // background regardless of which tab is currently visible.
-function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => void, slotIdx?: number, slotUsername?: string, requestSlot?: (idx: number, readyAt: number, onQueued?: () => void, source?: CollisionSource, owner?: string, manualOverride?: boolean) => Promise<CollisionLease>, releaseSlot?: (lease: CollisionLease, skipRest?: boolean) => void, cancelQueuedSlot?: (idx: number) => void, refreshKey?: number, collisionPreventerConfig?: CollisionPreventerConfig, isActive = false, slotId?: string, slotPlatform: AccountPlatform = "instagram") {
+function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => void, slotIdx?: number, slotUsername?: string, requestSlot?: (idx: number, readyAt: number, onQueued?: () => void, source?: CollisionSource, owner?: string, manualOverride?: boolean, slotId?: string) => Promise<CollisionLease>, releaseSlot?: (lease: CollisionLease, skipRest?: boolean) => void, cancelQueuedSlot?: (idx: number, slotId?: string) => void, refreshKey?: number, collisionPreventerConfig?: CollisionPreventerConfig, isActive = false, slotId?: string, slotPlatform: AccountPlatform = "instagram") {
   const [settings, setSettings] = useState<AutomationSettingsData>(AUTOMATION_DEFAULTS);
   const [loading,  setLoading]  = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -4921,6 +4921,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
   // captured when the run-loop effect was last set up.
   const phoneRef = useRef<UsbPhone | null>(phone);
   phoneRef.current = phone;
+  const slotIdxRef = useRef<number | undefined>(slotIdx);
+  slotIdxRef.current = slotIdx;
+  const slotUsernameRef = useRef(slotUsername);
+  slotUsernameRef.current = slotUsername;
   const slotPlatformRef = useRef<AccountPlatform>(slotPlatform);
   slotPlatformRef.current = slotPlatform;
   const settingsRef = useRef(settings);
@@ -4990,10 +4994,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
   // a background runner for the same Stats-page broadcast.
   useEffect(() => {
     if (!phone?.serial || slotIdx === undefined) return;
-    const key = `${phone.serial}:${slotIdx}`;
+    const key = hstSlotKey(phone.serial, slotIdx, slotId);
     _hstUiMounted.add(key);
     return () => { _hstUiMounted.delete(key); };
-  }, [phone?.serial, slotIdx]);
+  }, [phone?.serial, slotId, slotId ? undefined : slotIdx]);
 
   // ── USB-reorder guard ────────────────────────────────────────────────────
   // The scheduling effect must NOT restart when the /usb-phones poll returns
@@ -5162,8 +5166,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       const event = rawEvent as Partial<HstToggleEvent>;
       if (
         event.serial === serial &&
-        event.slotIdx === slotIdx &&
-        (!event.slotId || event.slotId === slotId) &&
+        (event.slotId ? event.slotId === slotId : event.slotIdx === slotIdx) &&
         typeof event.enabled === "boolean" &&
         typeof event.revision === "number" &&
         typeof event.requestId === "string" &&
@@ -5172,8 +5175,8 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         applyEnabledFromCoordinator(event as HstToggleEvent);
       }
     };
-    return registerHstToggleHandler(serial, slotIdx, handler);
-  }, [phone?.serial, slotIdx, slotId, applyEnabledFromCoordinator]);
+    return registerHstToggleHandler(serial, slotIdx, handler, slotId);
+  }, [phone?.serial, slotId, slotId ? undefined : slotIdx, applyEnabledFromCoordinator]);
 
   useEffect(() => {
     // Re-fetch settings only when a genuinely new device connects (connectedKey
@@ -5473,7 +5476,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
   useEffect(() => {
     const serial = phone?.serial;
     if (!serial || !deviceUnavailable) return;
-    const key = `${serial}:${slotIdx ?? 0}`;
+    const key = hstSlotKey(serial, slotIdx ?? 0, slotId);
 
     const timer = _hstTimers.get(key);
     if (timer !== undefined) {
@@ -5481,7 +5484,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       _hstTimers.delete(key);
     }
     _hstStop.add(key);
-    cancelQueuedSlot?.(slotIdx ?? 0);
+    cancelQueuedSlot?.(slotIdx ?? 0, slotId);
     setRunning(false);
     setNextRunAt(null);
     _hstNextRunAt.delete(key);
@@ -5507,7 +5510,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       hadRunningCycle: Boolean(abortingId),
     });
     onLog?.(`[HST] ${slotUsername ? `@${slotUsername}` : `slot${slotIdx ?? 0}`} paused — device is ${phone?.state ?? "unavailable"}`);
-  }, [phone?.serial, phone?.state, deviceUnavailable, slotIdx, slotUsername, cancelQueuedSlot, onLog]);
+  }, [phone?.serial, phone?.state, deviceUnavailable, slotIdx, slotId, slotUsername, cancelQueuedSlot, onLog]);
 
   // Poll /api/mobile/cycle-active every 2 s while the toggle is on.
   // This keeps `serverCycleRunning` accurate so:
@@ -5799,8 +5802,9 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     const _phone = phoneRef.current;
     if (!_phone || invalidHstSlot || deviceUnavailable || !settings.enabled || !hydrated) { setRunning(false); return; }
     const serial = _phone.serial;
-    const key = `${serial}:${slotIdx ?? 0}`;
-    const hstDebugTag = slotUsername ? `@${slotUsername}` : `slot${slotIdx ?? 0}`;
+    const key = hstSlotKey(serial, slotIdx ?? 0, slotId);
+    const currentSlotIdx = () => slotIdxRef.current ?? 0;
+    const hstDebugTag = slotUsernameRef.current ? `@${slotUsernameRef.current}` : `slot${currentSlotIdx()}`;
 
     // Keep background and mounted-runtime scheduling in the same server-backed
     // diagnostic stream. The Windows Electron log must show timer ownership
@@ -5828,7 +5832,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     // fresh mount rescheduleFnRef.current is null (cleanup nulled it).
     let recoveredFireAt: number | null = null;
     const forceImmediateToggle = forceImmediateToggleRef.current;
-    const collisionTurnPending = slotIdx !== undefined && hasPendingCollisionSlot(serial, slotIdx);
+    const collisionTurnPending = slotIdx !== undefined && hasPendingCollisionSlot(serial, slotIdx, slotId);
     if (_hstTimers.has(key)) {
       if (
         rescheduleFnRef.current !== null &&
@@ -5916,7 +5920,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       // effect (if it happens) can start a fresh timer rather than bailing out.
       _hstTimers.delete(key);
 
-      const _dbgTag = slotUsername ? `@${slotUsername}` : `slot${slotIdx ?? 0}`;
+      const _dbgTag = slotUsernameRef.current ? `@${slotUsernameRef.current}` : `slot${currentSlotIdx()}`;
       srvLog(`${_dbgTag} — timer fired (stopped=${_hstStop.has(key)})`);
       onLog?.(`[HST-DBG] ${_dbgTag} — timer fired (stopped=${_hstStop.has(key)})`);
 
@@ -5966,26 +5970,27 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       const manualCollisionOverride = manualCollisionOverrideRef.current;
       manualCollisionOverrideRef.current = false;
       let collisionPrevented = false;
-      if (requestSlot && slotIdx !== undefined) {
+      if (requestSlot && slotIdxRef.current !== undefined) {
+        const liveSlotIdx = currentSlotIdx();
         onLog?.(manualCollisionOverride
           ? `[HST-DBG] ${_dbgTag} — manual toggle override; bypassing scheduled collision rest`
           : `[HST-DBG] ${_dbgTag} — awaiting collision-preventer slot…`);
-        srvLog(`${_dbgTag} — requesting collision-preventer slot (slotIdx=${slotIdx})`);
+        srvLog(`${_dbgTag} — requesting collision-preventer slot (slotIdx=${liveSlotIdx})`);
         // onQueued fires immediately when the device is busy so the dashboard
         // "COLLISION PREVENTED" timestamp reflects the moment of the collision,
         // not the moment the rest period ends and the slot finally gets its turn.
         const onQueued = () => {
-          if (phoneRef.current?.serial && slotUsername) {
+          if (phoneRef.current?.serial && slotUsernameRef.current) {
             fetch(`/api/mobile/devices/${encodeURIComponent(phoneRef.current.serial)}/log-event`, {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ slotUsername, slotIdx, action: 'collision_prevented', detail: 'Collision Prevented' }),
+              body: JSON.stringify({ slotUsername: slotUsernameRef.current, slotIdx: currentSlotIdx(), slotId, action: 'collision_prevented', detail: 'Collision Prevented' }),
             }).catch(() => {});
           }
           onLog?.(`[HST-DBG] ${_dbgTag} — collision detected; queued, waiting for rest window`);
         };
         let lease: CollisionLease;
         try {
-          lease = await requestSlot(slotIdx, hstTurnAt, onQueued, "hst-ui", _dbgTag, manualCollisionOverride);
+          lease = await requestSlot(liveSlotIdx, hstTurnAt, onQueued, "hst-ui", _dbgTag, manualCollisionOverride, slotId);
         } catch (error: any) {
           srvLog(`${_dbgTag} — collision-preventer threw (name=${error?.name ?? "Error"}, message=${error?.message ?? String(error)})`);
           throw error;
@@ -6019,7 +6024,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
       } catch {
         // Log presentation must never prevent an automation cycle.
       }
-      if (requestSlot && slotIdx !== undefined) {
+      if (requestSlot && slotIdxRef.current !== undefined) {
         onLog?.(`[HST-DBG] ${_dbgTag} — slot acquired (collisionPrevented=${collisionPrevented}, manualOverride=${manualCollisionOverride})`);
       }
       const s = settingsRef.current;
@@ -6276,8 +6281,8 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
              shareReelProcessedLinks: s.shareReelProcessedLinks,
             shuffleToolOrder: s.shuffleToolOrder,
             dismissDirection: s.dismissDirection,
-            slotUsername: slotUsername ?? "",
-            slotIdx: slotIdx ?? 0,
+            slotUsername: slotUsernameRef.current ?? "",
+            slotIdx: currentSlotIdx(),
           }),
         });
         const body = await r.json().catch(() => null);
@@ -6325,15 +6330,15 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             retryBusy = true;
             onLog?.("Cycle deferred — server cycle already in progress, will retry shortly");
           } else if (body?.deviceUnavailable) {
-            const acctTag = slotUsername ? `@${slotUsername} — ` : "";
+            const acctTag = slotUsernameRef.current ? `@${slotUsernameRef.current} — ` : "";
             onLog?.(`${acctTag}Cycle stopped — ${body?.error ?? "device disconnected"}. Reconnect the device before retrying.`);
           } else {
-            const acctTag = slotUsername ? `@${slotUsername} — ` : "";
+            const acctTag = slotUsernameRef.current ? `@${slotUsernameRef.current} — ` : "";
             onLog?.(`${acctTag}Cycle failed — ${body?.error ?? r.status}${body?.steps?.length ? ` (reached: ${body.steps.join(", ")})` : ""}`);
           }
         } else {
           {
-            const acctTag = slotUsername ? `@${slotUsername} — ` : "";
+            const acctTag = slotUsernameRef.current ? `@${slotUsernameRef.current} — ` : "";
             const parts: string[] = [];
             if (body.likes)          parts.push(`${body.likes} liked`);
             if (body.storiesWatched) parts.push(`${body.storiesWatched} stories`);
@@ -6359,12 +6364,12 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         }
       } catch (e: any) {
         if ((e as any)?.name === "AbortError") {
-          const acctTag = slotUsername ? `@${slotUsername} — ` : "";
+          const acctTag = slotUsernameRef.current ? `@${slotUsernameRef.current} — ` : "";
           srvLog(`${_dbgTag} — cycle fetch aborted (message=${e?.message ?? "AbortError"})`);
           onLog?.(`${acctTag}Cycle aborted — toggle turned off`);
           return;
         }
-        const acctTag = slotUsername ? `@${slotUsername} — ` : "";
+        const acctTag = slotUsernameRef.current ? `@${slotUsernameRef.current} — ` : "";
         srvLog(`${_dbgTag} — cycle fetch threw (name=${(e as any)?.name ?? "Error"}, message=${e?.message ?? "network error"})`);
         onLog?.(`[HST-DBG] ${_dbgTag} — fetch/cycle threw: name=${(e as any)?.name} message=${e?.message}`);
         onLog?.(`${acctTag}Cycle failed — ${e?.message ?? "network error"}`);
@@ -6413,7 +6418,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
     const wasManualToggleOn = manualToggleOnRef.current || forceImmediateToggle;
     manualToggleOnRef.current = false;
     forceImmediateToggleRef.current = false;
-    const _startTag = slotUsername ? `@${slotUsername}` : `slot${slotIdx ?? 0}`;
+    const _startTag = slotUsernameRef.current ? `@${slotUsernameRef.current}` : `slot${currentSlotIdx()}`;
     if (wasManualToggleOn) {
       srvLog(`${_startTag} — effect started, firing immediately (manual toggle-on)`);
       scheduleNext(0);
@@ -6438,7 +6443,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
 
     return () => {
       // ── DIAGNOSTIC ─────────────────────────────────────────────────────────
-      const _cleanTag = slotUsername ? `@${slotUsername}` : `slot${slotIdx ?? 0}`;
+      const _cleanTag = slotUsernameRef.current ? `@${slotUsernameRef.current}` : `slot${currentSlotIdx()}`;
       // A cleanup can run after a rapid off→on transition. The ref is only a
       // hint from the user action; the cleanup must also observe the state
       // captured by this effect as disabled. Otherwise a stale off marker can
@@ -6459,7 +6464,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
         // pending request so runCycle can exit without waiting for the
         // collision-rest timer. An already-running slot is left alone; its
         // abort/finally path owns the normal release and rest window.
-        if (slotIdx !== undefined) cancelQueuedSlot?.(slotIdx);
+        if (slotIdxRef.current !== undefined) cancelQueuedSlot?.(currentSlotIdx(), slotId);
         // Abort any in-flight cycle fetch.
         const ctrl = cycleAbortRef.current;
         const abortingId = cycleIdRef.current;
@@ -6740,11 +6745,13 @@ function useCollisionPreventer(serial: string | null) {
     source: CollisionSource = "hst-ui",
     owner = `slot${slotIdx}`,
     manualOverride = false,
+    slotId?: string,
   ): Promise<CollisionLease> => {
     if (!serial) return Promise.resolve({ id: "", collisionPrevented: false, manualOverride });
     return requestCollisionSlot(serial, slotIdx, readyAt, {
       source,
       owner,
+      slotId,
       onQueued,
       manualOverride,
     });
@@ -6754,8 +6761,8 @@ function useCollisionPreventer(serial: string | null) {
     if (serial) releaseCollisionSlot(serial, lease, skipRest);
   }, [serial]);
 
-  const cancelQueuedSlot = useCallback((slotIdx: number) => {
-    if (serial) cancelCollisionSlot(serial, slotIdx);
+  const cancelQueuedSlot = useCallback((slotIdx: number, slotId?: string) => {
+    if (serial) cancelCollisionSlot(serial, slotIdx, undefined, slotId);
   }, [serial]);
 
   const reset = useCallback(() => {
@@ -11344,6 +11351,7 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   // Mirror of each slot's live automation state (enabled / running / nextRunAt),
   // populated by SlotHumanSessionView via onAutomationState for display only.
   const [slotAutomationStates, setSlotAutomationStates] = useState<Record<number, SlotAutomationState>>({});
+  const slotIdsByIndexRef = useRef<string[]>([]);
   const [platformSavePendingIds, setPlatformSavePendingIds] = useState<Set<string>>(() => new Set());
   const handleSlotAutomationState = useCallback((slotIdx: number, state: SlotAutomationState) => {
     const navStarted = Number(sessionStorage.getItem("mobile_device_nav_started_at"));
@@ -11397,7 +11405,8 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
         const hasFutureExecution = typeof state.nextRunAt === "number"
           && state.nextRunAt > Date.now();
         if (hasFutureExecution && !state.running) continue;
-        const key = `${phone.serial}:${slotIdx}`;
+        const slotId = slotIdsByIndexRef.current[slotIdx];
+        const key = hstSlotKey(phone.serial, slotIdx, slotId);
         const timer = _hstTimers.get(key);
         if (timer !== undefined) {
           clearTimeout(timer);
@@ -11405,6 +11414,7 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
         }
         _hstStop.add(key);
         _hstNextRunAt.delete(key);
+        cancelCollisionSlot(phone.serial, slotIdx, undefined, slotId);
       }
       resetCollision();
     };
@@ -11422,6 +11432,7 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
   );
   const slotsRef = useRef<AccountSlot[]>(slots);
   slotsRef.current = slots;
+  slotIdsByIndexRef.current = slots.map(slot => slot.slotId);
   // A Trust Score template can be edited while this Phone Farm panel remains
   // mounted. Refresh every slot's effective settings after the save; the API
   // decides which slots are assigned to that template, and unassigned slots
@@ -11799,12 +11810,15 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
     const serial = phone?.serial;
     if (serial) {
       const deletedSlotId = slots[i]?.slotId;
+      retireHstSlot(serial, i, deletedSlotId);
       // Clear server-side slot-owned state before the shortened account list
       // can be persisted. Otherwise the save can race the cleanup and leave
       // TrustScore/HST settings available to the replacement slot.
       try {
-        const response = await fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/slots/${i}`, { method: "DELETE" });
-        if (!response.ok) throw new Error(`slot cleanup failed (${response.status})`);
+        const slotIdQuery = deletedSlotId ? `?slotId=${encodeURIComponent(deletedSlotId)}` : "";
+        const response = await fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/slots/${i}${slotIdQuery}`, { method: "DELETE" });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.ok) throw new Error(body?.error ?? `slot cleanup failed (${response.status})`);
       } catch (error) {
         console.error("Failed to clear deleted mobile account slot state", error);
       }
@@ -11817,8 +11831,18 @@ function AccountSettingsPanel({ phone, addLog, onSlotChange, initialSlot, onAnyE
     setShowEmailPassword(s => s.filter((_, idx) => idx !== i));
     setTotpCode(c => c.filter((_, idx) => idx !== i));
     setTotpError(e => e.filter((_, idx) => idx !== i));
-    // If the tool view for this slot was open, close it
-    setOpenSlotTool(prev => prev === i ? null : prev);
+    setSlotAutomationStates(previous => Object.fromEntries(
+      Object.entries(previous)
+        .filter(([idx]) => Number(idx) !== i)
+        .map(([idx, state]) => [Number(idx) > i ? Number(idx) - 1 : Number(idx), state]),
+    ));
+    setSlotRefreshKeys(previous => Object.fromEntries(
+      Object.entries(previous)
+        .filter(([idx]) => Number(idx) !== i)
+        .map(([idx, value]) => [Number(idx) > i ? Number(idx) - 1 : Number(idx), value]),
+    ));
+    // Close the deleted slot's tool view and keep later open views aligned.
+    setOpenSlotTool(prev => prev === i ? null : prev !== null && prev > i ? prev - 1 : prev);
   };
 
   const saveNotebookAs = async (content: string, slot: AccountSlot) => {
