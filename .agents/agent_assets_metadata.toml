@@ -1121,3 +1121,17 @@ mtime_ms = 1797977021706
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f9f9ddfe-6e2c-48e8-b6d5-4e0c0de1925c/e83449b5-f8be-4c89-a92d-f85d1b57f050"
 storage_version_token = "1797977030952652"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "STvhu99z8yd_UUQ8YZkgp"
+uri = "file://generated-artifacts/mass-snap-back-arrow-send-dispatch-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap Back-arrow fix"
+description = "API-only hotfix for the reported failure: excludes the sticky Back arrow from recipient candidates and dispatches calibrated Send when self/My AI appears after a recipient has been selected. Preserves exactly two Back presses."
+logical_id = "2805eff4-c639-4237-bd59-ac581639b8b3"
+content_hash = "sha256:c7c4ad031f3ef5281d96f9ee1f1905a0418ab01dd8233394c2631e921222b4db"
+size = 2079232
+mtime_ms = 1797977763398
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2805eff4-c639-4237-bd59-ac581639b8b3/8dab0cc6-8999-499d-9f06-ab5dec810071"
+storage_version_token = "1797977784560411"
+content_type = "application/octet-stream"

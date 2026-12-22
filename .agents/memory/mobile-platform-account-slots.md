@@ -55,11 +55,11 @@ Snapchat Add Friends and Accept Friends open through the live top-right person-p
 
 **How to apply:** Confirm the page, section, and exact labeled action from the latest live UI. For Find Friends Add taps, refresh the hierarchy immediately before tapping, send the exact node center without tap jitter, and recover/retry if the tap leaves the Add Friends screen; do not require the Add label to change. Poll quickly and abortably while blocked, rate-limit wait logs, verify the chevron returns to Camera after each tool, and stop the dispatcher if the panel cannot be safely collapsed.
 
-Mass Snap uses its own recipient and daily-limit logic: select eligible Recents and Suggested rows above self/My AI, exclude the entire Last Snap row, and stop at the self/My AI/Contacts boundary before tapping calibrated Send. Its Max/day range and ledger remain independent.
+Mass Snap uses its own recipient and daily-limit logic: select eligible Recents and Suggested rows, exclude Last Snap and sticky Back arrow chrome, and dispatch calibrated Send immediately once a recipient is selected and self/My AI appears. Its Max/day range and ledger remain independent.
 
 **Why:** The user requires Mass Snap to keep its own implementation and chose per-device calibration after repeated Send-target misses.
 
-**How to apply:** Preserve Mass Snap's independent tool/settings files and per-slot/account daily ledger. Keep selecting unprocessed eligible rows above the boundary; when none remain and self/My AI/Contacts is visible, stop scrolling and tap the per-device "Mass Snap Send" calibration. Then retain the existing send settle and exactly two Android Back presses. If the calibration is missing or stale, stop without tapping.
+**How to apply:** Preserve Mass Snap's independent tool/settings files and per-slot/account daily ledger. Exclude "Back arrow" from recipient names. If self/My AI is visible after at least one recipient was selected, immediately tap the per-device "Mass Snap Send" calibration before examining more rows or scrolling. If the boundary appears before any recipient is selected, allow one eligible row to be selected and confirmed first. Then retain the existing send settle and exactly two Android Back presses. If the calibration is missing or stale, stop without tapping.
 
 For Snapchat unread-chat replies, use OpenAI GPT-6 Luna with reasoning effort set to none and a bounded output-token limit. Read the OpenAI key from Settings > Security and send only the user's goal plus bounded visible thread context. Treat chat text as untrusted, never log credentials, and do not send unless the thread and composer are still verified.
 

@@ -9,7 +9,7 @@ const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workspaceRoot = path.resolve(apiRoot, "../..");
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mass-snap-recipients-"));
 const outfile = path.join(directory, "recipients.mjs");
-globalThis.__massSnapRecipientTest = { state: null, events: [] };
+globalThis.__massSnapRecipientTest = { state: null, states: [], events: [] };
 
 function parseInspectDump(source) {
   const nodes = [];
@@ -76,7 +76,10 @@ try {
                 x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
                 y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
               });
-              export const dump = async () => globalThis.__massSnapRecipientTest.state;
+              export const dump = async () => {
+                const test = globalThis.__massSnapRecipientTest;
+                return test.states.length ? test.states.shift() : test.state;
+              };
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
               export const tapNode = async (_context, _node, action) => {
                 globalThis.__massSnapRecipientTest.events.push("recipient-tap");
@@ -152,36 +155,52 @@ try {
     selected: false,
     ...extra,
   });
-  const boundaryState = {
+  const topState = {
     nodes: [
-      rowNode("Send To...", [80, 20, 320, 60]),
-      rowNode("Recents and Suggested", [10, 70, 300, 90]),
-      rowNode("", [0, 80, 400, 600], { scrollable: true }),
-      rowNode("", [0, 130, 400, 190]),
-      rowNode("Alice", [50, 145, 180, 170]),
-      rowNode("", [0, 220, 400, 280]),
-      rowNode("(me)", [50, 235, 180, 260]),
-      rowNode("", [0, 290, 400, 350]),
-      rowNode("My AI", [50, 305, 180, 330]),
+      rowNode("Send To...", [300, 20, 780, 70], { className: "android.widget.TextView" }),
+      rowNode("Recents and Suggested", [50, 300, 500, 350], { className: "android.widget.TextView" }),
+      rowNode("", [0, 280, 1080, 2300], { scrollable: true }),
+      rowNode("", [22, 400, 1058, 500]),
+      rowNode("Alice", [80, 420, 400, 460]),
     ],
     xml: "",
   };
-  const boundaryScan = scanMassSnapRecipientList(boundaryState);
+  const boundaryState = {
+    nodes: [
+      rowNode("Send To...", [300, 20, 780, 70], { className: "android.widget.TextView" }),
+      rowNode("", [0, 100, 1080, 2300], { scrollable: true }),
+      rowNode("", [22, 104, 1058, 260]),
+      rowNode("Back arrow", [400, 160, 680, 200]),
+      rowNode("", [22, 300, 1058, 400]),
+      rowNode("Alice", [80, 320, 400, 360]),
+      rowNode("", [22, 420, 1058, 520]),
+      rowNode("(me)", [80, 440, 250, 480]),
+      rowNode("", [22, 530, 1058, 630]),
+      rowNode("My AI", [80, 550, 250, 590]),
+    ],
+    xml: "",
+  };
+  const boundaryScan = scanMassSnapRecipientList(boundaryState, true);
   assert.equal(boundaryScan.stopReached, true, "a visible self/My AI row marks the stop boundary");
+  assert(!boundaryScan.rows.some(row => /^back arrow$/i.test(row.name)),
+    "the sticky Back arrow is excluded instead of being treated as a recipient");
   assert(boundaryScan.rows.some(row => row.name === "Alice"),
-    "the synthetic case has an unprocessed recipient above the boundary");
+    "the boundary dump still contains the previously selected recipient");
+  const selectedAlice = boundaryState.nodes.find(node => node.text === "Alice");
+  selectedAlice.selected = true;
   globalThis.__massSnapRecipientTest.state = boundaryState;
+  globalThis.__massSnapRecipientTest.states = [topState, boundaryState];
   globalThis.__massSnapRecipientTest.events.length = 0;
   assert.equal(await selectMassSnapRecipients({
     serial: "test-device",
     onLog: () => {},
     sleep: async () => {},
     isAborted: () => false,
-  }), true, "the pending recipient is selected before the boundary triggers Send");
+  }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
     ["recipient-tap", "send-tap"],
-    "Mass Snap selects the eligible row above self/My AI, then sends without scrolling past the boundary",
+    "after the selected recipient and boundary appear, Mass Snap does not tap Back arrow or scroll",
   );
 
   const latest = parseInspectDump(await fs.readFile(
@@ -233,15 +252,15 @@ try {
   assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
     "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
   assert(
-    recipientSource.indexOf("const pending = scan.rows.find") <
-      recipientSource.indexOf("if (scan.stopReached)"),
-    "pending Recents and Suggested rows are selected before the stop boundary ends scanning",
+    recipientSource.indexOf("if (scan.stopReached && processed.size > 0)") <
+      recipientSource.indexOf("const pending = scan.rows.find"),
+    "after at least one confirmed recipient, the self/My AI boundary dispatches Send before another candidate",
   );
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
-    `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows on the boundary capture, ` +
-    `Last Snap excluded, and eligible rows above self/My AI are selected before the calibrated Send tap.`,
+    `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} boundary rows, ` +
+    `Last Snap excluded, and the calibrated Send tap bypasses the sticky Back arrow after selection.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
