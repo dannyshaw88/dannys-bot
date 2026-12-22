@@ -1093,3 +1093,17 @@ mtime_ms = 1797975629774
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/23f4347c-9beb-4e71-88fc-5250243e51ef/7aa4ca42-eb32-4744-a570-aee223f4149d"
 storage_version_token = "1797975640840597"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "sk2lca6d8lLwAFpZ7D3Ur"
+uri = "file://generated-artifacts/mass-snap-restore-recipient-selection-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap recipient-selection restore"
+description = "API-only hotfix restoring the prior behavior: finish tapping eligible Recents and Suggested rows above the self/My AI boundary, then use the calibrated Send tap. Keeps exactly two Android Back presses."
+logical_id = "1be035da-2fca-4050-a10b-4a989077c548"
+content_hash = "sha256:a6a6f17bd14af13baaf10ef0f72bdc3e5b04520635d4dd411882d18513266d4c"
+size = 2079172
+mtime_ms = 1797976267267
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1be035da-2fca-4050-a10b-4a989077c548/4e46a3d1-7687-4b9c-ad8c-c92e196909f1"
+storage_version_token = "1797976286219877"
+content_type = "application/octet-stream"
