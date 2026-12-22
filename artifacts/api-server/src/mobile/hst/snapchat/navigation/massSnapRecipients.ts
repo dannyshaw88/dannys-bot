@@ -271,7 +271,9 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         `Mass Snap: selecting ${JSON.stringify(pending.name)} from Recents and Suggested at row center ` +
         `(${center(pending.node).x},${center(pending.node).y}), bounds=[${pending.bounds.join(",")}].`,
       );
-      if (!await tapNode(context, pending.node, `select Mass Snap recipient ${pending.name}`, 0, true, "Snapchat recipient row")) {
+      // Recipient selection leaves Send To open; confirm the selected state
+      // below instead of imposing the 5–7.5s page-navigation settle delay.
+      if (!await tapNode(context, pending.node, `select Mass Snap recipient ${pending.name}`, 0, true)) {
         return false;
       }
       processed.add(key);

@@ -105,6 +105,13 @@ try {
     ),
   ), "every candidate row stays above the Contacts section");
 
+  const recipientSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts"),
+    "utf8",
+  );
+  assert(!recipientSource.includes('"Snapchat recipient row"'),
+    "recipient selection does not wait through a full page-navigation settle");
+
   const massSnapSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),
     "utf8",
