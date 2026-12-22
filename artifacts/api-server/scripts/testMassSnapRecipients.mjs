@@ -203,6 +203,10 @@ try {
     path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),
     "utf8",
   );
+  assert.match(massSnapSource, /for \(let press = 1; press <= 2; press\+\+\)/,
+    "Mass Snap performs exactly two Android Back presses after sending");
+  assert.match(massSnapSource, /Android Back press \$\{press\}\/2/);
+  assert.doesNotMatch(massSnapSource, /Android Back three times|press <= 3; press\+\+/);
   assert(!/from\s+["'][^"']*uploadSnap/i.test(massSnapSource),
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),

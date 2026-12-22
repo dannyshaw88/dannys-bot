@@ -1065,3 +1065,31 @@ mtime_ms = 1797972656704
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c8d512c5-af24-42bb-b0a0-d851a7f416d8/75723899-8001-4780-a678-d5601c99d1ba"
 storage_version_token = "1797972669877954"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "HCNvpXyxIPCDjPSROfhCJ"
+uri = "file://generated-artifacts/mass-snap-stop-at-me-my-ai-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap boundary hotfix"
+description = "API-only hotfix: Mass Snap now stops selecting and scrolling as soon as self or My AI appears, then taps the saved Mass Snap Send calibration."
+logical_id = "0c5f7ade-48f4-4504-9e52-6eab4c09269d"
+content_hash = "sha256:0914b69833e6ef5b982e4b88e921c5d508c5fed1ac6a6d4ac17aeaf979574dd2"
+size = 2079104
+mtime_ms = 1797975521935
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/0c5f7ade-48f4-4504-9e52-6eab4c09269d/b1a5adc9-f7ca-44ae-a795-e0e1de0fefb7"
+storage_version_token = "1797975548066171"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3VCOyv1h0zra_E2MMyKoZ"
+uri = "file://generated-artifacts/mass-snap-two-back-taps-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap two-Back hotfix"
+description = "API-only hotfix: after the calibrated Send tap settles, Mass Snap sends exactly two Android Back key events."
+logical_id = "23f4347c-9beb-4e71-88fc-5250243e51ef"
+content_hash = "sha256:5d9fa39ae89bf3f918c29f04f70a90e26add272cdce3f1b1fa87bd75aab75499"
+size = 2079101
+mtime_ms = 1797975629774
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/23f4347c-9beb-4e71-88fc-5250243e51ef/7aa4ca42-eb32-4744-a570-aee223f4149d"
+storage_version_token = "1797975640840597"
+content_type = "application/octet-stream"

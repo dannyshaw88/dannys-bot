@@ -191,15 +191,15 @@ async function sendMassSnapToRecipients(context: SnapchatContext): Promise<boole
 }
 
 async function returnFromSentMassSnap(context: SnapchatContext): Promise<void> {
-  context.onLog("Mass Snap: allowing Send to settle, then pressing Android Back three times with pauses.");
-  for (let press = 1; press <= 3; press++) {
+  context.onLog("Mass Snap: allowing Send to settle, then pressing Android Back twice with a pause.");
+  for (let press = 1; press <= 2; press++) {
     try {
       await android.keyevent(context.serial, 4);
-      context.onLog(`Mass Snap: Android Back press ${press}/3 sent.`);
+      context.onLog(`Mass Snap: Android Back press ${press}/2 sent.`);
     } catch (error) {
-      context.onLog(`Mass Snap: Android Back press ${press}/3 failed (${error instanceof Error ? error.message : "unknown error"}).`);
+      context.onLog(`Mass Snap: Android Back press ${press}/2 failed (${error instanceof Error ? error.message : "unknown error"}).`);
     }
-    if (press < 3) await context.sleep(2_500, "exact");
+    if (press < 2) await context.sleep(2_500, "exact");
     else await context.sleep(2_000, "exact");
   }
 }
