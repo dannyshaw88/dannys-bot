@@ -153,6 +153,10 @@ function visibleConversation(
   headerBottom = 0,
 ): string[] {
   const excluded = /^(send|chat|call|video|audio|camera|back|more|typing|delivered|opened|seen|unread|new snap|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|message|me|you|you sent|sent by you)$/i;
+  const excludedNodeMarkers = [
+    "AddFriendButton.onRenderUpsells.Snap",
+    "AddFriendButton.onRenderUpsells.Snap.container",
+  ];
   const seen = new Set<string>();
   const hasMutualFriendsPrompt = nodes.some(node =>
     isSnapchatMutualFriendsNoticeText(`${node.text} ${node.desc}`),
@@ -190,7 +194,11 @@ function visibleConversation(
   return nodes
     .filter(node => {
       const labels = [node.text, node.desc].map(label => label.trim()).filter(Boolean);
-      return !labels.some(isSnapchatFriendAddedNoticeText) &&
+      const nodeMetadata = [node.text, node.desc, node.resourceId, node.className];
+      return !nodeMetadata.some(value =>
+        excludedNodeMarkers.some(marker => value.includes(marker)),
+      ) &&
+        !labels.some(isSnapchatFriendAddedNoticeText) &&
         !isFriendNoticeAction(node) &&
         !(hasMutualFriendsPrompt && labels.some(label =>
           isSnapchatMutualFriendsNoticeText(label) || /^do you know them\??$/i.test(label),

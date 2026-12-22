@@ -995,3 +995,17 @@ mtime_ms = 1797934688381
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f7eef76a-4526-4199-a974-1708905f298e/0202de18-fa34-43ba-b062-8840bbd53ceb"
 storage_version_token = "1797934700567905"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "dUGwLdTASbA4KwzWqq5lp"
+uri = "file://generated-artifacts/snapchat-chat-node-filter-hot-patch.zip"
+type = "unspecified"
+title = "Snapchat chat-node filter hot patch"
+description = "Windows API hot patch that excludes both supplied AddFriendButton.onRenderUpsells.Snap node wrappers from Luna's chat transcript."
+logical_id = "1c672a8b-4f9e-4487-a21f-196fbbe67c51"
+content_hash = "sha256:8e53c0e6d81f13884da1cb783dc12e6b0c8093e852751cd211bccf78b784029b"
+size = 2067505
+mtime_ms = 1797936690277
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1c672a8b-4f9e-4487-a21f-196fbbe67c51/3991a3d9-a812-44bf-bb7c-0e080493599b"
+storage_version_token = "1797936703040727"
+content_type = "application/octet-stream"
