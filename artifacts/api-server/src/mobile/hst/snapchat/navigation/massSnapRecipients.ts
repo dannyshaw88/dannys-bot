@@ -68,6 +68,33 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     (matchingSectionText(node, /^we will send your contact this link\b/i) &&
       !/TextView/i.test(node.className) && node.bounds[1] > listContentTop),
   );
+  const lastSnapRowBounds = new Set(
+    state.nodes
+      .filter(node =>
+        isSnapchatNode(node) &&
+        matchingSectionText(node, /^last snap$/i) &&
+        center(node).y > listContentTop,
+      )
+      .map(lastSnap => {
+        const point = center(lastSnap);
+        const row = state.nodes
+          .filter(node => {
+            if (!isSnapchatNode(node) || node === lastSnap || /(?:TextView|javaClass|EditText)/i.test(node.className)) {
+              return false;
+            }
+            const width = node.bounds[2] - node.bounds[0];
+            const height = node.bounds[3] - node.bounds[1];
+            return width > 0 && height >= 50 && height <= 240 &&
+              width >= (scrollNode ? scrollNode.bounds[2] - scrollNode.bounds[0] : 1) * 0.65 &&
+              isSamePointInside(node, point);
+          })
+          .sort((a, b) =>
+            ((a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])) -
+            ((b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])),
+          )[0];
+        return (row ?? lastSnap).bounds.join(",");
+      }),
+  );
   const sentinelRowTops = sentinelNodes.map(sentinel => {
     const point = center(sentinel);
     const rowParents = state.nodes.filter(node => {
@@ -97,6 +124,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
         !/^recents and suggested$/i.test(text) &&
         !/^contacts$/i.test(text) &&
         !/^we will send your contact this link\b/i.test(text) &&
+        !/^last snap$/i.test(text) &&
         !/^my ai$/i.test(text) &&
         !/\(\s*me\s*\)$/i.test(text) &&
         y > (recentsHeading?.bounds[3] ?? listContentTop) &&
@@ -121,6 +149,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       const row = rowContainers[0];
       const bounds = row?.bounds ?? label.bounds;
       if (bounds[1] >= stopY) continue;
+      if (lastSnapRowBounds.has(bounds.join(","))) continue;
       const key = bounds.join(",");
       const entry = grouped.get(key) ?? { bounds, labels: [], row: row ?? label };
       entry.labels.push(label);
@@ -188,6 +217,35 @@ function listStateLooksLikeSendTo(state: UiState): boolean {
     isSnapchatNode(node) &&
     matchingSectionText(node, /^recents and suggested$/i),
   );
+}
+
+export function findMassSnapSendChevron(
+  state: UiState,
+): { point: { x: number; y: number }; bounds: [number, number, number, number] } | null {
+  const footer = state.nodes.find(node =>
+    isSnapchatNode(node) && shortResourceId(node) === "send_to_confirmation_bar",
+  );
+  const send = state.nodes.find(node =>
+    isSnapchatNode(node) &&
+    node.visibleToUser !== false &&
+    node.clickable &&
+    shortResourceId(node) === "send_to_send_button" &&
+    /^send$/i.test(node.desc.trim() || node.text.trim()),
+  );
+  if (!footer || !send) return null;
+
+  const point = center(send);
+  const footerWidth = footer.bounds[2] - footer.bounds[0];
+  const footerHeight = footer.bounds[3] - footer.bounds[1];
+  const insideFooter =
+    point.x >= footer.bounds[0] && point.x <= footer.bounds[2] &&
+    point.y >= footer.bounds[1] && point.y <= footer.bounds[3];
+  const bottomRight =
+    point.x >= footer.bounds[0] + footerWidth * 0.75 &&
+    point.y >= footer.bounds[1] + footerHeight * 0.5;
+  return insideFooter && bottomRight
+    ? { point, bounds: send.bounds }
+    : null;
 }
 
 function scanSignature(scan: RecipientListScan): string {
@@ -326,17 +384,19 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
     return false;
   }
-  const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-  const sendX = Math.round(screenWidth * 0.92);
-  const sendY = Math.round(screenHeight * 0.9);
+  const sendTarget = findMassSnapSendChevron(await dump(context.serial));
+  if (!sendTarget) {
+    context.onLog("Mass Snap stopped: Snapchat's live bottom-right Send chevron was not exposed after recipient selection.");
+    return false;
+  }
   context.onLog(
-    `Mass Snap: ${processed.size} recipient(s) selected; tapping the bottom-right Send chevron ` +
-    `at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`,
+    `Mass Snap: ${processed.size} recipient(s) selected; tapping the live bottom-right Send chevron ` +
+    `at (${sendTarget.point.x},${sendTarget.point.y}), bounds=[${sendTarget.bounds.join(",")}].`,
   );
   await android.tap(
     context.serial,
-    sendX,
-    sendY,
+    sendTarget.point.x,
+    sendTarget.point.y,
     "bot",
     "Snapchat: send to selected Mass Snap recipients with the bottom-right chevron",
     "automation",

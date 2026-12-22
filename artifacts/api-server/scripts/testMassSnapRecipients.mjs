@@ -76,7 +76,10 @@ try {
       },
     }],
   });
-  const { scanMassSnapRecipientList } = await import(pathToFileURL(outfile).href);
+  const {
+    findMassSnapSendChevron,
+    scanMassSnapRecipientList,
+  } = await import(pathToFileURL(outfile).href);
   const first = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797965810568_1797966042942.txt"),
     "utf8",
@@ -124,6 +127,23 @@ try {
     "Android SystemUI status text is not treated as a Snapchat recipient",
   );
 
+  const latest = parseInspectDump(await fs.readFile(
+    path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797972390577_1797972432018.txt"),
+    "utf8",
+  ));
+  const latestScan = scanMassSnapRecipientList(latest);
+  assert.equal(latestScan.sectionVisible, true, "the latest capture confirms Recents and Suggested");
+  assert(!latestScan.rows.some(row =>
+    /^last snap$/i.test(row.name) || /Joshyy 32 Derby Ends.*Keiran.*Birkey252/i.test(row.name),
+  ), "the Last Snap history row and its combined subtitle are never tapped");
+  assert(latestScan.rows.some(row => /^keiran$/i.test(row.name)),
+    "skipping Last Snap does not skip the next real recipient");
+  const sendTarget = findMassSnapSendChevron(latest);
+  assert(sendTarget, "the exact live Send chevron is recognized in the latest Inspect capture");
+  assert.deepEqual(sendTarget.point, { x: 1003, y: 2194 },
+    "Mass Snap taps the live Send node center rather than screen-relative coordinates");
+  assert.deepEqual(sendTarget.bounds, [947, 2139, 1058, 2248]);
+
   const recipientSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts"),
     "utf8",
@@ -135,26 +155,21 @@ try {
     path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),
     "utf8",
   );
-  const uploadSnapSource = await fs.readFile(
-    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"),
-    "utf8",
-  );
   assert(!/from\s+["'][^"']*uploadSnap/i.test(massSnapSource),
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
     "Mass Snap does not use the Story audience selector");
-  const bottomRightSendTarget =
-    /const sendX = Math\.round\(screenWidth \* 0\.92\);[\s\S]{0,120}const sendY = Math\.round\(screenHeight \* 0\.9\);/;
-  assert.match(uploadSnapSource, bottomRightSendTarget,
-    "Upload a Snap uses its established bottom-right send target");
-  assert.match(recipientSource, bottomRightSendTarget,
-    "Mass Snap uses the same bottom-right send target as Upload a Snap");
-  assert.match(recipientSource, /sendX,\s*sendY,[\s\S]{0,260}\{\s*exact:\s*true\s*\}/,
-    "Mass Snap sends one exact tap at the shared bottom-right target");
+  assert.match(recipientSource, /shortResourceId\(node\) === "send_to_send_button"/,
+    "Mass Snap finds Snapchat's live Send chevron by resource ID");
+  assert.match(recipientSource, /const point = center\(send\)/,
+    "Mass Snap targets the center of the live Send chevron bounds");
+  assert.match(recipientSource, /point\.y >= footer\.bounds\[1\] \+ footerHeight \* 0\.5/,
+    "Mass Snap rejects any send node that is not in the bottom-right footer area");
 
   console.log(
-    `PASS: parsed both attached Snapchat Inspect captures; ` +
-    `${firstScan.rows.length} initial eligible rows and ${secondScan.rows.length} rows before the stop boundary.`,
+    `PASS: parsed all attached Snapchat Inspect captures; ` +
+    `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows before the stop boundary, ` +
+    `Last Snap excluded, and the live chevron center confirmed.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });

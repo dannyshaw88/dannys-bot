@@ -1051,3 +1051,17 @@ mtime_ms = 1797972051525
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fc72661a-0057-408a-95ed-8f564f0ef018/64332903-d8ae-4300-9501-575bf2cc11db"
 storage_version_token = "1797972058248730"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Vz3YD3s1vs3KYGnG9SFdH"
+uri = "file://generated-artifacts/mass-snap-live-chevron-last-snap-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap live-chevron fix"
+description = "Windows API hotfix with live chevron-bound tapping and Last Snap row exclusion. Contains only index.mjs."
+logical_id = "c8d512c5-af24-42bb-b0a0-d851a7f416d8"
+content_hash = "sha256:46368d3489fc4f42d781abb156121bf046dd9147cc30dd36f320678af79002de"
+size = 2078316
+mtime_ms = 1797972656704
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c8d512c5-af24-42bb-b0a0-d851a7f416d8/75723899-8001-4780-a678-d5601c99d1ba"
+storage_version_token = "1797972669877954"
+content_type = "application/octet-stream"
