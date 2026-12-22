@@ -203,13 +203,8 @@ try {
   }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    ["recipient-tap", "send-tap"],
-    "Mass Snap selects every eligible row before self/My AI, then sends without tapping Back arrow or scrolling",
-  );
-  assert.deepEqual(
-    globalThis.__massSnapRecipientTest.events,
     ["recipient-tap", "recipient-tap", "recipient-tap", "send-tap"],
-    "all three eligible recipients above the self/My AI boundary are selected before Send",
+    "all eligible rows above self/My AI are selected before Send, with no Back-arrow tap or scroll",
   );
 
   const latest = parseInspectDump(await fs.readFile(

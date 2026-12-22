@@ -1135,3 +1135,17 @@ mtime_ms = 1797977763398
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2805eff4-c639-4237-bd59-ac581639b8b3/8dab0cc6-8999-499d-9f06-ab5dec810071"
 storage_version_token = "1797977784560411"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "IH10BkjvTGoafXw9H_i7m"
+uri = "file://generated-artifacts/mass-snap-select-all-before-send-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap select-all hotfix"
+description = "API-only hotfix: selects every eligible visible recipient before the self/My AI boundary, then uses the calibrated Mass Snap Send tap. Keeps the sticky Back arrow excluded and preserves exactly two Android Back presses."
+logical_id = "061b6431-40b0-4e57-934e-d78309bc3773"
+content_hash = "sha256:fc2fa13f1adc4dd0b6900f028c30758b3a19f6e9a5c81af13ae300ee4f51c824"
+size = 2079204
+mtime_ms = 1797978531522
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/061b6431-40b0-4e57-934e-d78309bc3773/999c848d-4aef-41e7-bbc7-9ca59586c5d7"
+storage_version_token = "1797978597927418"
+content_type = "application/octet-stream"
