@@ -326,24 +326,21 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
     return false;
   }
-  const current = await dump(context.serial);
-  const send = current.nodes.find(node =>
-    isSnapchatNode(node) &&
-    node.visibleToUser !== false &&
-    node.clickable &&
-    shortResourceId(node) === "send_to_send_button" &&
-    /^send$/i.test(node.desc.trim() || node.text.trim()),
-  );
-  if (!send) {
-    context.onLog("Mass Snap stopped: the live blue Send chevron was not exposed after recipient selection.");
-    return false;
-  }
+  const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+  const sendX = Math.round(screenWidth * 0.92);
+  const sendY = Math.round(screenHeight * 0.9);
   context.onLog(
-    `Mass Snap: ${processed.size} recipient(s) selected; tapping the live Send chevron at ` +
-    `(${center(send).x},${center(send).y}).`,
+    `Mass Snap: ${processed.size} recipient(s) selected; tapping the bottom-right Send chevron ` +
+    `at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}.`,
   );
-  if (!await tapNode(context, send, "send the Mass Snap to selected recipients", 0, true, "Snapchat Mass Snap send")) {
-    return false;
-  }
+  await android.tap(
+    context.serial,
+    sendX,
+    sendY,
+    "bot",
+    "Snapchat: send to selected Mass Snap recipients with the bottom-right chevron",
+    "automation",
+    { exact: true },
+  );
   return true;
 }

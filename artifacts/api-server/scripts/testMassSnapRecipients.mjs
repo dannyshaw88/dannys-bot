@@ -135,10 +135,22 @@ try {
     path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),
     "utf8",
   );
+  const uploadSnapSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"),
+    "utf8",
+  );
   assert(!/from\s+["'][^"']*uploadSnap/i.test(massSnapSource),
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
     "Mass Snap does not use the Story audience selector");
+  const bottomRightSendTarget =
+    /const sendX = Math\.round\(screenWidth \* 0\.92\);[\s\S]{0,120}const sendY = Math\.round\(screenHeight \* 0\.9\);/;
+  assert.match(uploadSnapSource, bottomRightSendTarget,
+    "Upload a Snap uses its established bottom-right send target");
+  assert.match(recipientSource, bottomRightSendTarget,
+    "Mass Snap uses the same bottom-right send target as Upload a Snap");
+  assert.match(recipientSource, /sendX,\s*sendY,[\s\S]{0,260}\{\s*exact:\s*true\s*\}/,
+    "Mass Snap sends one exact tap at the shared bottom-right target");
 
   console.log(
     `PASS: parsed both attached Snapchat Inspect captures; ` +
