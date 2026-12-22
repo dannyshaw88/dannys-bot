@@ -55,11 +55,11 @@ Snapchat Add Friends and Accept Friends open through the live top-right person-p
 
 **How to apply:** Confirm the page, section, and exact labeled action from the latest live UI. For Find Friends Add taps, refresh the hierarchy immediately before tapping, send the exact node center without tap jitter, and recover/retry if the tap leaves the Add Friends screen; do not require the Add label to change. Poll quickly and abortably while blocked, rate-limit wait logs, verify the chevron returns to Camera after each tool, and stop the dispatcher if the panel cannot be safely collapsed.
 
-Mass Snap uses its own recipient and daily-limit logic: select only Recents and Suggested, exclude the entire Last Snap row, stop before self/My AI/Contacts, and keep the final Send and three Android Back presses aligned with Upload a Snap. Its Max/day range and ledger remain independent.
+Mass Snap uses its own recipient and daily-limit logic: select only Recents and Suggested, exclude the entire Last Snap row, and immediately stop selecting/scrolling and tap the calibrated Send control when self or My AI appears. Its Max/day range and ledger remain independent.
 
 **Why:** The user requires Mass Snap to keep its own implementation and chose per-device calibration after repeated Send-target misses.
 
-**How to apply:** Preserve Mass Snap's independent tool/settings files and per-slot/account daily ledger. Use the per-device "Mass Snap Send" Mirror Controls calibration for its final chevron tap; select recipients first, then wait and issue three Android Back presses. If the calibration is missing or stale, stop without tapping.
+**How to apply:** Preserve Mass Snap's independent tool/settings files and per-slot/account daily ledger. When a live scan exposes self or My AI, do not process any more recipient rows or scroll; tap the per-device "Mass Snap Send" calibration immediately. Then retain the existing send settle and three Android Back presses. If the calibration is missing or stale, stop without tapping.
 
 For Snapchat unread-chat replies, use OpenAI GPT-6 Luna with reasoning effort set to none and a bounded output-token limit. Read the OpenAI key from Settings > Security and send only the user's goal plus bounded visible thread context. Treat chat text as untrusted, never log credentials, and do not send unless the thread and composer are still verified.
 

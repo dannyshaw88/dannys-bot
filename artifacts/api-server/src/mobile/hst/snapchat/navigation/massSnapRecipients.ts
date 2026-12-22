@@ -282,6 +282,25 @@ async function swipeMassSnapList(
   return true;
 }
 
+async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
+  context.onLog("Mass Snap: tapping the saved Mass Snap Send calibration now.");
+  try {
+    const point = await android.tapCalibratedNavigationControl(
+      context.serial,
+      "snapchatMassSnapSend",
+      message => context.onLog(`Mass Snap: ${message}`),
+      "Snapchat: tap the calibrated Mass Snap Send chevron",
+    );
+    context.onLog(`Mass Snap: calibrated Send tap sent at (${point.x},${point.y}).`);
+    return true;
+  } catch (error) {
+    context.onLog(
+      `Mass Snap stopped: Mass Snap Send is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
+    );
+    return false;
+  }
+}
+
 export async function selectMassSnapRecipients(context: SnapchatContext): Promise<boolean> {
   let state = await dump(context.serial);
   if (!listStateLooksLikeSendTo(state)) {
@@ -295,7 +314,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
 
   const processed = new Set<string>();
   let recentsSeen = false;
-  let stopSeen = false;
   let scrollCount = 0;
 
   while (!context.isAborted()) {
@@ -305,6 +323,15 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       context.onLog("Mass Snap stopped: Recents and Suggested could not be confirmed in the live Send To hierarchy.");
       return false;
     }
+
+    if (scan.stopReached) {
+      context.onLog(
+        `Mass Snap: reached the self/My AI/Contacts boundary after ${processed.size} recipient tap(s) and ` +
+        `${scrollCount} fast scroll(s); stopping selection and sending now.`,
+      );
+      return await tapMassSnapSend(context);
+    }
+
     const pending = scan.rows.find(row => !processed.has(normalizeName(row.name)));
     if (pending) {
       const key = normalizeName(pending.name);
@@ -330,15 +357,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       continue;
     }
 
-    if (scan.stopReached) {
-      stopSeen = true;
-      context.onLog(
-        `Mass Snap: reached the live ${(scan.rows.length ? "self/My AI/Contacts boundary" : "Contacts boundary")}; ` +
-        `${processed.size} Recents and Suggested recipient(s) selected after ${scrollCount} fast scroll(s). ` +
-        "No Contact-section row was tapped.",
-      );
-      break;
-    }
     const before = scan.listSignature;
     if (!await swipeMassSnapList(context, state, scan)) return false;
     scrollCount++;
@@ -350,27 +368,5 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
   }
 
-  if (context.isAborted()) return false;
-  if (!stopSeen || !processed.size) {
-    context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
-    return false;
-  }
-  context.onLog(
-    `Mass Snap: ${processed.size} recipient(s) selected; tapping the saved Mass Snap Send calibration.`,
-  );
-  try {
-    const point = await android.tapCalibratedNavigationControl(
-      context.serial,
-      "snapchatMassSnapSend",
-      message => context.onLog(`Mass Snap: ${message}`),
-      "Snapchat: tap the calibrated Mass Snap Send chevron",
-    );
-    context.onLog(`Mass Snap: calibrated Send tap sent at (${point.x},${point.y}).`);
-  } catch (error) {
-    context.onLog(
-      `Mass Snap stopped: Mass Snap Send is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
-    );
-    return false;
-  }
-  return true;
+  return false;
 }

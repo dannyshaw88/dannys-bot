@@ -9,6 +9,7 @@ const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workspaceRoot = path.resolve(apiRoot, "../..");
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mass-snap-recipients-"));
 const outfile = path.join(directory, "recipients.mjs");
+globalThis.__massSnapRecipientTest = { state: null, events: [] };
 
 function parseInspectDump(source) {
   const nodes = [];
@@ -62,21 +63,31 @@ try {
         builder.onLoad({ filter: /.*/, namespace: "mass-snap-recipients-test" }, ({ path: importPath }) => ({
           loader: "js",
           contents: importPath === "android"
-            ? "export const swipe = async () => {}; export const tap = async () => {};"
+            ? `
+              export const swipe = async () => globalThis.__massSnapRecipientTest.events.push("swipe");
+              export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
+              export const tapCalibratedNavigationControl = async () => {
+                globalThis.__massSnapRecipientTest.events.push("send-tap");
+                return { x: 390, y: 580 };
+              };
+            `
             : `
               export const center = node => ({
                 x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
                 y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
               });
-              export const dump = async () => ({ nodes: [], xml: "" });
+              export const dump = async () => globalThis.__massSnapRecipientTest.state;
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
-              export const tapNode = async () => true;
+              export const tapNode = async () => {
+                globalThis.__massSnapRecipientTest.events.push("recipient-tap");
+                return true;
+              };
             `,
         }));
       },
     }],
   });
-  const { scanMassSnapRecipientList } = await import(pathToFileURL(outfile).href);
+  const { scanMassSnapRecipientList, selectMassSnapRecipients } = await import(pathToFileURL(outfile).href);
   const first = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797965810568_1797966042942.txt"),
     "utf8",
@@ -124,6 +135,52 @@ try {
     "Android SystemUI status text is not treated as a Snapchat recipient",
   );
 
+  const rowNode = (text, bounds, extra = {}) => ({
+    text,
+    desc: "",
+    resourceId: "",
+    className: "android.view.ViewGroup",
+    packageName: "com.snapchat.android",
+    bounds,
+    clickable: true,
+    focusable: false,
+    scrollable: false,
+    visibleToUser: true,
+    selected: false,
+    ...extra,
+  });
+  const boundaryState = {
+    nodes: [
+      rowNode("Send To...", [80, 20, 320, 60]),
+      rowNode("Recents and Suggested", [10, 70, 300, 90]),
+      rowNode("", [0, 80, 400, 600], { scrollable: true }),
+      rowNode("", [0, 130, 400, 190]),
+      rowNode("Alice", [50, 145, 180, 170]),
+      rowNode("", [0, 220, 400, 280]),
+      rowNode("(me)", [50, 235, 180, 260]),
+      rowNode("", [0, 290, 400, 350]),
+      rowNode("My AI", [50, 305, 180, 330]),
+    ],
+    xml: "",
+  };
+  const boundaryScan = scanMassSnapRecipientList(boundaryState);
+  assert.equal(boundaryScan.stopReached, true, "a visible self/My AI row marks the stop boundary");
+  assert(boundaryScan.rows.some(row => row.name === "Alice"),
+    "the synthetic case has an unprocessed recipient above the boundary");
+  globalThis.__massSnapRecipientTest.state = boundaryState;
+  globalThis.__massSnapRecipientTest.events.length = 0;
+  assert.equal(await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: () => {},
+    sleep: async () => {},
+    isAborted: () => false,
+  }), true, "the boundary immediately triggers the calibrated Send tap");
+  assert.deepEqual(
+    globalThis.__massSnapRecipientTest.events,
+    ["send-tap"],
+    "after discovering self/My AI, Mass Snap does not tap another row or scroll before Send",
+  );
+
   const latest = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797972390577_1797972432018.txt"),
     "utf8",
@@ -169,15 +226,15 @@ try {
   assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
     "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
   assert(
-    recipientSource.indexOf("if (!stopSeen || !processed.size)") <
-      recipientSource.indexOf("tapping the saved Mass Snap Send calibration"),
-    "Mass Snap taps Send only after the recipient list boundary is confirmed",
+    recipientSource.indexOf("if (scan.stopReached)") <
+      recipientSource.indexOf("const pending = scan.rows.find"),
+    "the self/My AI boundary takes priority over pending recipient rows",
   );
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
-    `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows before the stop boundary, ` +
-    `Last Snap excluded, and the final Send uses the per-device Mirror Controls calibration.`,
+    `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows on the boundary capture, ` +
+    `Last Snap excluded, and self/My AI immediately trigger the calibrated Send tap.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
