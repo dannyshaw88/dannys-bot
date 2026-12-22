@@ -125,6 +125,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
         !/^contacts$/i.test(text) &&
         !/^we will send your contact this link\b/i.test(text) &&
         !/^last snap$/i.test(text) &&
+        !/^back(?:\s+arrow)?$/i.test(text) &&
         !/^my ai$/i.test(text) &&
         !/\(\s*me\s*\)$/i.test(text) &&
         y > (recentsHeading?.bounds[3] ?? listContentTop) &&
@@ -323,6 +324,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     if (!recentsSeen) {
       context.onLog("Mass Snap stopped: Recents and Suggested could not be confirmed in the live Send To hierarchy.");
       return false;
+    }
+
+    if (scan.stopReached && processed.size > 0) {
+      context.onLog(
+        `Mass Snap: self/My AI boundary reached after ${processed.size} recipient(s); dispatching the calibrated Send tap now.`,
+      );
+      return await tapMassSnapSend(context);
     }
 
     const pending = scan.rows.find(row => !processed.has(normalizeName(row.name)));
