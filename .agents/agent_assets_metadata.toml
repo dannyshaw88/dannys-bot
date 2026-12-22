@@ -1037,3 +1037,17 @@ mtime_ms = 1797971569569
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b4ba4e49-5f7c-4e14-82a7-e344d5ddf259/f0dbe71e-1231-407f-9541-18021a0f6548"
 storage_version_token = "1797971592666781"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "tVvDBgKvByCJNNuVFXIbp"
+uri = "file://generated-artifacts/mass-snap-bottom-right-chevron-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap bottom-right chevron hotfix"
+description = "Windows API hotfix archive containing only the replacement index.mjs bundle."
+logical_id = "fc72661a-0057-408a-95ed-8f564f0ef018"
+content_hash = "sha256:8b060fbc35fb1de142c2a2615e3b1f421d29bb97631b64b14a38baa7d2ff46b9"
+size = 2077956
+mtime_ms = 1797972051525
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fc72661a-0057-408a-95ed-8f564f0ef018/64332903-d8ae-4300-9501-575bf2cc11db"
+storage_version_token = "1797972058248730"
+content_type = "application/octet-stream"
