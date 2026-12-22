@@ -326,13 +326,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return false;
     }
 
-    if (scan.stopReached && processed.size > 0) {
-      context.onLog(
-        `Mass Snap: self/My AI boundary reached after ${processed.size} recipient(s); dispatching the calibrated Send tap now.`,
-      );
-      return await tapMassSnapSend(context);
-    }
-
     const pending = scan.rows.find(row => !processed.has(normalizeName(row.name)));
     if (pending) {
       const key = normalizeName(pending.name);
@@ -361,7 +354,8 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     if (scan.stopReached) {
       stopSeen = true;
       context.onLog(
-        `Mass Snap: reached the live ${(scan.rows.length ? "self/My AI/Contacts boundary" : "Contacts boundary")}; ` +
+        `Mass Snap: selected all ${processed.size} eligible recipient(s) above the live ` +
+        `${(scan.rows.length ? "self/My AI/Contacts boundary" : "Contacts boundary")}; ` +
         `${processed.size} Recents and Suggested recipient(s) selected after ${scrollCount} fast scroll(s). ` +
         "No Contact-section row was tapped.",
       );

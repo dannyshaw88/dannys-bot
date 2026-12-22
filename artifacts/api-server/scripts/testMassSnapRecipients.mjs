@@ -174,9 +174,13 @@ try {
       rowNode("", [22, 300, 1058, 400]),
       rowNode("Alice", [80, 320, 400, 360]),
       rowNode("", [22, 420, 1058, 520]),
-      rowNode("(me)", [80, 440, 250, 480]),
+      rowNode("Bob", [80, 440, 400, 480]),
       rowNode("", [22, 530, 1058, 630]),
-      rowNode("My AI", [80, 550, 250, 590]),
+      rowNode("Carol", [80, 550, 400, 590]),
+      rowNode("", [22, 640, 1058, 740]),
+      rowNode("(me)", [80, 660, 250, 700]),
+      rowNode("", [22, 750, 1058, 850]),
+      rowNode("My AI", [80, 770, 250, 810]),
     ],
     xml: "",
   };
@@ -200,7 +204,12 @@ try {
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
     ["recipient-tap", "send-tap"],
-    "after the selected recipient and boundary appear, Mass Snap does not tap Back arrow or scroll",
+    "Mass Snap selects every eligible row before self/My AI, then sends without tapping Back arrow or scrolling",
+  );
+  assert.deepEqual(
+    globalThis.__massSnapRecipientTest.events,
+    ["recipient-tap", "recipient-tap", "recipient-tap", "send-tap"],
+    "all three eligible recipients above the self/My AI boundary are selected before Send",
   );
 
   const latest = parseInspectDump(await fs.readFile(
@@ -252,9 +261,10 @@ try {
   assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
     "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
   assert(
-    recipientSource.indexOf("if (scan.stopReached && processed.size > 0)") <
-      recipientSource.indexOf("const pending = scan.rows.find"),
-    "after at least one confirmed recipient, the self/My AI boundary dispatches Send before another candidate",
+    recipientSource.indexOf("const pending = scan.rows.find") <
+      recipientSource.indexOf("if (scan.stopReached)") &&
+      recipientSource.indexOf("if (!stopSeen || !processed.size)"),
+    "eligible visible rows are exhausted before the self/My AI boundary dispatches Send",
   );
 
   console.log(
