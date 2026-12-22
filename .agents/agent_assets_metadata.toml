@@ -1107,3 +1107,17 @@ mtime_ms = 1797976267267
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1be035da-2fca-4050-a10b-4a989077c548/4e46a3d1-7687-4b9c-ad8c-c92e196909f1"
 storage_version_token = "1797976286219877"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "u44T4ZAAHOyjb0GnhC6XU"
+uri = "file://generated-artifacts/mass-snap-recipient-first-calibrated-send-two-back-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap recipient-first hotfix"
+description = "Corrected API bundle: it selects pending eligible Recents and Suggested rows before stopping at self/My AI, then uses the calibrated Send tap and exactly two Back presses."
+logical_id = "f9f9ddfe-6e2c-48e8-b6d5-4e0c0de1925c"
+content_hash = "sha256:a6a6f17bd14af13baaf10ef0f72bdc3e5b04520635d4dd411882d18513266d4c"
+size = 2079172
+mtime_ms = 1797977021706
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f9f9ddfe-6e2c-48e8-b6d5-4e0c0de1925c/e83449b5-f8be-4c89-a92d-f85d1b57f050"
+storage_version_token = "1797977030952652"
+content_type = "application/octet-stream"
