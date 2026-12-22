@@ -16354,6 +16354,7 @@ export const NAVIGATION_CONTROL_IDS = [
   "snapchatUploadSnapClickPaperclip",
   "snapchatClickText",
   "snapchatUploadSnapClickText",
+  "snapchatMassSnapSend",
   "snapchatFriendSuggestionDismissX",
   "home",
   "reels",

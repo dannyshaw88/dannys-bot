@@ -3167,7 +3167,7 @@ function CalibrationDialog({
 }
 
 type NavigationControlId =
-  | "snapchatClickPaperclip" | "snapchatUploadSnapClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText"
+  | "snapchatClickPaperclip" | "snapchatUploadSnapClickPaperclip" | "snapchatClickText" | "snapchatUploadSnapClickText" | "snapchatMassSnapSend"
   | "snapchatFriendSuggestionDismissX"
   | "home" | "reels" | "directMessages" | "search" | "profile"
   | "createPost" | "makePostCropToFit" | "makePostFilters" | "makePostMostRightFilter" | "makePostFinishFilterSelection"
@@ -3194,6 +3194,7 @@ const NAVIGATION_CONTROLS: NavigationControl[] = [
   { id: "snapchatUploadSnapClickPaperclip", app: "Snapchat", label: "Upload a Snap Click Paperclip", instruction: "Open Upload a Snap's image editor after Crop with Paperclip visible, then capture and tap Paperclip on the physical phone." },
   { id: "snapchatClickText", app: "Snapchat", label: "Upload a Video Click Text", instruction: "Open Snapchat's video Snap editor with the top-right T visible, then capture and tap the T on the physical phone." },
   { id: "snapchatUploadSnapClickText", app: "Snapchat", label: "Upload a Snap Click Text", instruction: "Open Upload a Snap's image editor after Crop, with the top-right T visible, then capture and tap the T on the physical phone." },
+  { id: "snapchatMassSnapSend", app: "Snapchat", label: "Mass Snap Send", instruction: "Open Mass Snap's Send To screen after selecting recipients, with the blue Send chevron visible, then capture and tap that chevron on the physical phone." },
   { id: "home", app: "Instagram", label: "Home", instruction: "Show the Instagram home feed, then tap the Home tab on the physical phone." },
   { id: "reels", app: "Instagram", label: "Reels", instruction: "Show Instagram's bottom navigation, then tap the Reels tab on the physical phone." },
   { id: "directMessages", app: "Instagram", label: "Direct Messages", instruction: "Show the Instagram home header, then tap the Direct Messages icon on the physical phone." },

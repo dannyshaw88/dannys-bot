@@ -150,26 +150,34 @@ try {
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
     "Mass Snap does not use the Story audience selector");
-  const uploadSnapSource = await fs.readFile(
-    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"),
+  const androidManagerSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/androidManager.ts"),
     "utf8",
   );
-  for (const source of [recipientSource, uploadSnapSource]) {
-    assert.match(source, /const \{ w: screenWidth, h: screenHeight \} = await android\.getScreenSizeAsync\(context\.serial\)/);
-    assert.match(source, /const sendX = Math\.round\(screenWidth \* 0\.92\)/);
-    assert.match(source, /const sendY = Math\.round\(screenHeight \* 0\.9\)/);
-    assert.match(source, /await android\.tap\(\s*context\.serial,\s*sendX,\s*sendY,/);
-  }
+  const mobilePageSource = await fs.readFile(
+    path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"),
+    "utf8",
+  );
+  assert(androidManagerSource.includes('"snapchatMassSnapSend"'),
+    "the per-device navigation calibration accepts Mass Snap Send");
+  assert(mobilePageSource.includes('id: "snapchatMassSnapSend", app: "Snapchat", label: "Mass Snap Send"'),
+    "Mirror Controls exposes a Snapchat calibration titled Mass Snap Send");
+  assert(recipientSource.includes('"snapchatMassSnapSend"'),
+    "Mass Snap uses the saved Mass Snap Send point");
+  assert.match(recipientSource, /tapCalibratedNavigationControl\(\s*context\.serial,\s*"snapchatMassSnapSend"/);
+  assert.match(recipientSource, /Mass Snap stopped: Mass Snap Send is not calibrated for this device/);
+  assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
+    "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
   assert(
     recipientSource.indexOf("if (!stopSeen || !processed.size)") <
-      recipientSource.indexOf("tapping the bottom-right Send chevron"),
+      recipientSource.indexOf("tapping the saved Mass Snap Send calibration"),
     "Mass Snap taps Send only after the recipient list boundary is confirmed",
   );
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
     `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows before the stop boundary, ` +
-    `Last Snap excluded, and Mass Snap's final Send tap matches Upload a Snap.`,
+    `Last Snap excluded, and the final Send uses the per-device Mirror Controls calibration.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });

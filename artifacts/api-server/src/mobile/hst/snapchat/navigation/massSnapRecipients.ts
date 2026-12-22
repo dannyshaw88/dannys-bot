@@ -355,24 +355,22 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
     return false;
   }
-  // Keep the final Send dispatch identical to Upload a Snap. Snapchat's
-  // dynamic Send To footer moves when the keyboard is open; using its stale or
-  // expanded accessibility bounds can tap the Add a Chat field instead.
-  const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
-  const sendX = Math.round(screenWidth * 0.92);
-  const sendY = Math.round(screenHeight * 0.9);
   context.onLog(
-    `Mass Snap: ${processed.size} recipient(s) selected; tapping the bottom-right Send chevron ` +
-    `at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}, matching Upload a Snap.`,
+    `Mass Snap: ${processed.size} recipient(s) selected; tapping the saved Mass Snap Send calibration.`,
   );
-  await android.tap(
-    context.serial,
-    sendX,
-    sendY,
-    "bot",
-    "Snapchat: send to selected Mass Snap recipients with the bottom-right chevron",
-    "automation",
-    { exact: true },
-  );
+  try {
+    const point = await android.tapCalibratedNavigationControl(
+      context.serial,
+      "snapchatMassSnapSend",
+      message => context.onLog(`Mass Snap: ${message}`),
+      "Snapchat: tap the calibrated Mass Snap Send chevron",
+    );
+    context.onLog(`Mass Snap: calibrated Send tap sent at (${point.x},${point.y}).`);
+  } catch (error) {
+    context.onLog(
+      `Mass Snap stopped: Mass Snap Send is not calibrated for this device${error instanceof Error ? ` (${error.message})` : ""}.`,
+    );
+    return false;
+  }
   return true;
 }
