@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+
+const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const workspaceRoot = path.resolve(apiRoot, "../..");
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mass-snap-recipients-"));
+const outfile = path.join(directory, "recipients.mjs");
+
+function parseInspectDump(source) {
+  const nodes = [];
+  for (const line of source.split(/\r?\n/)) {
+    const attrsStart = line.indexOf("attrs=");
+    if (attrsStart < 0) continue;
+    let attrs;
+    try {
+      attrs = JSON.parse(line.slice(attrsStart + "attrs=".length));
+    } catch {
+      continue;
+    }
+    const bounds = attrs.bounds?.match(/-?\d+/g)?.map(Number);
+    if (!bounds || bounds.length !== 4) continue;
+    nodes.push({
+      text: attrs.text ?? "",
+      desc: attrs["content-desc"] ?? "",
+      resourceId: attrs["resource-id"] ?? "",
+      className: attrs.class ?? "",
+      bounds,
+      clickable: attrs.clickable === "true",
+      focusable: attrs.focusable === "true",
+      scrollable: attrs.scrollable === "true",
+      visibleToUser: attrs["visible-to-user"] !== "false",
+      selected: attrs.selected === "true",
+    });
+  }
+  return { nodes, xml: "" };
+}
+
+try {
+  await build({
+    entryPoints: [path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts")],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    logLevel: "silent",
+    plugins: [{
+      name: "mass-snap-recipients-test-stubs",
+      setup(builder) {
+        builder.onResolve({ filter: /androidManager/ }, () => ({
+          path: "android",
+          namespace: "mass-snap-recipients-test",
+        }));
+        builder.onResolve({ filter: /\/runtime$/ }, () => ({
+          path: "runtime",
+          namespace: "mass-snap-recipients-test",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "mass-snap-recipients-test" }, ({ path: importPath }) => ({
+          loader: "js",
+          contents: importPath === "android"
+            ? "export const swipe = async () => {}; export const tap = async () => {};"
+            : `
+              export const center = node => ({
+                x: Math.round((node.bounds[0] + node.bounds[2]) / 2),
+                y: Math.round((node.bounds[1] + node.bounds[3]) / 2),
+              });
+              export const dump = async () => ({ nodes: [], xml: "" });
+              export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
+              export const tapNode = async () => true;
+            `,
+        }));
+      },
+    }],
+  });
+  const { scanMassSnapRecipientList } = await import(pathToFileURL(outfile).href);
+  const first = parseInspectDump(await fs.readFile(
+    path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797965810568_1797966042942.txt"),
+    "utf8",
+  ));
+  const firstScan = scanMassSnapRecipientList(first);
+  assert.equal(firstScan.sectionVisible, true, "the first Inspect capture confirms Recents and Suggested");
+  assert(firstScan.scrollNode, "the list is a live scrollable element");
+  assert(firstScan.rows.length >= 3, "the first Inspect capture yields multiple recipient rows");
+  assert(firstScan.rows.some(row => /mr edison/i.test(row.name)));
+  assert(!firstScan.rows.some(row => /my story|friends only|public/i.test(row.name)));
+  assert(firstScan.rows.every(row => row.bounds[2] - row.bounds[0] >= 600));
+
+  const second = parseInspectDump(await fs.readFile(
+    path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797966033607_1797966042942.txt"),
+    "utf8",
+  ));
+  const secondScan = scanMassSnapRecipientList(second, true);
+  assert.equal(secondScan.stopReached, true, "the second capture reaches the self/My AI/Contacts boundary");
+  assert(secondScan.rows.length >= 2, "the second capture retains eligible Recents and Suggested rows");
+  assert(!secondScan.rows.some(row => /\(me\)|^my ai$|^contacts$|saisunee/i.test(row.name)),
+    "self, My AI, and Contacts rows are never offered for selection");
+  assert(secondScan.rows.every(row =>
+    row.bounds[3] <= Math.min(
+      ...second.nodes
+        .filter(node => /^(?:contacts|we will send your contact this link)/i.test(`${node.text} ${node.desc}`.trim()))
+        .map(node => node.bounds[1]),
+    ),
+  ), "every candidate row stays above the Contacts section");
+
+  const massSnapSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),
+    "utf8",
+  );
+  assert(!/from\s+["'][^"']*uploadSnap/i.test(massSnapSource),
+    "Mass Snap does not import Upload a Snap's tool flow");
+  assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
+    "Mass Snap does not use the Story audience selector");
+
+  console.log(
+    `PASS: parsed both attached Snapchat Inspect captures; ` +
+    `${firstScan.rows.length} initial eligible rows and ${secondScan.rows.length} rows before the stop boundary.`,
+  );
+} finally {
+  await fs.rm(directory, { recursive: true, force: true });
+}

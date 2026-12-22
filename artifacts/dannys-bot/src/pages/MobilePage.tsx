@@ -5309,6 +5309,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadVideo,
             ...(incomingSnapchatTools.uploadVideo ?? {}),
           },
+          massSnap: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.massSnap,
+            ...(incomingSnapchatTools.massSnap ?? {}),
+          },
         },
         makePostLocalFolderEnabled: true,
       };
@@ -6811,6 +6815,17 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "linkCardDragPixels", label: "URL-card drag (px)", fields: ["linkCardDragPixels"] },
     { key: "caption", label: "Caption", fields: ["caption"] },
   ] },
+  { key: "massSnap", label: "Mass Snap", settings: [
+    { key: "enabled", label: "Enabled", fields: ["enabled"] },
+    { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
+    { key: "amount", label: "Amount", fields: ["min", "max"] },
+    { key: "directory", label: "Directory", fields: ["directoryPath"] },
+    { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
+    { key: "addLink", label: "Add a link", fields: ["addLink"] },
+    { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
+    { key: "linkCardDragPixels", label: "URL-card drag (px)", fields: ["linkCardDragPixels"] },
+    { key: "caption", label: "Caption", fields: ["caption"] },
+  ] },
   { key: "addFriends", label: "Add Friends", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
@@ -7605,7 +7620,7 @@ function CopySettingsDialog({
 export function AutomationSettingsPanel({
   phone, settings: baseSettings, setSettings: setSettingsExternal, setEnabledByUser, loading: loadingExternal, saveError, running, nextRunAt,
   onSnapchatToolUpdate, commitNewFriendMessage,
-  slotIdx, slotUsername, slotUsernames, slotPlatform, snapchatTrustScoreLabel, onCopied, showCopyDialog, setShowCopyDialog,
+  slotIdx, slotId, slotUsername, slotUsernames, slotPlatform, snapchatTrustScoreLabel, onCopied, showCopyDialog, setShowCopyDialog,
   templateLockedFields, trustScoreAssigned, trustScoreLabel, onOpenBrowserProfile, onOpenGestures, settingsScrollRef, sharedScrollTopRef, isActive, personality,
 }: {
   phone: UsbPhone | null;
@@ -7622,6 +7637,7 @@ export function AutomationSettingsPanel({
   running: boolean;
   nextRunAt: number | null;
   slotIdx?: number;
+  slotId?: string;
   slotUsername?: string;
   slotUsernames?: string[];
   slotPlatform: AccountPlatform;
@@ -8270,6 +8286,7 @@ export function AutomationSettingsPanel({
           loading={loading}
           phoneSerial={phone?.serial}
           slotIdx={slotIdx}
+          slotId={slotId}
           onShuffleChange={shuffleToolOrder => setSettings(s => ({
             ...s,
             snapchatTools: { ...s.snapchatTools, shuffleToolOrder },
@@ -11157,6 +11174,7 @@ const SlotHumanSessionView = React.forwardRef<SlotHumanSessionHandle, {
             phone={phone}
             {...automation}
             slotIdx={slotIdx}
+            slotId={slotId}
             slotUsername={slotUsername}
              slotPlatform={slotPlatform}
             snapchatTrustScoreLabel={snapchatTrustScoreLabel}

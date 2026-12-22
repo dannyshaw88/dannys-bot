@@ -4,14 +4,24 @@ export type MassSnapSettings = {
   max: number;
   activatePctMin: number;
   activatePctMax: number;
-  contactScrollPixels: number;
+  directoryPath: string;
+  selectAtRandom: boolean;
+  addLink: boolean;
+  linkUrl: string;
+  linkCardDragPixels: number | null;
+  caption: string;
 };
 
 export const massSnapSettingsDefault: MassSnapSettings = {
   enabled: false,
   min: 1,
   max: 1,
-  activatePctMin: 0,
-  activatePctMax: 0,
-  contactScrollPixels: 130,
+  activatePctMin: 100,
+  activatePctMax: 100,
+  directoryPath: "",
+  selectAtRandom: false,
+  addLink: false,
+  linkUrl: "",
+  linkCardDragPixels: null,
+  caption: "",
 };

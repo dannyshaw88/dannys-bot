@@ -8,6 +8,7 @@ import { runAddFriends } from "./tools/addFriends";
 import { runReplyUnreadChats } from "./tools/replyUnreadChats";
 import { runUploadSnap, type UploadSnapResult } from "./tools/uploadSnap";
 import { runUploadVideo, type UploadVideoResult } from "./tools/uploadVideo";
+import { runMassSnap, type MassSnapResult } from "./tools/massSnap";
 import { runViewSnaps } from "./tools/viewSnaps";
 import { runViewSpotlights } from "./tools/viewSpotlights";
 import { runViewDiscover } from "./tools/viewDiscover";
@@ -23,7 +24,7 @@ type SnapchatToolEntry = {
     activatePctMax: number;
     directoryPath?: string;
   };
-  run: () => Promise<void | UploadSnapResult | UploadVideoResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked">;
+  run: () => Promise<void | UploadSnapResult | UploadVideoResult | MassSnapResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked">;
 };
 
 type SnapchatAccountCheckEntry = {
@@ -193,6 +194,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
   const toolList: SnapchatToolEntry[] = [
     { kind: "tool", key: "uploadSnap", name: "Upload a Snap", settings: context.tools.uploadSnap, run: () => runUploadSnap(context) },
     { kind: "tool", key: "uploadVideo", name: "Upload a Video", settings: context.tools.uploadVideo, run: () => runUploadVideo(context) },
+    { kind: "tool", key: "massSnap", name: "Mass Snap", settings: context.tools.massSnap, run: () => runMassSnap(context) },
     { kind: "tool", key: "addFriends", name: "Add Friends", settings: context.tools.addFriends, run: () => runAddFriends(context) },
     { kind: "tool", key: "replyUnreadChats", name: "Reply to Unread Chats", settings: context.tools.replyUnreadChats, run: () => runReplyUnreadChats(context) },
     { kind: "tool", key: "viewStories", name: "View Spotlights", settings: context.tools.viewStories, run: () => runViewSpotlights(context) },
@@ -220,7 +222,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       tool.name === "Add Friends"
     ) return false;
     if (
-      (tool.name === "Upload a Snap" || tool.name === "Upload a Video") &&
+      (tool.name === "Upload a Snap" || tool.name === "Upload a Video" || tool.name === "Mass Snap") &&
       !tool.settings.directoryPath?.trim()
     ) return false;
     const min = Math.max(0, Math.min(100, Math.round(tool.settings.activatePctMin)));
@@ -304,7 +306,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
         continue;
       }
     }
-    let result: void | UploadSnapResult | UploadVideoResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked" = undefined;
+    let result: void | UploadSnapResult | UploadVideoResult | MassSnapResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked" = undefined;
     let failureReason: string | null = null;
     try {
       result = await tool.run();

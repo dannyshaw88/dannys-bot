@@ -1,5 +1,6 @@
 import { snapchatToolSettingsDefaults, type SnapchatToolSettings } from "@/pages/snapchatSettings";
 import { AddFriendsSetting } from "./AddFriendsSetting";
+import { MassSnapSetting } from "./MassSnapSetting";
 import { ReplyUnreadChatsSetting } from "./ReplyUnreadChatsSetting";
 import { ShuffleToolOrderSetting } from "./ShuffleToolOrderSetting";
 import { UploadSnapSetting } from "./UploadSnapSetting";
@@ -8,13 +9,14 @@ import { ViewSnapsSetting } from "./ViewSnapsSetting";
 import { ViewSpotlightsSetting } from "./ViewSpotlightsSetting";
 import { ViewDiscoverSetting } from "./ViewDiscoverSetting";
 
-export type SnapchatToolKey = Exclude<keyof SnapchatToolSettings, "shuffleToolOrder" | "acceptFriends" | "massSnap">;
+export type SnapchatToolKey = Exclude<keyof SnapchatToolSettings, "shuffleToolOrder" | "acceptFriends">;
 
 type SnapchatSettingsPanelProps = {
   settings: SnapchatToolSettings;
   loading: boolean;
   phoneSerial?: string;
   slotIdx?: number;
+  slotId?: string;
   onShuffleChange: (value: boolean) => void;
   onToolUpdate: (tool: SnapchatToolKey, patch: Record<string, unknown>) => void;
 };
@@ -24,6 +26,7 @@ export function SnapchatSettingsPanel({
   loading,
   phoneSerial,
   slotIdx,
+  slotId,
   onShuffleChange,
   onToolUpdate,
 }: SnapchatSettingsPanelProps) {
@@ -33,6 +36,10 @@ export function SnapchatSettingsPanel({
   const uploadVideoSettings = {
     ...snapchatToolSettingsDefaults.uploadVideo,
     ...settings.uploadVideo,
+  };
+  const massSnapSettings = {
+    ...snapchatToolSettingsDefaults.massSnap,
+    ...settings.massSnap,
   };
   const addFriendsSettings = {
     ...snapchatToolSettingsDefaults.addFriends,
@@ -85,6 +92,14 @@ export function SnapchatSettingsPanel({
         phoneSerial={phoneSerial}
         slotIdx={slotIdx}
         onUpdate={patch => onToolUpdate("uploadVideo", patch as Record<string, unknown>)}
+      />
+      <MassSnapSetting
+        value={massSnapSettings}
+        loading={loading}
+        phoneSerial={phoneSerial}
+        slotIdx={slotIdx}
+        slotId={slotId}
+        onUpdate={patch => onToolUpdate("massSnap", patch as Record<string, unknown>)}
       />
       <AddFriendsSetting
         key={`${phoneSerial ?? ""}:${slotIdx ?? 0}`}
