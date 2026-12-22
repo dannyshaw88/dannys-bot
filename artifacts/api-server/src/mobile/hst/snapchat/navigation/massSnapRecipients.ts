@@ -314,6 +314,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
 
   const processed = new Set<string>();
   let recentsSeen = false;
+  let stopSeen = false;
   let scrollCount = 0;
 
   while (!context.isAborted()) {
@@ -322,14 +323,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     if (!recentsSeen) {
       context.onLog("Mass Snap stopped: Recents and Suggested could not be confirmed in the live Send To hierarchy.");
       return false;
-    }
-
-    if (scan.stopReached) {
-      context.onLog(
-        `Mass Snap: reached the self/My AI/Contacts boundary after ${processed.size} recipient tap(s) and ` +
-        `${scrollCount} fast scroll(s); stopping selection and sending now.`,
-      );
-      return await tapMassSnapSend(context);
     }
 
     const pending = scan.rows.find(row => !processed.has(normalizeName(row.name)));
@@ -357,6 +350,16 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       continue;
     }
 
+    if (scan.stopReached) {
+      stopSeen = true;
+      context.onLog(
+        `Mass Snap: reached the live ${(scan.rows.length ? "self/My AI/Contacts boundary" : "Contacts boundary")}; ` +
+        `${processed.size} Recents and Suggested recipient(s) selected after ${scrollCount} fast scroll(s). ` +
+        "No Contact-section row was tapped.",
+      );
+      break;
+    }
+
     const before = scan.listSignature;
     if (!await swipeMassSnapList(context, state, scan)) return false;
     scrollCount++;
@@ -368,5 +371,10 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
   }
 
-  return false;
+  if (context.isAborted()) return false;
+  if (!stopSeen || !processed.size) {
+    context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
+    return false;
+  }
+  return await tapMassSnapSend(context);
 }

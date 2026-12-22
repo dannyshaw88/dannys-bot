@@ -78,8 +78,11 @@ try {
               });
               export const dump = async () => globalThis.__massSnapRecipientTest.state;
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
-              export const tapNode = async () => {
+              export const tapNode = async (_context, _node, action) => {
                 globalThis.__massSnapRecipientTest.events.push("recipient-tap");
+                const selectedName = String(action).replace(/^select Mass Snap recipient /, "");
+                const selectedNode = globalThis.__massSnapRecipientTest.state.nodes.find(node => node.text === selectedName);
+                if (selectedNode) selectedNode.selected = true;
                 return true;
               };
             `,
@@ -174,11 +177,11 @@ try {
     onLog: () => {},
     sleep: async () => {},
     isAborted: () => false,
-  }), true, "the boundary immediately triggers the calibrated Send tap");
+  }), true, "the pending recipient is selected before the boundary triggers Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    ["send-tap"],
-    "after discovering self/My AI, Mass Snap does not tap another row or scroll before Send",
+    ["recipient-tap", "send-tap"],
+    "Mass Snap selects the eligible row above self/My AI, then sends without scrolling past the boundary",
   );
 
   const latest = parseInspectDump(await fs.readFile(
@@ -230,15 +233,15 @@ try {
   assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
     "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
   assert(
-    recipientSource.indexOf("if (scan.stopReached)") <
-      recipientSource.indexOf("const pending = scan.rows.find"),
-    "the self/My AI boundary takes priority over pending recipient rows",
+    recipientSource.indexOf("const pending = scan.rows.find") <
+      recipientSource.indexOf("if (scan.stopReached)"),
+    "pending Recents and Suggested rows are selected before the stop boundary ends scanning",
   );
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
     `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows on the boundary capture, ` +
-    `Last Snap excluded, and self/My AI immediately trigger the calibrated Send tap.`,
+    `Last Snap excluded, and eligible rows above self/My AI are selected before the calibrated Send tap.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
