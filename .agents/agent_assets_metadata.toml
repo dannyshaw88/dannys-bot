@@ -981,3 +981,17 @@ mtime_ms = 1797789416503
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/234d9781-6002-418c-9bf3-4a0fe0baf72e/f7f613de-dcc5-41d9-bfa1-340f65d40c98"
 storage_version_token = "1797789428730271"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "gWcodEyBsmv5x2CSL9qih"
+uri = "file://generated-artifacts/chat-replies-metric-hot-patch.zip"
+type = "unspecified"
+title = "Chat Replies statistics hot patch"
+description = "API-only Windows hot patch. Archive contains the replacement index.mjs bundle."
+logical_id = "f7eef76a-4526-4199-a974-1708905f298e"
+content_hash = "sha256:81a6d1005d172da470f4f63c6e11faf12576e6c4a47d3155edfe639063b88b62"
+size = 2067418
+mtime_ms = 1797934688381
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f7eef76a-4526-4199-a974-1708905f298e/0202de18-fa34-43ba-b062-8840bbd53ceb"
+storage_version_token = "1797934700567905"
+content_type = "application/octet-stream"

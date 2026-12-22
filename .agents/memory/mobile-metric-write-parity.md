@@ -14,3 +14,9 @@ Popup-imposed Snapchat cooldowns are event statistics, not successful actions: c
 **Why:** The user requested a Cooldown column after Accept Friends, counting each Slow Down popup that imposes the three-hour pause. Immediate persistence keeps a later aborted cycle from losing the event.
 
 **How to apply:** Use the same mobile daily/lifetime statistics namespace as the Snapchat account and preserve ordinary date-range reads.
+
+For Snapchat Reply to Unread Chats, configured Message New Friends sends count toward that tool's run target but are not replies to incoming chats. Do not increment `snapchat_replies` for those sends; count only confirmed replies in unread conversations.
+
+**Why:** The user explicitly requires Statistics → Chat Replies to exclude Message New Friends sends.
+
+**How to apply:** Preserve the tool's shared run quota while tracking whether the current send is a new-friend message; gate reply-specific metrics on an actual unread-chat reply.

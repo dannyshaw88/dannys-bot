@@ -2023,7 +2023,9 @@ async function runReplyUnreadChatsAttempt(
       );
     }
     replied++;
-    context.onMetric?.("snapchat_replies");
+    if (!newFriendMode) {
+      context.onMetric?.("snapchat_replies");
+    }
     const linksSent = countLinksInText(enteredReply);
     if (linksSent > 0) {
       context.onMetric?.("snapchat_links_sent", linksSent);
