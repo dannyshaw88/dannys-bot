@@ -150,6 +150,42 @@ export function MassSnapSetting({
           />
           Select at random
         </label>
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={value.maxMassSnapsEnabled}
+              onChange={event => onUpdate({ maxMassSnapsEnabled: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 accent-primary"
+              data-testid="checkbox-mass-snap-max-per-day"
+            />
+            Max
+          </label>
+          <Input
+            type="number"
+            min={0}
+            aria-label="Mass Snap minimum daily maximum"
+            title="Minimum daily Mass Snaps"
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            value={value.maxMassSnapsMin}
+            disabled={loading || !value.enabled || !value.maxMassSnapsEnabled}
+            onChange={event => onUpdate({ maxMassSnapsMin: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
+            data-testid="input-mass-snap-max-per-day-min"
+          />
+          <span className="text-xs text-muted-foreground">–</span>
+          <Input
+            type="number"
+            min={0}
+            aria-label="Mass Snap maximum daily maximum"
+            title="Maximum daily Mass Snaps"
+            className="box-content w-[3ch] h-7 px-1 text-center text-xs"
+            value={value.maxMassSnapsMax}
+            disabled={loading || !value.enabled || !value.maxMassSnapsEnabled}
+            onChange={event => onUpdate({ maxMassSnapsMax: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
+            data-testid="input-mass-snap-max-per-day-max"
+          />
+        </div>
         <Button
           type="button"
           variant="ghost"

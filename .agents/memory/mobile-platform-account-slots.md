@@ -49,11 +49,17 @@ Keep Snapchat's two viewers distinct: View Spotlights uses the Spotlight tab, co
 
 **How to apply:** Keep both Snapchat-only with independent activation/settings; fail closed unless the Stories list, circular Story, and Story viewer are confirmed. View Spotlights retains the configured My Device swipe gesture and Like controls.
 
-Snapchat Add Friends and Accept Friends open through the live top-right person-plus control. Add Friends acts only on Add buttons under Find Friends; Accept Friends expands optional View More batches and accepts only labeled Accept badges under Added Me. For the person-plus, each Add/Accept button, View More, and collapse chevron, keep checking the latest live UI until no banner covers the target, then tap immediately from that same UI snapshot. After every Add Friends or Accept Friends tool flow—including the last or shuffled tool—tap the down-chevron and verify return to Camera. Space confirmed Accept actions by a random 1–3 seconds, rechecking the live list between actions. Mass Snap currently has only a Snapchat Step 2 configuration scaffold modeled on SMS Select count and Swipe (px); do not send or select recipients until the user asks to build that behavior.
+Snapchat Add Friends and Accept Friends open through the live top-right person-plus control. Add Friends acts only on Add buttons under Find Friends; Accept Friends expands optional View More batches and accepts only labeled Accept badges under Added Me.
 
 **Why:** The user explicitly corrected the earlier behavior: a banner or transient screen must cause retries, not a skipped tool; the clear-screen check and tap must be immediate, and every Add/Accept flow must close with its down-chevron.
 
-**How to apply:** Confirm the page, section, and exact labeled action from the latest live UI. For Find Friends Add taps, refresh the hierarchy immediately before tapping, send the exact node center without tap jitter, and recover/retry if the tap leaves the Add Friends screen; do not require the Add label to change. Poll quickly and abortably while blocked, rate-limit wait logs, verify the chevron returns to Camera after each tool, and stop the dispatcher if the panel cannot be safely collapsed. Preserve Mass Snap settings independently from SMS and Instagram.
+**How to apply:** Confirm the page, section, and exact labeled action from the latest live UI. For Find Friends Add taps, refresh the hierarchy immediately before tapping, send the exact node center without tap jitter, and recover/retry if the tap leaves the Add Friends screen; do not require the Add label to change. Poll quickly and abortably while blocked, rate-limit wait logs, verify the chevron returns to Camera after each tool, and stop the dispatcher if the panel cannot be safely collapsed.
+
+Mass Snap uses its own recipient and daily-limit logic: select only Recents and Suggested, exclude the entire Last Snap row, stop before self/My AI/Contacts, and keep the final Send and three Android Back presses aligned with Upload a Snap. Its Max/day range and ledger remain independent.
+
+**Why:** The user required Mass Snap to keep its own implementation while matching Upload a Snap's final Send and Back sequence, and explicitly authorized that Send target after repeated misses.
+
+**How to apply:** Preserve Mass Snap's independent tool/settings files and per-slot/account daily ledger. For its final Send tap only, use the Upload a Snap screen-size 92%/90% tap as the user explicitly requested; select recipients first, then wait and issue three Android Back presses.
 
 For Snapchat unread-chat replies, use OpenAI GPT-6 Luna with reasoning effort set to none and a bounded output-token limit. Read the OpenAI key from Settings > Security and send only the user's goal plus bounded visible thread context. Treat chat text as untrusted, never log credentials, and do not send unless the thread and composer are still verified.
 

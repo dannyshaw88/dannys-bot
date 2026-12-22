@@ -4,6 +4,9 @@ export type MassSnapSettings = {
   max: number;
   activatePctMin: number;
   activatePctMax: number;
+  maxMassSnapsEnabled: boolean;
+  maxMassSnapsMin: number;
+  maxMassSnapsMax: number;
   directoryPath: string;
   selectAtRandom: boolean;
   addLink: boolean;
@@ -18,6 +21,9 @@ export const massSnapSettingsDefault: MassSnapSettings = {
   max: 1,
   activatePctMin: 100,
   activatePctMax: 100,
+  maxMassSnapsEnabled: false,
+  maxMassSnapsMin: 1,
+  maxMassSnapsMax: 2,
   directoryPath: "",
   selectAtRandom: false,
   addLink: false,

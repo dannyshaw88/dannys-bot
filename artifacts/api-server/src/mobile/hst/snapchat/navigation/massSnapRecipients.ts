@@ -219,35 +219,6 @@ function listStateLooksLikeSendTo(state: UiState): boolean {
   );
 }
 
-export function findMassSnapSendChevron(
-  state: UiState,
-): { point: { x: number; y: number }; bounds: [number, number, number, number] } | null {
-  const footer = state.nodes.find(node =>
-    isSnapchatNode(node) && shortResourceId(node) === "send_to_confirmation_bar",
-  );
-  const send = state.nodes.find(node =>
-    isSnapchatNode(node) &&
-    node.visibleToUser !== false &&
-    node.clickable &&
-    shortResourceId(node) === "send_to_send_button" &&
-    /^send$/i.test(node.desc.trim() || node.text.trim()),
-  );
-  if (!footer || !send) return null;
-
-  const point = center(send);
-  const footerWidth = footer.bounds[2] - footer.bounds[0];
-  const footerHeight = footer.bounds[3] - footer.bounds[1];
-  const insideFooter =
-    point.x >= footer.bounds[0] && point.x <= footer.bounds[2] &&
-    point.y >= footer.bounds[1] && point.y <= footer.bounds[3];
-  const bottomRight =
-    point.x >= footer.bounds[0] + footerWidth * 0.75 &&
-    point.y >= footer.bounds[1] + footerHeight * 0.5;
-  return insideFooter && bottomRight
-    ? { point, bounds: send.bounds }
-    : null;
-}
-
 function scanSignature(scan: RecipientListScan): string {
   return scan.rows.map(row => normalizeName(row.name)).join("|");
 }
@@ -384,19 +355,20 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     context.onLog("Mass Snap stopped: no safe recipient boundary and selected contact set were both confirmed; no Snap was sent.");
     return false;
   }
-  const sendTarget = findMassSnapSendChevron(await dump(context.serial));
-  if (!sendTarget) {
-    context.onLog("Mass Snap stopped: Snapchat's live bottom-right Send chevron was not exposed after recipient selection.");
-    return false;
-  }
+  // Keep the final Send dispatch identical to Upload a Snap. Snapchat's
+  // dynamic Send To footer moves when the keyboard is open; using its stale or
+  // expanded accessibility bounds can tap the Add a Chat field instead.
+  const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+  const sendX = Math.round(screenWidth * 0.92);
+  const sendY = Math.round(screenHeight * 0.9);
   context.onLog(
-    `Mass Snap: ${processed.size} recipient(s) selected; tapping the live bottom-right Send chevron ` +
-    `at (${sendTarget.point.x},${sendTarget.point.y}), bounds=[${sendTarget.bounds.join(",")}].`,
+    `Mass Snap: ${processed.size} recipient(s) selected; tapping the bottom-right Send chevron ` +
+    `at (${sendX},${sendY}) on ${screenWidth}×${screenHeight}, matching Upload a Snap.`,
   );
   await android.tap(
     context.serial,
-    sendTarget.point.x,
-    sendTarget.point.y,
+    sendX,
+    sendY,
     "bot",
     "Snapchat: send to selected Mass Snap recipients with the bottom-right chevron",
     "automation",

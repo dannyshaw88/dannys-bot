@@ -2,6 +2,7 @@ import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { applyMassSnapCrop, prepareMassSnapEditor } from "../navigation/massSnapSnapEditor";
 import { selectMassSnapRecipients } from "../navigation/massSnapRecipients";
+import { dailyMassSnapState } from "./massSnapDailyLimit";
 import {
   center,
   dump,
@@ -211,7 +212,22 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
     return "not-started";
   }
 
-  const requested = randomCount(settings.min, settings.max);
+  const planned = randomCount(settings.min, settings.max);
+  let requested = planned;
+  if (settings.maxMassSnapsEnabled) {
+    const day = dailyMassSnapState(context);
+    context.onLog(`Mass Snap: Max Mass Snaps/Day ${day.count}/${day.limit} for ${day.date}.`);
+    if (day.limit !== null && day.count >= day.limit) {
+      logAction(context, `Mass Snap skipped: daily maximum reached (${day.count}/${day.limit}); resumes next day.`);
+      return "not-started";
+    }
+    if (day.limit !== null) requested = Math.min(planned, day.limit - day.count);
+    if (requested < planned) {
+      context.onLog(
+        `Mass Snap: reducing this run from ${planned} to ${requested} Snap(s) to stay within today's selected daily maximum.`,
+      );
+    }
+  }
   let sent = 0;
   let failed = false;
   context.onLog(
@@ -220,6 +236,13 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
   try {
     for (let index = 0; index < requested; index++) {
       if (context.isAborted()) return "failed";
+      if (settings.maxMassSnapsEnabled) {
+        const day = dailyMassSnapState(context);
+        if (day.limit !== null && day.count >= day.limit) {
+          context.onLog(`Mass Snap stopped at today's maximum (${day.count}/${day.limit}); no additional Snap was staged.`);
+          break;
+        }
+      }
       if (context.getToolEnabled) {
         let enabled: boolean | null = null;
         try { enabled = await context.getToolEnabled("massSnap"); } catch { enabled = null; }
@@ -284,6 +307,12 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
         }
         sentThisImage = true;
         sent++;
+        const dailyState = dailyMassSnapState(context, true);
+        if (settings.maxMassSnapsEnabled) {
+          context.onLog(
+            `Mass Snap: daily sends now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`,
+          );
+        }
         context.onMetric?.("snapchat_uploads");
         context.onLog(`Mass Snap: sent "${fileName}" to the selected Recents and Suggested recipients.`);
         await returnFromSentMassSnap(context);

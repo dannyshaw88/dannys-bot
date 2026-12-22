@@ -76,10 +76,7 @@ try {
       },
     }],
   });
-  const {
-    findMassSnapSendChevron,
-    scanMassSnapRecipientList,
-  } = await import(pathToFileURL(outfile).href);
+  const { scanMassSnapRecipientList } = await import(pathToFileURL(outfile).href);
   const first = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797965810568_1797966042942.txt"),
     "utf8",
@@ -138,12 +135,6 @@ try {
   ), "the Last Snap history row and its combined subtitle are never tapped");
   assert(latestScan.rows.some(row => /^keiran$/i.test(row.name)),
     "skipping Last Snap does not skip the next real recipient");
-  const sendTarget = findMassSnapSendChevron(latest);
-  assert(sendTarget, "the exact live Send chevron is recognized in the latest Inspect capture");
-  assert.deepEqual(sendTarget.point, { x: 1003, y: 2194 },
-    "Mass Snap taps the live Send node center rather than screen-relative coordinates");
-  assert.deepEqual(sendTarget.bounds, [947, 2139, 1058, 2248]);
-
   const recipientSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts"),
     "utf8",
@@ -159,17 +150,26 @@ try {
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
     "Mass Snap does not use the Story audience selector");
-  assert.match(recipientSource, /shortResourceId\(node\) === "send_to_send_button"/,
-    "Mass Snap finds Snapchat's live Send chevron by resource ID");
-  assert.match(recipientSource, /const point = center\(send\)/,
-    "Mass Snap targets the center of the live Send chevron bounds");
-  assert.match(recipientSource, /point\.y >= footer\.bounds\[1\] \+ footerHeight \* 0\.5/,
-    "Mass Snap rejects any send node that is not in the bottom-right footer area");
+  const uploadSnapSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/tools/uploadSnap.ts"),
+    "utf8",
+  );
+  for (const source of [recipientSource, uploadSnapSource]) {
+    assert.match(source, /const \{ w: screenWidth, h: screenHeight \} = await android\.getScreenSizeAsync\(context\.serial\)/);
+    assert.match(source, /const sendX = Math\.round\(screenWidth \* 0\.92\)/);
+    assert.match(source, /const sendY = Math\.round\(screenHeight \* 0\.9\)/);
+    assert.match(source, /await android\.tap\(\s*context\.serial,\s*sendX,\s*sendY,/);
+  }
+  assert(
+    recipientSource.indexOf("if (!stopSeen || !processed.size)") <
+      recipientSource.indexOf("tapping the bottom-right Send chevron"),
+    "Mass Snap taps Send only after the recipient list boundary is confirmed",
+  );
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
     `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} rows before the stop boundary, ` +
-    `Last Snap excluded, and the live chevron center confirmed.`,
+    `Last Snap excluded, and Mass Snap's final Send tap matches Upload a Snap.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
