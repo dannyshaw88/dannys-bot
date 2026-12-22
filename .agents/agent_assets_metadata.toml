@@ -1149,3 +1149,17 @@ mtime_ms = 1797978531522
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/061b6431-40b0-4e57-934e-d78309bc3773/999c848d-4aef-41e7-bbc7-9ca59586c5d7"
 storage_version_token = "1797978597927418"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "OgfTEQBLLOaKL7G2auxaT"
+uri = "file://generated-artifacts/mass-snap-select-all-three-back-presses-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap three-Back hotfix"
+description = "Updated API-only hotfix: keeps the full eligible-recipient selection fix and performs exactly three Android Back presses after sending."
+logical_id = "a093816d-daa7-47a1-8c05-5f6bc53d8711"
+content_hash = "sha256:787aedfe513f6f146a198258ab4b42c0f7bf26a0a5bcf2396cbe18dbc50bd896"
+size = 2079207
+mtime_ms = 1797979808850
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a093816d-daa7-47a1-8c05-5f6bc53d8711/aeb6711a-0c9d-4c29-8b72-07945121fbf3"
+storage_version_token = "1797979834698628"
+content_type = "application/octet-stream"
