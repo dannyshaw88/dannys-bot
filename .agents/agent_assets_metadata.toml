@@ -1009,3 +1009,17 @@ mtime_ms = 1797936690277
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1c672a8b-4f9e-4487-a21f-196fbbe67c51/3991a3d9-a812-44bf-bb7c-0e080493599b"
 storage_version_token = "1797936703040727"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "AgfUMVbsXbSereFAHkWCE"
+uri = "file://generated-artifacts/mass-snap-recipient-speed-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap speed hotfix"
+description = "Windows API hotfix archive. Contains only the replacement index.mjs bundle."
+logical_id = "28118c69-0d6a-4929-84d8-3bba8ae0b85e"
+content_hash = "sha256:7be459db4e443944bd813a6fa31533f66b12de85e9a0c6d1af15541503e65d25"
+size = 2077944
+mtime_ms = 1797970918345
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/28118c69-0d6a-4929-84d8-3bba8ae0b85e/ccb3c1c3-fdf8-4852-a935-c3ac86fa1c74"
+storage_version_token = "1797970926506020"
+content_type = "application/octet-stream"
