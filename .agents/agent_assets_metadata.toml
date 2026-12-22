@@ -1023,3 +1023,17 @@ mtime_ms = 1797970918345
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/28118c69-0d6a-4929-84d8-3bba8ae0b85e/ccb3c1c3-fdf8-4852-a935-c3ac86fa1c74"
 storage_version_token = "1797970926506020"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Quu4bG_PFalpiwSMXtT-v"
+uri = "file://generated-artifacts/mass-snap-systemui-filter-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap recipient fix"
+description = "Updated Windows API hotfix archive. Contains only the replacement index.mjs bundle."
+logical_id = "b4ba4e49-5f7c-4e14-82a7-e344d5ddf259"
+content_hash = "sha256:d6cea78a4455604620b8365837c019d2ed5ab8bd3f8a788b55bb99c854ab3111"
+size = 2078010
+mtime_ms = 1797971569569
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b4ba4e49-5f7c-4e14-82a7-e344d5ddf259/f0dbe71e-1231-407f-9541-18021a0f6548"
+storage_version_token = "1797971592666781"
+content_type = "application/octet-stream"

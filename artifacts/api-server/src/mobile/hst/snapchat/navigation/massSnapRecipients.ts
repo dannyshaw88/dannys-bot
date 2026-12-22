@@ -5,6 +5,8 @@ import { center, dump, shortResourceId, tapNode } from "../runtime";
 const normalizeName = (value: string) =>
   value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
+const isSnapchatNode = (node: UiNode) => node.packageName === "com.snapchat.android";
+
 type RecipientRow = {
   name: string;
   node: UiNode;
@@ -30,17 +32,22 @@ function matchingSectionText(node: UiNode, pattern: RegExp): boolean {
 
 export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = false): RecipientListScan {
   const recentsHeading = state.nodes.find(node =>
+    isSnapchatNode(node) &&
     matchingSectionText(node, /^recents and suggested$/i),
   );
   const sectionVisible = Boolean(recentsHeading);
-  const contactsTab = state.nodes.find(node => shortResourceId(node) === "list-picker-pill-Contacts");
+  const contactsTab = state.nodes.find(node =>
+    isSnapchatNode(node) && shortResourceId(node) === "list-picker-pill-Contacts",
+  );
   const listContentTop = recentsHeading?.bounds[3] ?? contactsTab?.bounds[3] ?? 0;
   const contactsHeading = state.nodes.find(node =>
+    isSnapchatNode(node) &&
     matchingSectionText(node, /^contacts$/i) &&
     !/TextView/i.test(node.className) &&
     node.bounds[1] > listContentTop,
   );
   const candidateScrollNodes = state.nodes.filter(node =>
+    isSnapchatNode(node) &&
     node.scrollable &&
     node.bounds[2] > node.bounds[0] &&
     node.bounds[3] > node.bounds[1],
@@ -53,6 +60,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     )[0];
 
   const sentinelNodes = state.nodes.filter(node =>
+    isSnapchatNode(node) &&
     ((matchingSectionText(node, /^my ai$/i) ||
       matchingSectionText(node, /\(\s*me\s*\)$/i)) &&
       center(node).y > listContentTop) ||
@@ -83,7 +91,8 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     const names = state.nodes.filter(node => {
       const text = node.text.trim() || node.desc.trim();
       const y = center(node).y;
-      return Boolean(text) &&
+      return isSnapchatNode(node) &&
+        Boolean(text) &&
         !/(?:TextView|EditText)/i.test(node.className) &&
         !/^recents and suggested$/i.test(text) &&
         !/^contacts$/i.test(text) &&
@@ -99,7 +108,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       const point = center(label);
       const widthFloor = (scrollNode?.bounds[2] ?? 0) - (scrollNode?.bounds[0] ?? 0);
       const rowContainers = state.nodes.filter(node => {
-        if (node === label || /(?:TextView|EditText|javaClass)/i.test(node.className)) return false;
+        if (!isSnapchatNode(node) || node === label || /(?:TextView|EditText|javaClass)/i.test(node.className)) return false;
         const width = node.bounds[2] - node.bounds[0];
         const height = node.bounds[3] - node.bounds[1];
         return width >= widthFloor * 0.65 &&
@@ -147,6 +156,7 @@ function selectedRecipientNames(state: UiState): string[] {
   if (!footer) return [];
   return state.nodes
     .filter(node => {
+      if (!isSnapchatNode(node)) return false;
       const text = (node.text || node.desc).trim();
       const y = center(node).y;
       return Boolean(text) &&
@@ -172,8 +182,10 @@ function selectedRecipientConfirmed(state: UiState, row: RecipientRow): boolean 
 
 function listStateLooksLikeSendTo(state: UiState): boolean {
   return state.nodes.some(node =>
+    isSnapchatNode(node) &&
     /^send to\b/i.test(node.text.trim() || node.desc.trim()),
   ) && state.nodes.some(node =>
+    isSnapchatNode(node) &&
     matchingSectionText(node, /^recents and suggested$/i),
   );
 }
@@ -316,6 +328,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   }
   const current = await dump(context.serial);
   const send = current.nodes.find(node =>
+    isSnapchatNode(node) &&
     node.visibleToUser !== false &&
     node.clickable &&
     shortResourceId(node) === "send_to_send_button" &&

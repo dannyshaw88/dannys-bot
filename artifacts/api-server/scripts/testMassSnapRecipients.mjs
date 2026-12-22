@@ -28,6 +28,7 @@ function parseInspectDump(source) {
       desc: attrs["content-desc"] ?? "",
       resourceId: attrs["resource-id"] ?? "",
       className: attrs.class ?? "",
+      packageName: attrs.package ?? "",
       bounds,
       clickable: attrs.clickable === "true",
       focusable: attrs.focusable === "true",
@@ -104,6 +105,24 @@ try {
         .map(node => node.bounds[1]),
     ),
   ), "every candidate row stays above the Contacts section");
+  const systemUiNoise = {
+    text: "",
+    desc: "Battery charging, 94 percent.",
+    resourceId: "com.android.systemui:id/battery",
+    className: "android.widget.LinearLayout",
+    packageName: "com.android.systemui",
+    bounds: [110, 301, 570, 392],
+    visibleToUser: true,
+  };
+  const noisyScan = scanMassSnapRecipientList({
+    ...second,
+    nodes: [...second.nodes, systemUiNoise],
+  }, true);
+  assert.deepEqual(
+    noisyScan.rows.map(row => row.name),
+    secondScan.rows.map(row => row.name),
+    "Android SystemUI status text is not treated as a Snapchat recipient",
+  );
 
   const recipientSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts"),
