@@ -1317,3 +1317,17 @@ mtime_ms = 1798058034232
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2b62c8f3-d035-4acc-8ccf-155aedbade56/d9437648-2d2e-42ef-82e7-52e611ee8c53"
 storage_version_token = "1798058041585042"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ha0f9SvluifaPaobVcyvl"
+uri = "file://generated-artifacts/google-chrome-reply-expansion-hotfix.zip"
+type = "unspecified"
+title = "Group Posts reply expansion hot patch"
+description = "API hot patch: waits for Facebook's comments view to finish loading, expands visible reply groups, and keeps source-page tracking tied to the selected post."
+logical_id = "dc297c94-cd34-4a17-8393-b8bf0ba70bf1"
+content_hash = "sha256:7831b0bc499d1b4ddd0a38a33b4b5395088c34e07deb190c3c87e523f5895456"
+size = 2087338
+mtime_ms = 1798058585580
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dc297c94-cd34-4a17-8393-b8bf0ba70bf1/518a70f0-74a0-4c12-90c3-53bd1230f737"
+storage_version_token = "1798058598067722"
+content_type = "application/octet-stream"

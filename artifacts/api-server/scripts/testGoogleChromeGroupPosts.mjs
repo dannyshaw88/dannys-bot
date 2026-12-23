@@ -24,9 +24,27 @@ assert.equal(
   "keep the Group Posts group homepage as the source page",
 );
 assert.equal(
+  isGoogleChromeGroupPostsSourcePage(
+    "https://www.facebook.com/groups/123/",
+    "https://www.facebook.com/groups/123/posts/999/",
+    "https://www.facebook.com/groups/123/permalink/999/",
+  ),
+  true,
+  "keep the selected post's detail route after opening comments",
+);
+assert.equal(
   isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/posts/999/"),
   false,
-  "do not confuse a post route with the configured group-home source",
+  "do not accept a post route unless it matches the selected source post",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage(
+    "https://www.facebook.com/groups/123/",
+    "https://www.facebook.com/groups/123/posts/998/",
+    "https://www.facebook.com/groups/123/permalink/999/",
+  ),
+  false,
+  "do not accept a different post from the same group as the source",
 );
 assert.equal(
   isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/permalink/999/", "https://www.facebook.com/groups/123/permalink/999/"),
@@ -141,6 +159,7 @@ const main = new ElementFixture("main");
 const postDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 300 });
 const postTitle = add(postDialog, new ElementFixture("h2", {}, "Ladenise M Johnson's Post"));
 link(postDialog, "10", "Ladenise M Johnson");
+add(postDialog, new ElementFixture("a", { href: "/groups/123/permalink/999/" }, "1h"));
 const peopleList = new ElementFixture("div", {}, "", { scrollHeight: 600, clientHeight: 200 });
 const reactionsDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 400 });
 let reactionsVisible = false;
@@ -188,7 +207,13 @@ commentRows.onScroll = element => {
   }
 };
 postDialog.append(commentRows);
-button(postDialog, "Comment on Ladenise M Johnson's post, 190 comments", () => {});
+button(postDialog, "Comment on Ladenise M Johnson's post, 190 comments", () => {
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/permalink/999/";
+  globalThis.document.readyState = "loading";
+  setTimeout(() => {
+    globalThis.document.readyState = "complete";
+  }, 650);
+});
 main.append(postDialog, reactionsDialog);
 
 globalThis.getComputedStyle = element => ({
@@ -199,6 +224,7 @@ globalThis.getComputedStyle = element => ({
 });
 globalThis.document = {
   location: { href: "https://www.facebook.com/groups/123/" },
+  readyState: "complete",
   documentElement: { clientWidth: 1280, clientHeight: 800 },
   querySelectorAll(selector) {
     if (selector === "[role='dialog']") {
@@ -216,10 +242,17 @@ const detachedPageFunction = new Function(`return (${inspectGoogleChromeDmGroupP
 assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johnson");
 
 const eventOrder = [];
+let sawLoadingCommentsView = false;
 const page = {
   async evaluate(fn, action) {
     assert.equal(fn.toString(), inspectGoogleChromeDmGroupPostsPage.toString());
     eventOrder.push(action);
+    if (action === "inspect-comments-ready" && globalThis.document.readyState === "loading") {
+      sawLoadingCommentsView = true;
+    }
+    if (action === "collect-comments" || action === "expand-replies") {
+      assert.equal(globalThis.document.readyState, "complete", `${action} waits for the comments view to finish loading`);
+    }
     return new Function(`return (${fn.toString()})`)()(action);
   },
 };
@@ -228,6 +261,11 @@ const result = await collectGoogleChromeDmGroupPostRecipients(page, {
   onLog: message => logs.push(message),
 });
 assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
+assert.equal(
+  result.sourcePostUrl,
+  "https://www.facebook.com/groups/123/permalink/999/",
+  "retain the exact selected post so source-page checks cannot accept another post",
+);
 assert.deepEqual(result.recipients.map(candidate => candidate.name), [
   "Ladenise M Johnson",
   "Like User One",
@@ -242,8 +280,11 @@ assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, re
 assert.ok(eventOrder.indexOf("inspect-post") < eventOrder.indexOf("open-likers"));
 assert.ok(eventOrder.indexOf("select-all-likers") < eventOrder.indexOf("collect-likers"));
 assert.ok(eventOrder.indexOf("close-likers") < eventOrder.indexOf("open-comments"));
-assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("expand-replies"));
+assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
+assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("expand-replies"));
+assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
 assert.ok(logs.some(message => message.includes("queued post author Ladenise M Johnson first")));
+assert.ok(logs.some(message => message.includes("expanded View 2 replies")));
 console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
 
 {

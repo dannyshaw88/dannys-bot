@@ -13,7 +13,11 @@ export function isGoogleChromeGroupPostsUrl(value: string): boolean {
   }
 }
 
-export function isGoogleChromeGroupPostsSourcePage(configuredUrl: string, currentUrl: string): boolean {
+export function isGoogleChromeGroupPostsSourcePage(
+  configuredUrl: string,
+  currentUrl: string,
+  selectedPostUrl?: string,
+): boolean {
   try {
     const configured = new URL(configuredUrl);
     const current = new URL(currentUrl);
@@ -23,7 +27,14 @@ export function isGoogleChromeGroupPostsSourcePage(configuredUrl: string, curren
     const configuredMatch = configured.pathname.match(groupRoute);
     const currentMatch = current.pathname.match(groupRoute);
     if (!configuredMatch || !currentMatch || configuredMatch[1] !== currentMatch[1]) return false;
-    return (configuredMatch[2] ?? null) === (currentMatch[2] ?? null);
+    if (!currentMatch[2]) return true;
+    if (configuredMatch[2]) return configuredMatch[2] === currentMatch[2];
+    if (!selectedPostUrl) return false;
+    const selected = new URL(selectedPostUrl);
+    const selectedMatch = selected.pathname.match(groupRoute);
+    return Boolean(selectedMatch &&
+      selectedMatch[1] === currentMatch[1] &&
+      selectedMatch[2] === currentMatch[2]);
   } catch {
     return false;
   }
@@ -37,6 +48,7 @@ type GroupPostsAction =
   | "scroll-likers"
   | "close-likers"
   | "open-comments"
+  | "inspect-comments-ready"
   | "collect-comments"
   | "expand-replies"
   | "load-more-comments"
@@ -55,6 +67,10 @@ type GroupPostsPageResult = {
   scrolled?: boolean;
   top?: number;
   maxTop?: number;
+  readyState?: string;
+  commentCount?: number;
+  replyCount?: number;
+  postUrl?: string;
 };
 
 /**
@@ -257,6 +273,19 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     const fallback = candidates.length === 1 ? candidates[0] : undefined;
     return exact ?? fallback;
   };
+  const postUrl = (): string | undefined => {
+    const postPath = new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/(\\d+)/?$`, "i");
+    for (const anchor of allElements(postRoot, "a[href]")) {
+      try {
+        const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
+        const match = url.pathname.match(postPath);
+        if (match && (!target.postId || target.postId === match[1])) {
+          return `https://www.facebook.com/groups/${target.groupId}/permalink/${match[1]}/`;
+        }
+      } catch {}
+    }
+    return undefined;
+  };
   const collectFrom = (root: any): GoogleChromeDmGroupPostRecipient[] => {
     const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();
     for (const anchor of allElements(root, "a[href]")) {
@@ -317,6 +346,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
       pageUrl,
       postFound: true,
       author: postAuthor(),
+      postUrl: postUrl(),
       candidates: [],
       dialogFound: postRoot.getAttribute?.("role") === "dialog",
     };
@@ -369,6 +399,22 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     const commentButton = findButton(postRoot, isCommentButton);
     return { pageUrl, postFound: true, candidates: [], ...click(commentButton, labelOf(commentButton)) };
   }
+  if (action === "inspect-comments-ready") {
+    const commentButton = findButton(postRoot, isCommentButton);
+    const commentLabel = commentButton ? labelOf(commentButton) : "";
+    const countMatch = commentLabel.match(/,\s*([\d,.]+)\s+comments?\s*$/i);
+    const replyCount = postButtons().filter(control =>
+      /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(labelOf(control)),
+    ).length;
+    return {
+      pageUrl,
+      postFound: true,
+      candidates: collectFrom(postRoot),
+      readyState: String(doc.readyState || ""),
+      commentCount: countMatch ? Number(countMatch[1].replace(/[,.]/g, "")) : -1,
+      replyCount,
+    };
+  }
   if (action === "collect-comments") {
     return { pageUrl, postFound: true, candidates: collectFrom(postRoot), dialogFound: true };
   }
@@ -420,7 +466,7 @@ export async function collectGoogleChromeDmGroupPostRecipients(
     isStopped?: () => boolean;
     onLog?: (message: string) => void;
   } = {},
-): Promise<{ recipients: GoogleChromeDmGroupPostRecipient[]; stopped: boolean }> {
+): Promise<{ recipients: GoogleChromeDmGroupPostRecipient[]; stopped: boolean; sourcePostUrl?: string }> {
   const recipients: GoogleChromeDmGroupPostRecipient[] = [];
   const byKey = new Set<string>();
   const append = (items: GoogleChromeDmGroupPostRecipient[]) => {
@@ -436,6 +482,22 @@ export async function collectGoogleChromeDmGroupPostRecipients(
   const waitBriefly = () => new Promise(resolve => setTimeout(resolve, 450));
   const stopped = () => options.isStopped?.() === true;
   const log = (message: string) => options.onLog?.(message);
+  const waitForCommentsReady = async () => {
+    const deadline = Date.now() + 20_000;
+    let latest: GroupPostsPageResult | undefined;
+    while (!stopped() && Date.now() < deadline) {
+      latest = await evaluate("inspect-comments-ready");
+      const hasCommenters = latest.candidates.length > 1 || (latest.replyCount ?? 0) > 0;
+      const hasComments = (latest.commentCount ?? -1) <= 0 || hasCommenters;
+      if (latest.postFound && latest.readyState === "complete" && hasComments) return latest;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (stopped()) return latest;
+    throw new Error(
+      `Facebook did not finish loading the Group Posts comments before the 20-second limit` +
+      `${latest?.pageUrl ? ` (${latest.pageUrl})` : ""}; no partial recipient list will be messaged.`,
+    );
+  };
   const inspect = await evaluate("inspect-post");
   if (!inspect.postFound) {
     throw new Error("The configured Group Posts URL did not expose its Facebook group post and action controls.");
@@ -443,9 +505,10 @@ export async function collectGoogleChromeDmGroupPostRecipients(
   if (!inspect.author) {
     throw new Error("The post author could not be matched to a Facebook profile link; Group Posts stopped before collecting or messaging anyone.");
   }
+  const sourcePostUrl = inspect.postUrl;
   append([inspect.author]);
   log(`Group Posts: queued post author ${inspect.author.name} first.`);
-  if (stopped()) return { recipients, stopped: true };
+  if (stopped()) return { recipients, stopped: true, sourcePostUrl };
 
   const openLikers = await evaluate("open-likers");
   if (openLikers.clicked) {
@@ -477,13 +540,19 @@ export async function collectGoogleChromeDmGroupPostRecipients(
     await waitBriefly();
   }
   log(`Group Posts: collected post author and ${recipients.length - 1} unique reaction user(s).`);
-  if (stopped()) return { recipients, stopped: true };
+  if (stopped()) return { recipients, stopped: true, sourcePostUrl };
 
   const comments = await evaluate("open-comments");
   if (!comments.clicked) {
     throw new Error("The Facebook group post did not expose its live Comment control; Group Posts stopped before scanning comments.");
   }
   await waitBriefly();
+  const commentsReady = await waitForCommentsReady();
+  if (stopped()) return { recipients, stopped: true, sourcePostUrl };
+  log(
+    `Group Posts: comments view ready at ${commentsReady?.pageUrl || "the current post"}; ` +
+    `${commentsReady?.candidates.length ?? 0} visible profile(s), ${commentsReady?.replyCount ?? 0} reply group(s) found.`,
+  );
   let commentActions = 0;
   while (!stopped() && commentActions < 5000) {
     const current = await evaluate("collect-comments");
@@ -491,6 +560,7 @@ export async function collectGoogleChromeDmGroupPostRecipients(
     const reply = await evaluate("expand-replies");
     if (reply.clicked) {
       commentActions++;
+      log(`Group Posts: expanded ${reply.label || "a reply group"} on the post.`);
       await waitBriefly();
       continue;
     }
@@ -514,5 +584,5 @@ export async function collectGoogleChromeDmGroupPostRecipients(
   const finalComments = await evaluate("collect-comments");
   append(finalComments.candidates);
   log(`Group Posts: collected ${recipients.length} unique recipient(s), including loaded commenters and reply authors.`);
-  return { recipients, stopped: stopped() };
+  return { recipients, stopped: stopped(), sourcePostUrl };
 }

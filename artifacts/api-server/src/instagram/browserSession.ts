@@ -5905,12 +5905,14 @@ export async function runGoogleChromeDm(
       photoUrl?: string;
       photoPending?: boolean;
     }> | null = null;
+    let groupPostSourcePostUrl: string | undefined;
     const collectGroupPostProfiles = async () => {
       if (groupPostCandidates) return groupPostCandidates;
       const scan = await collectGoogleChromeDmGroupPostRecipients(sourceTab, {
         isStopped,
         onLog: message => emit(message),
       });
+      groupPostSourcePostUrl = scan.sourcePostUrl;
       groupPostCandidates = scan.recipients;
       return groupPostCandidates;
     };
@@ -6249,7 +6251,11 @@ export async function runGoogleChromeDm(
       try {
         const current = new URL(session.page.url());
         if (sourceType === "groupPosts") {
-          return isGoogleChromeGroupPostsSourcePage(followersUrl.href, current.href);
+          return isGoogleChromeGroupPostsSourcePage(
+            followersUrl.href,
+            current.href,
+            groupPostSourcePostUrl,
+          );
         }
         if (!/(^|\.)facebook\.com$/i.test(current.hostname) ||
             current.pathname !== followersUrl.pathname) return false;
