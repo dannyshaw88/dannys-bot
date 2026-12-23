@@ -63,7 +63,8 @@ import {
   scrollGoogleChromeDmGroupMembersPage,
 } from "./googleChromeDmGroupMembers";
 import {
-  collectGoogleChromeDmGroupPostRecipients,
+  streamGoogleChromeDmGroupPostRecipients,
+  type GoogleChromeDmGroupPostBatch,
   isGoogleChromeGroupPostsSourcePage,
   isGoogleChromeGroupPostsUrl,
 } from "./googleChromeDmGroupPosts";
@@ -5906,14 +5907,20 @@ export async function runGoogleChromeDm(
       photoPending?: boolean;
     }> | null = null;
     let groupPostSourcePostUrl: string | undefined;
+    let groupPostSourceExhausted = false;
+    let groupPostRecipientStream: AsyncGenerator<GoogleChromeDmGroupPostBatch> | null = null;
     const collectGroupPostProfiles = async () => {
       if (groupPostCandidates) return groupPostCandidates;
-      const scan = await collectGoogleChromeDmGroupPostRecipients(sourceTab, {
+      if (groupPostSourceExhausted) return [];
+      groupPostRecipientStream ??= streamGoogleChromeDmGroupPostRecipients(sourceTab, {
         isStopped,
         onLog: message => emit(message),
+        sourceUrl: targetUrl.href,
       });
-      groupPostSourcePostUrl = scan.sourcePostUrl;
-      groupPostCandidates = scan.recipients;
+      const next = await groupPostRecipientStream.next();
+      groupPostSourcePostUrl = next.value?.sourcePostUrl ?? groupPostSourcePostUrl;
+      groupPostCandidates = next.done ? [] : next.value.recipients;
+      if (next.done || next.value?.done) groupPostSourceExhausted = true;
       return groupPostCandidates;
     };
     const collectSourceProfiles = sourceType === "groupPosts"
@@ -6710,8 +6717,13 @@ export async function runGoogleChromeDm(
 
       if (!candidate) {
         if (sourceType === "groupPosts") {
+          groupPostCandidates = null;
+          if (!groupPostSourceExhausted && !isStopped()) {
+            candidates = await collectGroupPostProfiles();
+            if (candidates.length) continue;
+          }
           emit(
-            `All ${candidates.length} collected Group Posts recipients were handled; no other group-post list will be searched.`,
+            "The current Group Posts recipients were handled; no further eligible post was found.",
             "step",
           );
           break;

@@ -11,6 +11,7 @@ const {
   inspectGoogleChromeDmGroupPostsPage,
   isGoogleChromeGroupPostsSourcePage,
   isGoogleChromeGroupPostsUrl,
+  streamGoogleChromeDmGroupPostRecipients,
 } = module;
 
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/"), true);
@@ -97,6 +98,16 @@ class ElementFixture {
     return this.attributes[name] ?? null;
   }
 
+  closest(selector) {
+    if (selector !== "[data-aura-group-post-processed='true']") return null;
+    let node = this;
+    while (node) {
+      if (node.getAttribute("data-aura-group-post-processed") === "true") return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
   setAttribute(name, value) {
     this.attributes[name] = String(value);
   }
@@ -129,6 +140,9 @@ class ElementFixture {
     }
     if (selector === "img,video") {
       return descendants.filter(element => ["IMG", "VIDEO"].includes(element.tagName));
+    }
+    if (selector === "[role='article']") {
+      return descendants.filter(element => element.getAttribute("role") === "article");
     }
     if (selector === "button,[role='button'],[role='tab']") {
       return descendants.filter(element =>
@@ -177,6 +191,10 @@ const postDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHei
 const postTitle = add(postDialog, new ElementFixture("h2", {}, "Ladenise M Johnson's Post"));
 link(postDialog, "10", "Ladenise M Johnson");
 add(postDialog, new ElementFixture("a", { href: "/groups/123/permalink/999/" }, "1h"));
+button(postDialog, "Close", () => {
+  postDialog.display = "none";
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
+});
 const peopleList = new ElementFixture("div", {}, "", { scrollHeight: 600, clientHeight: 200 });
 const reactionsDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 400 });
 let reactionsVisible = false;
@@ -199,33 +217,44 @@ button(postDialog, "Actions for this post by Ladenise M Johnson", () => {});
 button(postDialog, "Like: 2 people", () => {
   reactionsVisible = true;
   reactionsDialog.display = "block";
-}, { rect: { x: 10, y: 1200, width: 100, height: 30 } });
+}, { rect: { x: 10, y: 200, width: 100, height: 30 } });
 const commentRows = new ElementFixture("div", {}, "", { scrollHeight: 1200, clientHeight: 300 });
-link(commentRows, "30", "Commenter One");
+const firstComment = new ElementFixture("div", { role: "article" });
+link(firstComment, "30", "Commenter One");
 let repliesLoaded = false;
 let moreCommentsLoaded = false;
 let finalCommentLoaded = false;
+let moreAnswersClicked = false;
 let replyActionClicked = false;
-button(commentRows, "View 1 reply", () => {
+button(firstComment, "View 1 reply", () => {
   replyActionClicked = true;
 }, { text: "Reply" });
-const viewReplies = button(commentRows, "View 2 replies", () => {
+const viewReplies = button(firstComment, "View 2 replies", () => {
   if (repliesLoaded) return;
   repliesLoaded = true;
   viewReplies.display = "none";
-  link(commentRows, "31", "Reply Author One");
-  link(commentRows, "32", "Reply Author Two");
+  const replyOne = new ElementFixture("div", { role: "article" });
+  const replyTwo = new ElementFixture("div", { role: "article" });
+  link(replyOne, "31", "Reply Author One");
+  link(replyTwo, "32", "Reply Author Two");
+  firstComment.append(replyOne, replyTwo);
 }, { text: "View 2 replies" });
-const viewMore = button(commentRows, "View more comments", () => {
+commentRows.append(firstComment);
+const viewMore = button(commentRows, "View more answers", () => {
   if (moreCommentsLoaded) return;
   moreCommentsLoaded = true;
-  link(commentRows, "33", "Commenter Two");
+  moreAnswersClicked = true;
+  const secondComment = new ElementFixture("div", { role: "article" });
+  link(secondComment, "33", "Commenter Two");
+  commentRows.append(secondComment);
   viewMore.display = "none";
 });
 commentRows.onScroll = element => {
   if (element.scrollTop > 0 && !finalCommentLoaded) {
     finalCommentLoaded = true;
-    link(commentRows, "34", "Commenter Three");
+    const thirdComment = new ElementFixture("div", { role: "article" });
+    link(thirdComment, "34", "Commenter Three");
+    commentRows.append(thirdComment);
   }
 };
 postDialog.append(commentRows);
@@ -235,8 +264,21 @@ button(postDialog, "Comment on Ladenise M Johnson's post, 190 comments", () => {
   setTimeout(() => {
     globalThis.document.readyState = "complete";
   }, 650);
-}, { rect: { x: 10, y: 1240, width: 100, height: 30 } });
-main.append(postDialog, reactionsDialog);
+}, { rect: { x: 10, y: 240, width: 100, height: 30 } });
+const firstPostCard = new ElementFixture("article", { role: "article" });
+link(firstPostCard, "10", "Ladenise M Johnson");
+add(firstPostCard, new ElementFixture("a", { href: "/groups/123/permalink/999/" }, "1h"));
+button(firstPostCard, "Actions for this post by Ladenise M Johnson", () => {});
+button(firstPostCard, "Like: 2 people", () => {});
+button(firstPostCard, "Comment on Ladenise M Johnson's post, 190 comments", () => {});
+const nextPostCard = new ElementFixture("article", { role: "article" });
+add(nextPostCard, new ElementFixture("h2", {}, "Next Post Author's Post"));
+link(nextPostCard, "40", "Next Post Author");
+add(nextPostCard, new ElementFixture("a", { href: "/groups/123/permalink/1000/" }, "2h"));
+button(nextPostCard, "Actions for this post by Next Post Author", () => {});
+button(nextPostCard, "Like", () => {});
+button(nextPostCard, "Comment", () => {});
+main.append(postDialog, reactionsDialog, firstPostCard, nextPostCard);
 
 globalThis.getComputedStyle = element => ({
   display: element.display,
@@ -253,8 +295,9 @@ globalThis.document = {
       return [postDialog, reactionsDialog];
     }
     if (selector === "[role='dialog'],[role='article'],article,main,[role='main']") {
-      return [postDialog, reactionsDialog, main];
+      return [postDialog, reactionsDialog, firstPostCard, nextPostCard, main];
     }
+    if (selector === "a[href]") return main.querySelectorAll(selector);
     return [];
   },
 };
@@ -266,7 +309,7 @@ assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johns
 const eventOrder = [];
 let sawLoadingCommentsView = false;
 const page = {
-  async evaluate(fn, action) {
+  async evaluate(fn, action, commentIndex) {
     assert.equal(fn.toString(), inspectGoogleChromeDmGroupPostsPage.toString());
     eventOrder.push(action);
     if (action === "inspect-comments-ready" && globalThis.document.readyState === "loading") {
@@ -275,16 +318,44 @@ const page = {
     if (action === "collect-comments" || action === "expand-replies") {
       assert.equal(globalThis.document.readyState, "complete", `${action} waits for the comments view to finish loading`);
     }
-    return new Function(`return (${fn.toString()})`)()(action);
+    return new Function(`return (${fn.toString()})`)()(action, commentIndex);
   },
 };
 const logs = [];
-const result = await collectGoogleChromeDmGroupPostRecipients(page, {
+const recipientStream = streamGoogleChromeDmGroupPostRecipients(page, {
   onLog: message => logs.push(message),
+  sourceUrl: "https://www.facebook.com/groups/123/",
 });
+const orderedBatches = [];
+const firstBatch = await recipientStream.next();
+assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Ladenise M Johnson"]);
+assert.equal(eventOrder.includes("open-likers"), false, "does not open engagement until the author batch has been handed to the sender");
+const engagementBatch = await recipientStream.next();
+assert.deepEqual(engagementBatch.value?.recipients.map(candidate => candidate.name), ["Like User One", "Like User Two"]);
+assert.equal(eventOrder.includes("open-comments"), false, "does not open comments until engagement recipients have been handed to the sender");
+const commenterBatch = await recipientStream.next();
+assert.deepEqual(commenterBatch.value?.recipients.map(candidate => candidate.name), ["Commenter One"]);
+assert.equal(replyActionClicked, false, "does not open replies until the commenter batch has been handed to the sender");
+let nextBatch = await recipientStream.next();
+while (!nextBatch.done) {
+  orderedBatches.push(...(nextBatch.value?.recipients ?? []));
+  nextBatch = await recipientStream.next();
+}
+const result = {
+  recipients: [
+    ...(firstBatch.value?.recipients ?? []),
+    ...(engagementBatch.value?.recipients ?? []),
+    ...(commenterBatch.value?.recipients ?? []),
+    ...orderedBatches,
+  ],
+  sourcePostUrl: firstBatch.value?.sourcePostUrl,
+  stopped: false,
+};
 assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
+assert.equal(moreAnswersClicked, true, "expands View more answers before walking comments");
 assert.equal(allTab.getAttribute("aria-selected"), "true", "clicks Facebook's descriptively labelled All tab before reading reactions");
 assert.equal(replyActionClicked, false, "does not click a Reply action whose accessible label resembles a reply-expansion control");
+assert.equal(postDialog.display, "none", "closes the comments post view before finishing the selected post");
 assert.equal(
   result.sourcePostUrl,
   "https://www.facebook.com/groups/123/permalink/999/",
@@ -299,19 +370,19 @@ assert.deepEqual(result.recipients.map(candidate => candidate.name), [
   "Reply Author Two",
   "Commenter Two",
   "Commenter Three",
+  "Next Post Author",
 ]);
 assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
 assert.ok(eventOrder.indexOf("inspect-post") < eventOrder.indexOf("open-likers"));
 assert.ok(eventOrder.indexOf("select-all-likers") < eventOrder.indexOf("collect-likers"));
 assert.ok(eventOrder.indexOf("close-likers") < eventOrder.indexOf("open-comments"));
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
+assert.ok(eventOrder.indexOf("load-more-comments") < eventOrder.indexOf("inspect-comment-thread"));
 assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("expand-replies"));
 assert.equal(eventOrder.filter(action => action === "open-likers").length, 2, "scrolls to reactions, then performs a fresh live lookup");
 assert.equal(eventOrder.filter(action => action === "open-comments").length, 2, "scrolls to comments, then performs a fresh live lookup");
 assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
 assert.ok(logs.some(message => message.includes("queued post author Ladenise M Johnson first")));
-assert.ok(logs.some(message => message.includes("scrolled to the post's Like: 2 people control")));
-assert.ok(logs.some(message => message.includes("scrolled to the post's Comment on Ladenise M Johnson")));
 assert.ok(logs.some(message => message.includes("expanded View 2 replies")));
 console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
 
@@ -440,7 +511,7 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
     fs.readFile(new URL("../../dannys-bot/src/components/BrowserPanel.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "groupPosts" \| "search"/);
-  assert.match(browserSession, /collectGoogleChromeDmGroupPostRecipients/);
+  assert.match(browserSession, /streamGoogleChromeDmGroupPostRecipients/);
   assert.match(routes, /"groupPosts"/);
   assert.match(controller, /name: "Group Posts"/);
   assert.match(controller, /aria-label="Group Posts URL"/);
