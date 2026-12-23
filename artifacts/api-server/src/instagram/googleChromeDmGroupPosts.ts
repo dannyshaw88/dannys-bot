@@ -209,19 +209,30 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     );
     for (const actionButton of actionButtons) {
       const actionName = labelOf(actionButton).replace(/^actions for this post by\s+/i, "").trim();
+      let author: GoogleChromeDmGroupPostRecipient | undefined;
       let ancestor = actionButton.parentElement;
       while (ancestor) {
-        const hasAuthorLink = allElements(ancestor, "a[href]").some(anchor => {
-          const candidate = candidateFromAnchor(anchor);
-          return candidate && normalizedName(candidate.name) === normalizedName(actionName);
+        const authorLink = allElements(ancestor, "a[href]").map(candidateFromAnchor).find(candidate =>
+          candidate && normalizedName(candidate.name) === normalizedName(actionName),
+        );
+        const hasAuthorLink = Boolean(authorLink);
+        if (authorLink) author = authorLink;
+        const hasMedia = allElements(ancestor, "img,video").some(element => {
+          const rect = element.getBoundingClientRect?.();
+          return Boolean(rect && rect.width > 0 && rect.height > 0);
         });
+        if (hasAuthorLink && hasMedia) {
+          return { card: ancestor, actionButton, actionName, author };
+        }
         const hasAuthorComment = buttonsIn(ancestor).some(button => {
           const match = labelOf(button).match(
             /^comment on (.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i,
           );
           return match && normalizedName(match[1]) === normalizedName(actionName);
         });
-        if (hasAuthorLink && hasAuthorComment) return ancestor;
+        if (hasAuthorLink && hasAuthorComment) {
+          return { card: ancestor, actionButton, actionName, author };
+        }
         if (ancestor === mainRoot) break;
         ancestor = ancestor.parentElement;
       }
@@ -241,11 +252,17 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     const mainRoot = pool.find(root =>
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
-    if (mainRoot && !target.postId) return findHomepagePostContainer(mainRoot);
+    if (mainRoot && !target.postId) {
+      const post = findHomepagePostContainer(mainRoot);
+      return post?.card && buttonsIn(post.card).some(isCommentButton) ? post.card : null;
+    }
     const homepageMainRoot = !target.postId && roots.find(root =>
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
-    if (homepageMainRoot) return findHomepagePostContainer(homepageMainRoot);
+    if (homepageMainRoot) {
+      const post = findHomepagePostContainer(homepageMainRoot);
+      return post?.card && buttonsIn(post.card).some(isCommentButton) ? post.card : null;
+    }
     return mainRoot ?? null;
   })();
   if (!postRoot && action === "scroll-homepage-feed") {
@@ -253,37 +270,55 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
     if (!mainRoot) return empty(false);
-    const actionButton = buttonsIn(mainRoot).find(button =>
-      /^actions for this post by\s+.+$/i.test(labelOf(button)),
+    const post = findHomepagePostContainer(mainRoot);
+    const actionButton = post?.actionButton ?? buttonsIn(mainRoot).find(button =>
+      visible(button) && /^actions for this post by\s+.+$/i.test(labelOf(button)),
     );
-    if (!actionButton) return empty(false);
-    const actionName = labelOf(actionButton).replace(/^actions for this post by\s+/i, "").trim();
-    const author = allElements(mainRoot, "a[href]").map(candidateFromAnchor).find(candidate =>
+    const actionName = post?.actionName ??
+      (actionButton ? labelOf(actionButton).replace(/^actions for this post by\s+/i, "").trim() : "");
+    const author = post?.author ?? allElements(mainRoot, "a[href]").map(candidateFromAnchor).find(candidate =>
       candidate && normalizedName(candidate.name) === normalizedName(actionName),
     );
-    if (!author) return empty(false);
+    if (!author || (!post?.card && !actionButton)) return empty(false);
     const scrollElement = doc.scrollingElement || doc.documentElement || doc.body;
     const viewportHeight = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
-    const step = Math.max(1, Math.floor(viewportHeight * 0.6));
     const before = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
     const maxTop = Math.max(0, Number(scrollElement?.scrollHeight || 0) - Number(scrollElement?.clientHeight || viewportHeight));
-    const next = Math.min(maxTop, before + step);
-    if (next > before + 2 && scrollElement) {
-      scrollElement.scrollTop = next;
+    const beforeRect = post?.card?.getBoundingClientRect?.();
+    const existingPostControl = post?.card && buttonsIn(post.card).find(button =>
+      isCommentButton(button) || isReactionPeopleButton(button),
+    );
+    const scrollTarget = existingPostControl ?? post?.card;
+    if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
       try {
-        scrollElement.dispatchEvent(new Event("scroll", { bubbles: true }));
+        scrollTarget.scrollIntoView({ block: existingPostControl ? "center" : "end", inline: "nearest", behavior: "instant" });
       } catch {}
     }
     let after = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
-    if (after <= before + 2) {
-      try { win.scrollBy(0, step); } catch {}
+    const afterRect = post?.card?.getBoundingClientRect?.();
+    let scrolled = after > before + 2 ||
+      Boolean(beforeRect && afterRect && Math.abs(Number(afterRect.bottom) - Number(beforeRect.bottom)) > 2);
+    if (!scrolled) {
+      const step = Math.max(1, Math.floor(viewportHeight * 0.6));
+      const next = Math.min(maxTop, before + step);
+      if (next > before + 2 && scrollElement) {
+        scrollElement.scrollTop = next;
+        try {
+          scrollElement.dispatchEvent(new Event("scroll", { bubbles: true }));
+        } catch {}
+      }
       after = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
+      if (after <= before + 2) {
+        try { win.scrollBy(0, step); } catch {}
+        after = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
+      }
+      scrolled = after > before + 2;
     }
     return {
       pageUrl,
       postFound: false,
       candidates: [author],
-      scrolled: after > before + 2,
+      scrolled,
       top: Math.round(after),
       maxTop: Math.round(maxTop),
       label: actionName,

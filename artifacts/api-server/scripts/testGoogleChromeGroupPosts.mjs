@@ -77,6 +77,7 @@ class ElementFixture {
     this.clientHeight = options.clientHeight ?? 0;
     this.onClick = options.onClick ?? null;
     this.onScroll = options.onScroll ?? null;
+    this.onScrollIntoView = options.onScrollIntoView ?? null;
   }
 
   append(...children) {
@@ -107,6 +108,7 @@ class ElementFixture {
 
   scrollIntoView() {
     this.rect.y = 100;
+    this.onScrollIntoView?.(this);
   }
 
   querySelectorAll(selector) {
@@ -124,6 +126,9 @@ class ElementFixture {
     }
     if (selector === "a[href]") {
       return descendants.filter(element => element.tagName === "A" && element.getAttribute("href"));
+    }
+    if (selector === "img,video") {
+      return descendants.filter(element => ["IMG", "VIDEO"].includes(element.tagName));
     }
     if (selector === "button,[role='button'],[role='tab']") {
       return descendants.filter(element =>
@@ -366,6 +371,36 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   assert.equal(loadedControls, true, "the scroll exposes controls that were not initially rendered");
   assert.equal(detachedPageFunction("inspect-post").postFound, true, "rescans after scrolling to find the post");
   console.log("PASS: Group Posts scrolls the feed and rescans when Facebook renders post controls lazily.");
+}
+
+{
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
+  globalThis.document.readyState = "complete";
+  let controlsLoaded = false;
+  const postCard = new ElementFixture("div", {}, "", {
+    rect: { x: 10, y: 700, width: 600, height: 900 },
+    onScrollIntoView: card => {
+      card.rect.y = -3;
+      if (controlsLoaded) return;
+      controlsLoaded = true;
+      button(card, "React with Like to Sabina Dahal's post", () => {});
+      button(card, "Comment on Sabina Dahal's post, 4 comments", () => {});
+    },
+  });
+  link(postCard, "60", "Sabina Dahal");
+  button(postCard, "Actions for this post by Sabina Dahal", () => {});
+  add(postCard, new ElementFixture("img", {}, "", { rect: { x: 10, y: 740, width: 600, height: 700 } }));
+  const targetedMain = new ElementFixture("main", { role: "main" }).append(postCard);
+  globalThis.document.querySelectorAll = selector =>
+    selector === "[role='dialog']" ? [] :
+      selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [targetedMain] : [];
+  const firstInspect = detachedPageFunction("inspect-post");
+  assert.equal(firstInspect.postFound, false, "does not call the post ready before Like and Comment controls exist");
+  const targetedScroll = detachedPageFunction("scroll-homepage-feed");
+  assert.equal(targetedScroll.scrolled, true, "scrolls the located post card into view");
+  assert.equal(controlsLoaded, true, "scrolling the post card exposes its lazy engagement controls");
+  assert.equal(detachedPageFunction("inspect-post").postFound, true, "rescans the same post after its controls render");
+  console.log("PASS: Group Posts anchors the scroll to the post card when engagement controls have not rendered.");
 }
 
 {
