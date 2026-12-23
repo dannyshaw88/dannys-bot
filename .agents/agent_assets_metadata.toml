@@ -1331,3 +1331,17 @@ mtime_ms = 1798058585580
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dc297c94-cd34-4a17-8393-b8bf0ba70bf1/518a70f0-74a0-4c12-90c3-53bd1230f737"
 storage_version_token = "1798058598067722"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "qIcB4c3lNClb2gIE9q5TF"
+uri = "file://generated-artifacts/google-chrome-post-controls-scroll-hotfix.zip"
+type = "unspecified"
+title = "Group Posts post-control scroll hot patch"
+description = "API hot patch: locates the visible post author, scrolls the feed or offscreen post controls into view, then rescans before collecting commenters and replies."
+logical_id = "4d5c4231-e2b6-4011-8d33-942ed1e25d1d"
+content_hash = "sha256:b4d0975dae1f56df20c222b4982dcfeeac0d1859c98a74d62220b06550c56f5f"
+size = 2087941
+mtime_ms = 1798059126224
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/4d5c4231-e2b6-4011-8d33-942ed1e25d1d/0d346cae-b50a-4be1-ab10-7eaffa0119eb"
+storage_version_token = "1798059139111758"
+content_type = "application/octet-stream"

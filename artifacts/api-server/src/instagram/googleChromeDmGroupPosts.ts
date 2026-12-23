@@ -48,6 +48,7 @@ type GroupPostsAction =
   | "scroll-likers"
   | "close-likers"
   | "open-comments"
+  | "scroll-homepage-feed"
   | "inspect-comments-ready"
   | "collect-comments"
   | "expand-replies"
@@ -172,7 +173,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   const isPostReactionButton = (element: any) =>
     /^react with .+ to .+['’]s post$/i.test(labelOf(element));
   const isReactionPeopleButton = (element: any) =>
-    /^(?:like|love|care|haha|wow|sad|angry):?\s*[\d,.]+\s+people?$/i.test(labelOf(element));
+    /^(?:like|love|care|haha|wow|sad|angry):?\s*[\d,.]+\s+(?:person|people)$/i.test(labelOf(element));
 
   const roots = allElements(doc, "[role='dialog'],[role='article'],article,main,[role='main']");
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
@@ -241,8 +242,53 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
     if (mainRoot && !target.postId) return findHomepagePostContainer(mainRoot);
+    const homepageMainRoot = !target.postId && roots.find(root =>
+      root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
+    );
+    if (homepageMainRoot) return findHomepagePostContainer(homepageMainRoot);
     return mainRoot ?? null;
   })();
+  if (!postRoot && action === "scroll-homepage-feed") {
+    const mainRoot = roots.find(root =>
+      root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
+    );
+    if (!mainRoot) return empty(false);
+    const actionButton = buttonsIn(mainRoot).find(button =>
+      /^actions for this post by\s+.+$/i.test(labelOf(button)),
+    );
+    if (!actionButton) return empty(false);
+    const actionName = labelOf(actionButton).replace(/^actions for this post by\s+/i, "").trim();
+    const author = allElements(mainRoot, "a[href]").map(candidateFromAnchor).find(candidate =>
+      candidate && normalizedName(candidate.name) === normalizedName(actionName),
+    );
+    if (!author) return empty(false);
+    const scrollElement = doc.scrollingElement || doc.documentElement || doc.body;
+    const viewportHeight = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
+    const step = Math.max(1, Math.floor(viewportHeight * 0.6));
+    const before = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
+    const maxTop = Math.max(0, Number(scrollElement?.scrollHeight || 0) - Number(scrollElement?.clientHeight || viewportHeight));
+    const next = Math.min(maxTop, before + step);
+    if (next > before + 2 && scrollElement) {
+      scrollElement.scrollTop = next;
+      try {
+        scrollElement.dispatchEvent(new Event("scroll", { bubbles: true }));
+      } catch {}
+    }
+    let after = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
+    if (after <= before + 2) {
+      try { win.scrollBy(0, step); } catch {}
+      after = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
+    }
+    return {
+      pageUrl,
+      postFound: false,
+      candidates: [author],
+      scrolled: after > before + 2,
+      top: Math.round(after),
+      maxTop: Math.round(maxTop),
+      label: actionName,
+    };
+  }
   if (!postRoot) {
     const result = empty(false);
     result.dialogFound = false;
@@ -352,7 +398,11 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     };
   }
   if (action === "open-likers") {
-    const reactionButton = findButton(postRoot, isReactionPeopleButton);
+    const reactionButton = buttonsIn(postRoot).find(isReactionPeopleButton);
+    if (reactionButton && !visible(reactionButton) && typeof reactionButton.scrollIntoView === "function") {
+      reactionButton.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      return { pageUrl, postFound: true, candidates: [], scrolled: true, label: labelOf(reactionButton) };
+    }
     return { pageUrl, postFound: true, candidates: [], ...click(reactionButton, labelOf(reactionButton)) };
   }
   if (action === "select-all-likers") {
@@ -396,7 +446,11 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     return { pageUrl, postFound: true, candidates: [], dialogFound: Boolean(dialog), ...click(closeButton, "Close") };
   }
   if (action === "open-comments") {
-    const commentButton = findButton(postRoot, isCommentButton);
+    const commentButton = buttonsIn(postRoot).find(isCommentButton);
+    if (commentButton && !visible(commentButton) && typeof commentButton.scrollIntoView === "function") {
+      commentButton.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      return { pageUrl, postFound: true, candidates: [], scrolled: true, label: labelOf(commentButton) };
+    }
     return { pageUrl, postFound: true, candidates: [], ...click(commentButton, labelOf(commentButton)) };
   }
   if (action === "inspect-comments-ready") {
@@ -498,7 +552,17 @@ export async function collectGoogleChromeDmGroupPostRecipients(
       `${latest?.pageUrl ? ` (${latest.pageUrl})` : ""}; no partial recipient list will be messaged.`,
     );
   };
-  const inspect = await evaluate("inspect-post");
+  let inspect = await evaluate("inspect-post");
+  for (let scrollPass = 0; !inspect.postFound && !stopped() && scrollPass < 8; scrollPass++) {
+    const movement = await evaluate("scroll-homepage-feed");
+    if (!movement.scrolled) break;
+    log(
+      `Group Posts: scrolled the group feed to expose ${movement.label || "post controls"} ` +
+      `(pass ${scrollPass + 1}, position ${movement.top}/${movement.maxTop}).`,
+    );
+    await waitBriefly();
+    inspect = await evaluate("inspect-post");
+  }
   if (!inspect.postFound) {
     throw new Error("The configured Group Posts URL did not expose its Facebook group post and action controls.");
   }
@@ -510,7 +574,12 @@ export async function collectGoogleChromeDmGroupPostRecipients(
   log(`Group Posts: queued post author ${inspect.author.name} first.`);
   if (stopped()) return { recipients, stopped: true, sourcePostUrl };
 
-  const openLikers = await evaluate("open-likers");
+  let openLikers = await evaluate("open-likers");
+  if (openLikers.scrolled) {
+    log(`Group Posts: scrolled to the post's ${openLikers.label || "reactions"} control.`);
+    await waitBriefly();
+    openLikers = await evaluate("open-likers");
+  }
   if (openLikers.clicked) {
     await waitBriefly();
     const allTab = await evaluate("select-all-likers");
@@ -542,7 +611,12 @@ export async function collectGoogleChromeDmGroupPostRecipients(
   log(`Group Posts: collected post author and ${recipients.length - 1} unique reaction user(s).`);
   if (stopped()) return { recipients, stopped: true, sourcePostUrl };
 
-  const comments = await evaluate("open-comments");
+  let comments = await evaluate("open-comments");
+  if (comments.scrolled) {
+    log(`Group Posts: scrolled to the post's ${comments.label || "Comment"} control.`);
+    await waitBriefly();
+    comments = await evaluate("open-comments");
+  }
   if (!comments.clicked) {
     throw new Error("The Facebook group post did not expose its live Comment control; Group Posts stopped before scanning comments.");
   }

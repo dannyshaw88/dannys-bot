@@ -105,6 +105,10 @@ class ElementFixture {
     return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
   }
 
+  scrollIntoView() {
+    this.rect.y = 100;
+  }
+
   querySelectorAll(selector) {
     const descendants = [];
     const visit = node => {
@@ -150,10 +154,18 @@ const link = (parent, id, name) => add(
   parent,
   new ElementFixture("a", { href: `/groups/123/user/${id}/` }, name),
 );
-const button = (parent, label, onClick, attrs = {}) => add(
-  parent,
-  new ElementFixture("button", { role: "button", "aria-label": label, ...attrs }, attrs.text ?? "", { onClick }),
-);
+const button = (parent, label, onClick, attrs = {}) => {
+  const { rect, ...attributes } = attrs;
+  return add(
+    parent,
+    new ElementFixture(
+      "button",
+      { role: "button", "aria-label": label, ...attributes },
+      attrs.text ?? "",
+      { onClick, rect },
+    ),
+  );
+};
 
 const main = new ElementFixture("main");
 const postDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 300 });
@@ -178,10 +190,11 @@ button(reactionsDialog, "Close", () => {
   reactionsVisible = false;
   reactionsDialog.display = "none";
 });
+button(postDialog, "Actions for this post by Ladenise M Johnson", () => {});
 button(postDialog, "Like: 2 people", () => {
   reactionsVisible = true;
   reactionsDialog.display = "block";
-});
+}, { rect: { x: 10, y: 1200, width: 100, height: 30 } });
 const commentRows = new ElementFixture("div", {}, "", { scrollHeight: 1200, clientHeight: 300 });
 link(commentRows, "30", "Commenter One");
 let repliesLoaded = false;
@@ -213,7 +226,7 @@ button(postDialog, "Comment on Ladenise M Johnson's post, 190 comments", () => {
   setTimeout(() => {
     globalThis.document.readyState = "complete";
   }, 650);
-});
+}, { rect: { x: 10, y: 1240, width: 100, height: 30 } });
 main.append(postDialog, reactionsDialog);
 
 globalThis.getComputedStyle = element => ({
@@ -282,19 +295,30 @@ assert.ok(eventOrder.indexOf("select-all-likers") < eventOrder.indexOf("collect-
 assert.ok(eventOrder.indexOf("close-likers") < eventOrder.indexOf("open-comments"));
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
 assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("expand-replies"));
+assert.equal(eventOrder.filter(action => action === "open-likers").length, 2, "scrolls to reactions, then performs a fresh live lookup");
+assert.equal(eventOrder.filter(action => action === "open-comments").length, 2, "scrolls to comments, then performs a fresh live lookup");
 assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
 assert.ok(logs.some(message => message.includes("queued post author Ladenise M Johnson first")));
+assert.ok(logs.some(message => message.includes("scrolled to the post's Like: 2 people control")));
+assert.ok(logs.some(message => message.includes("scrolled to the post's Comment on Ladenise M Johnson")));
 assert.ok(logs.some(message => message.includes("expanded View 2 replies")));
 console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
 
 {
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
   const groupPost = new ElementFixture("div");
   link(groupPost, "40", "Sabina Dahal");
   link(groupPost, "41", "Visible commenter");
   button(groupPost, "Actions for this post by Sabina Dahal", () => {});
-  button(groupPost, "React with Like to Sabina Dahal's post", () => {});
-  button(groupPost, "Comment on Sabina Dahal's post, 1 comment", () => {});
-  button(groupPost, "Like: 1 person", () => {});
+  button(groupPost, "React with Like to Sabina Dahal's post", () => {}, {
+    rect: { x: 10, y: 1200, width: 100, height: 30 },
+  });
+  const commentControl = button(groupPost, "Comment on Sabina Dahal's post, 1 comment", () => {}, {
+    rect: { x: 10, y: 1240, width: 100, height: 30 },
+  });
+  const reactionPeopleControl = button(groupPost, "Like: 1 person", () => {}, {
+    rect: { x: 10, y: 1210, width: 100, height: 30 },
+  });
   add(groupPost, new ElementFixture("a", { href: "/groups/123/posts/999/" }, "1h"));
   const groupMain = new ElementFixture("div", { role: "main" }).append(groupPost);
   globalThis.document.querySelectorAll = selector => {
@@ -305,7 +329,43 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   const homepageInspect = detachedPageFunction("inspect-post");
   assert.equal(homepageInspect.postFound, true);
   assert.equal(homepageInspect.author.name, "Sabina Dahal");
-  console.log("PASS: A div[role=main] group feed queues Sabina Dahal first.");
+  assert.equal(homepageInspect.postUrl, "https://www.facebook.com/groups/123/permalink/999/");
+  assert.equal(detachedPageFunction("open-likers").scrolled, true, "scrolls to offscreen reaction controls");
+  assert.equal(detachedPageFunction("open-likers").clicked, true, "clicks reactions after rechecking visibility");
+  assert.equal(detachedPageFunction("open-comments").scrolled, true, "scrolls to the offscreen Comment control");
+  assert.equal(commentControl.getBoundingClientRect().top < 800, true);
+  assert.equal(detachedPageFunction("open-comments").clicked, true, "clicks Comment after rechecking visibility");
+  assert.equal(reactionPeopleControl.getBoundingClientRect().top < 800, true);
+  console.log("PASS: A div[role=main] group feed queues its author and scrolls offscreen post controls into view.");
+}
+
+{
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
+  globalThis.document.readyState = "complete";
+  let loadedControls = false;
+  const lazyMain = new ElementFixture("div", { role: "main" }, "", {
+    scrollHeight: 2000,
+    clientHeight: 800,
+    onScroll: element => {
+      if (element.scrollTop > 0 && !loadedControls) {
+        loadedControls = true;
+        button(lazyMain, "React with Like to Sabina Dahal's post", () => {});
+        button(lazyMain, "Comment on Sabina Dahal's post, 1 comment", () => {});
+      }
+    },
+  });
+  link(lazyMain, "50", "Sabina Dahal");
+  button(lazyMain, "Actions for this post by Sabina Dahal", () => {});
+  add(lazyMain, new ElementFixture("a", { href: "/groups/123/posts/1000/" }, "1h"));
+  globalThis.document.scrollingElement = lazyMain;
+  globalThis.document.querySelectorAll = selector =>
+    selector === "[role='dialog']" ? [] :
+      selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [lazyMain] : [];
+  const firstScroll = detachedPageFunction("scroll-homepage-feed");
+  assert.equal(firstScroll.scrolled, true, "scrolls the feed by measured viewport distance");
+  assert.equal(loadedControls, true, "the scroll exposes controls that were not initially rendered");
+  assert.equal(detachedPageFunction("inspect-post").postFound, true, "rescans after scrolling to find the post");
+  console.log("PASS: Group Posts scrolls the feed and rescans when Facebook renders post controls lazily.");
 }
 
 {
