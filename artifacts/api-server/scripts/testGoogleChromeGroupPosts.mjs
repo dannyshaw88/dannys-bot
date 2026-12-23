@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { transform } from "esbuild";
+
+const modulePath = new URL("../src/instagram/googleChromeDmGroupPosts.ts", import.meta.url);
+const source = await fs.readFile(modulePath, "utf8");
+const { code } = await transform(source, { loader: "ts", format: "esm" });
+const module = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { collectGoogleChromeDmGroupPostRecipients, inspectGoogleChromeDmGroupPostsPage } = module;
+
+class ElementFixture {
+  constructor(tagName, attributes = {}, text = "", options = {}) {
+    this.tagName = tagName.toUpperCase();
+    this.attributes = { ...attributes };
+    this.innerText = text;
+    this.textContent = text;
+    this.children = [];
+    this.parentElement = null;
+    this.rect = options.rect ?? { x: 10, y: 10, width: 250, height: 30 };
+    this.display = "block";
+    this.scrollTop = 0;
+    this.scrollHeight = options.scrollHeight ?? 0;
+    this.clientHeight = options.clientHeight ?? 0;
+    this.onClick = options.onClick ?? null;
+    this.onScroll = options.onScroll ?? null;
+  }
+
+  append(...children) {
+    for (const child of children) {
+      child.parentElement = this;
+      this.children.push(child);
+    }
+    return this;
+  }
+
+  get href() {
+    const value = this.attributes.href;
+    return value ? new URL(value, globalThis.document.location.href).href : "";
+  }
+
+  getAttribute(name) {
+    return this.attributes[name] ?? null;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  getBoundingClientRect() {
+    const { x, y, width, height } = this.rect;
+    return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
+  }
+
+  querySelectorAll(selector) {
+    const descendants = [];
+    const visit = node => {
+      for (const child of node.children) {
+        descendants.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    if (selector === "*") return descendants;
+    if (selector === "a[href]") {
+      return descendants.filter(element => element.tagName === "A" && element.getAttribute("href"));
+    }
+    if (selector === "button,[role='button'],[role='tab']") {
+      return descendants.filter(element =>
+        element.tagName === "BUTTON" ||
+        ["button", "tab"].includes(element.getAttribute("role")),
+      );
+    }
+    return [];
+  }
+
+  click() {
+    this.onClick?.(this);
+  }
+
+  dispatchEvent(event) {
+    if (event.type === "scroll") this.onScroll?.(this);
+    return true;
+  }
+}
+
+const allNodes = [];
+const add = (parent, node) => {
+  allNodes.push(node);
+  parent.append(node);
+  return node;
+};
+const link = (parent, id, name) => add(
+  parent,
+  new ElementFixture("a", { href: `/groups/123/user/${id}/` }, name),
+);
+const button = (parent, label, onClick, attrs = {}) => add(
+  parent,
+  new ElementFixture("button", { role: "button", "aria-label": label, ...attrs }, attrs.text ?? "", { onClick }),
+);
+
+const main = new ElementFixture("main");
+const postDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 300 });
+const postTitle = add(postDialog, new ElementFixture("h2", {}, "Ladenise M Johnson's Post"));
+link(postDialog, "10", "Ladenise M Johnson");
+const peopleList = new ElementFixture("div", {}, "", { scrollHeight: 600, clientHeight: 200 });
+const reactionsDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 400 });
+let reactionsVisible = false;
+const allTab = button(reactionsDialog, "All", () => {
+  allTab.setAttribute("aria-selected", "true");
+});
+allTab.setAttribute("aria-selected", "false");
+link(peopleList, "20", "Like User One");
+const moreLiker = link(peopleList, "21", "Like User Two");
+moreLiker.display = "none";
+peopleList.onScroll = element => {
+  if (element.scrollTop > 0) moreLiker.display = "block";
+};
+reactionsDialog.append(peopleList);
+button(reactionsDialog, "Close", () => {
+  reactionsVisible = false;
+  reactionsDialog.display = "none";
+});
+button(postDialog, "Like: 2 people", () => {
+  reactionsVisible = true;
+  reactionsDialog.display = "block";
+});
+const commentRows = new ElementFixture("div", {}, "", { scrollHeight: 1200, clientHeight: 300 });
+link(commentRows, "30", "Commenter One");
+let repliesLoaded = false;
+let moreCommentsLoaded = false;
+let finalCommentLoaded = false;
+button(commentRows, "View 2 replies", () => {
+  if (repliesLoaded) return;
+  repliesLoaded = true;
+  link(commentRows, "31", "Reply Author One");
+  link(commentRows, "32", "Reply Author Two");
+});
+const viewMore = button(commentRows, "View more comments", () => {
+  if (moreCommentsLoaded) return;
+  moreCommentsLoaded = true;
+  link(commentRows, "33", "Commenter Two");
+  viewMore.display = "none";
+});
+commentRows.onScroll = element => {
+  if (element.scrollTop > 0 && !finalCommentLoaded) {
+    finalCommentLoaded = true;
+    link(commentRows, "34", "Commenter Three");
+  }
+};
+postDialog.append(commentRows);
+button(postDialog, "Comment on Ladenise M Johnson's post, 190 comments", () => {});
+main.append(postDialog, reactionsDialog);
+
+globalThis.getComputedStyle = element => ({
+  display: element.display,
+  visibility: "visible",
+  opacity: "1",
+  overflowY: element.scrollHeight > element.clientHeight ? "auto" : "visible",
+});
+globalThis.document = {
+  location: { href: "https://www.facebook.com/groups/123/permalink/999/" },
+  documentElement: { clientWidth: 1280, clientHeight: 800 },
+  querySelectorAll(selector) {
+    if (selector === "[role='dialog']") {
+      return [postDialog, reactionsDialog];
+    }
+    if (selector === "[role='dialog'],[role='article'],article,main") {
+      return [postDialog, reactionsDialog, main];
+    }
+    return [];
+  },
+};
+globalThis.window = { innerWidth: 1280, innerHeight: 800 };
+
+const detachedPageFunction = new Function(`return (${inspectGoogleChromeDmGroupPostsPage.toString()})`)();
+assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johnson");
+
+const eventOrder = [];
+const page = {
+  async evaluate(fn, action) {
+    assert.equal(fn.toString(), inspectGoogleChromeDmGroupPostsPage.toString());
+    eventOrder.push(action);
+    return new Function(`return (${fn.toString()})`)()(action);
+  },
+};
+const logs = [];
+const result = await collectGoogleChromeDmGroupPostRecipients(page, {
+  onLog: message => logs.push(message),
+});
+assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
+assert.deepEqual(result.recipients.map(candidate => candidate.name), [
+  "Ladenise M Johnson",
+  "Like User One",
+  "Like User Two",
+  "Commenter One",
+  "Reply Author One",
+  "Reply Author Two",
+  "Commenter Two",
+  "Commenter Three",
+]);
+assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
+assert.ok(eventOrder.indexOf("inspect-post") < eventOrder.indexOf("open-likers"));
+assert.ok(eventOrder.indexOf("select-all-likers") < eventOrder.indexOf("collect-likers"));
+assert.ok(eventOrder.indexOf("close-likers") < eventOrder.indexOf("open-comments"));
+assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("expand-replies"));
+assert.ok(logs.some(message => message.includes("queued post author Ladenise M Johnson first")));
+console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
+
+{
+  const unresolvedDialog = new ElementFixture("div", { role: "dialog" });
+  unresolvedDialog.append(
+    new ElementFixture("h2", {}, "Unknown Author's Post"),
+    new ElementFixture("button", { role: "button", "aria-label": "Like: 1 person" }),
+    new ElementFixture("button", { role: "button", "aria-label": "Comment on Unknown Author's post, 1 comment" }),
+  );
+  globalThis.document.querySelectorAll = selector =>
+    selector === "[role='dialog'],[role='article'],article,main" ? [unresolvedDialog] : [];
+  assert.equal(detachedPageFunction("inspect-post").author, undefined);
+  assert.equal(detachedPageFunction("open-likers").clicked, false, "no action button is guessed when the post author is unresolved");
+}
+
+{
+  const [browserSession, routes, controller, browserPanel] = await Promise.all([
+    fs.readFile(new URL("../src/instagram/browserSession.ts", import.meta.url), "utf8"),
+    fs.readFile(new URL("../src/routes/instagram.ts", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../dannys-bot/src/components/GoogleChromeController.tsx", import.meta.url), "utf8"),
+    fs.readFile(new URL("../../dannys-bot/src/components/BrowserPanel.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "groupPosts" \| "search"/);
+  assert.match(browserSession, /collectGoogleChromeDmGroupPostRecipients/);
+  assert.match(routes, /"groupPosts"/);
+  assert.match(controller, /name: "Group Posts"/);
+  assert.match(controller, /aria-label="Group Posts URL"/);
+  assert.match(browserPanel, /name: "Group Posts"/);
+  assert.match(browserPanel, /aria-label="Group Posts URL"/);
+  console.log("PASS: Group Posts is exposed in both Google Chrome settings surfaces and accepted by the Send DMs API.");
+}

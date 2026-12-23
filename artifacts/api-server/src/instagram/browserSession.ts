@@ -62,6 +62,7 @@ import {
   inspectGoogleChromeDmGroupMembersPage,
   scrollGoogleChromeDmGroupMembersPage,
 } from "./googleChromeDmGroupMembers";
+import { collectGoogleChromeDmGroupPostRecipients } from "./googleChromeDmGroupPosts";
 import { inspectGoogleChromeDmSearchPage } from "./googleChromeDmSearch";
 import {
   inspectGoogleChromePageStructure,
@@ -5177,7 +5178,7 @@ async function browserApiThrottle(profileId: number): Promise<void> {
 
 type GoogleChromeDmOptions = {
   url: string;
-  sourceType?: "followers" | "likes" | "groupMembers" | "search";
+  sourceType?: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
   messages?: string[];
   /** Legacy clients may still send one message string. */
   message?: string;
@@ -5291,7 +5292,8 @@ export async function runGoogleChromeDm(
   if (!session) throw new Error("Open the Google Chrome browser before starting Send DMs");
   const sourceTab = session.page;
   const preserveSourceViewport = options.preserveSourceViewport === true;
-  const sourceType = options.sourceType === "groupMembers" || options.sourceType === "likes" || options.sourceType === "search"
+  const sourceType = options.sourceType === "groupMembers" || options.sourceType === "groupPosts" ||
+    options.sourceType === "likes" || options.sourceType === "search"
     ? options.sourceType
     : "followers";
   let groupSectionLocated = sourceType !== "groupMembers" ||
@@ -5305,6 +5307,11 @@ export async function runGoogleChromeDm(
   }
   if (!["http:", "https:"].includes(targetUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
+  }
+  if (sourceType === "groupPosts" &&
+    (!/(^|\.)facebook\.com$/i.test(targetUrl.hostname) ||
+      !/^\/groups\/\d+\/(?:permalink|posts)\/\d+\/?$/i.test(targetUrl.pathname))) {
+    throw new Error("Group Posts needs a Facebook group post link ending in /permalink/<post-id>/ or /posts/<post-id>/");
   }
   const messages = normalizeGoogleChromeDmMessages(options.messages, options.message);
   if (!hasGoogleChromeDmSendContent(messages, options.videoPath)) {
@@ -5736,7 +5743,9 @@ export async function runGoogleChromeDm(
       state: await readPageDiagnosticState(),
     });
     emit("Run started.");
-    if (sourceType === "groupMembers") {
+    if (sourceType === "groupPosts") {
+      emit("Group Posts source selected; collecting the post author, reactions, commenters, and reply authors.");
+    } else if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
     } else if (sourceType === "search") {
       emit("Search source selected; only named post authors with verified Facebook profile links will be scanned.");
@@ -5888,15 +5897,36 @@ export async function runGoogleChromeDm(
     const collectGroupMembers = async () =>
       (await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage)).members;
     const collectSearchProfiles = async () => session.page.evaluate(inspectGoogleChromeDmSearchPage);
-    const collectSourceProfiles = sourceType === "groupMembers"
+    let groupPostCandidates: Array<{
+      url: string;
+      name: string;
+      photoUrl?: string;
+      photoPending?: boolean;
+    }> | null = null;
+    const collectGroupPostProfiles = async () => {
+      if (groupPostCandidates) return groupPostCandidates;
+      const scan = await collectGoogleChromeDmGroupPostRecipients(sourceTab, {
+        isStopped,
+        onLog: message => emit(message),
+      });
+      groupPostCandidates = scan.recipients;
+      return groupPostCandidates;
+    };
+    const collectSourceProfiles = sourceType === "groupPosts"
+      ? collectGroupPostProfiles
+      : sourceType === "groupMembers"
       ? collectGroupMembers
       : sourceType === "search"
         ? collectSearchProfiles
         : collectEligibleProfiles;
-    const scrollSourceList = async () => sourceType === "groupMembers"
+    const scrollSourceList = async () => sourceType === "groupPosts"
+      ? { scrolled: false, target: "group-post-recipients", top: 0, maxTop: 0 }
+      : sourceType === "groupMembers"
       ? sourceTab.evaluate(scrollGoogleChromeDmGroupMembersPage)
       : sourceTab.evaluate(scrollGoogleChromeDmFollowers);
-    const sourceListLabel = sourceType === "groupMembers" ? "Group Members" : sourceType === "search" ? "Search" : "Followers";
+    const sourceListLabel = sourceType === "groupPosts"
+      ? "Group Posts"
+      : sourceType === "groupMembers" ? "Group Members" : sourceType === "search" ? "Search" : "Followers";
     let chatMayBeOpen = false;
     // Closing must never depend on an element handle: Facebook's renderer can time
     // out a handle-based close lookup. This can inspect either the source list or
@@ -6080,6 +6110,7 @@ export async function runGoogleChromeDm(
     };
     const waitForFollowerRows = async (stage: string) => {
       try {
+        if (sourceType === "groupPosts") return await collectSourceProfiles();
         if (sourceType === "groupMembers") await waitForGroupMembersSection(stage);
         if (isStopped()) return [];
         return await waitForGoogleChromeDmFollowers(collectSourceProfiles, isStopped);
@@ -6087,9 +6118,11 @@ export async function runGoogleChromeDm(
         if (!isStopped()) {
           const diagnostics = sourceType === "groupMembers"
             ? await session.page.evaluate(inspectGoogleChromeDmGroupMembersPage)
+            : sourceType === "groupPosts"
+              ? { pageUrl: session.page.url() }
             : await diagnoseFollowersPage();
           log(
-            `[googleChromeDm:${profileId}] ${sourceType === "groupMembers" ? "Group Members" : "Followers"} scan failed at ${stage}: ` +
+            `[googleChromeDm:${profileId}] ${sourceListLabel} scan failed at ${stage}: ` +
             `${String(error?.message ?? error).slice(0, 300)}; page diagnostics=${JSON.stringify(diagnostics)}`,
             "googleChromeDmStatus:fail",
           );
@@ -6154,7 +6187,7 @@ export async function runGoogleChromeDm(
       alreadyMessagedCount: alreadyMessaged.size,
       pageState: await readPageDiagnosticState(),
     }, candidates.length > 0 ? "ok" : "step");
-    if (startScrollPasses > 0 && !reuseExistingSourceViewport && !isStopped()) {
+    if (startScrollPasses > 0 && sourceType !== "groupPosts" && !reuseExistingSourceViewport && !isStopped()) {
       emit(`Restoring the saved ${sourceListLabel} position (${startScrollPasses} scrolls).`);
       for (let restored = 0; restored < startScrollPasses && !isStopped(); restored++) {
         const scrollState = await scrollSourceListAndCheckChat(`Restoring ${sourceListLabel} position`);
@@ -6190,7 +6223,8 @@ export async function runGoogleChromeDm(
       );
     } else if (reuseExistingSourceViewport && startScrollPasses > 0) {
       emit(`Keeping the already-open ${sourceListLabel} list position; not replaying its ${startScrollPasses} saved scrolls.`);
-    } else if (!candidates.length && !isStopped() && sourceType !== "groupMembers") {
+    } else if (!candidates.length && !isStopped() &&
+      sourceType !== "groupMembers" && sourceType !== "groupPosts") {
       // Search the next Followers viewport immediately instead of waiting for
       // the empty opening viewport to time out before the first scroll.
       const initialScroll = await scrollSourceListAndCheckChat("Initial empty-list search");
@@ -6201,7 +6235,10 @@ export async function runGoogleChromeDm(
         await waitAtRandomCheckpoint(5, 10, `after scrolling the configured ${sourceListLabel} page`);
       }
     }
-    if (isStopped()) return result;
+    if (isStopped()) {
+      if (sourceType === "groupPosts") result.stopped = true;
+      return result;
+    }
     candidates = await waitForFollowerRows("loading the initial Followers list");
     await captureWorkflowProbe("initial-followers-collected");
     let needsMessageDelay = false;
@@ -6209,6 +6246,13 @@ export async function runGoogleChromeDm(
     const isFollowersPage = () => {
       try {
         const current = new URL(session.page.url());
+        if (sourceType === "groupPosts") {
+          const groupPost = /^\/groups\/(\d+)\/(?:permalink|posts)\/(\d+)\/?$/i;
+          const configured = followersUrl.pathname.match(groupPost);
+          const active = current.pathname.match(groupPost);
+          return /(^|\.)facebook\.com$/i.test(current.hostname) &&
+            !!configured && !!active && configured[1] === active[1] && configured[2] === active[2];
+        }
         if (!/(^|\.)facebook\.com$/i.test(current.hostname) ||
             current.pathname !== followersUrl.pathname) return false;
         for (const [key, value] of followersUrl.searchParams) {
@@ -6661,6 +6705,13 @@ export async function runGoogleChromeDm(
       }
 
       if (!candidate) {
+        if (sourceType === "groupPosts") {
+          emit(
+            `All ${candidates.length} collected Group Posts recipients were handled; no other group-post list will be searched.`,
+            "step",
+          );
+          break;
+        }
         if (!isFollowersPage()) {
           emit("The Followers page is not active; restoring it while keeping the message target pending.", "step");
           await refreshFollowersPage("restoring the configured page");

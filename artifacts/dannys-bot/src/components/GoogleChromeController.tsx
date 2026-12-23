@@ -70,6 +70,8 @@ export function GoogleChromeController() {
   const [likesUrl, setLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [groupMembersUrlEnabled, setGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
   const [groupMembersUrl, setGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
+  const [groupPostsUrlEnabled, setGroupPostsUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupPostsUrlEnabled", false);
+  const [groupPostsUrl, setGroupPostsUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupPostsUrl", "");
   const [searchUrlEnabled, setSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
   const [searchUrl, setSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
@@ -320,7 +322,7 @@ export function GoogleChromeController() {
       return;
     }
     const enabledSources: Array<{
-      type: "followers" | "likes" | "groupMembers" | "search";
+      type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
       name: string;
       value: string;
     }> = [
@@ -328,6 +330,9 @@ export function GoogleChromeController() {
       ...(likesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: likesUrl }] : []),
       ...(groupMembersUrlEnabled
         ? [{ type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl }]
+        : []),
+      ...(groupPostsUrlEnabled
+        ? [{ type: "groupPosts" as const, name: "Group Posts", value: groupPostsUrl }]
         : []),
       ...(searchUrlEnabled ? [{ type: "search" as const, name: "Search", value: searchUrl }] : []),
     ];
@@ -501,6 +506,7 @@ export function GoogleChromeController() {
     }
   }, [
     amountMax, amountMin, attachVideoEnabled, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
+    groupPostsUrl, groupPostsUrlEnabled,
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
@@ -697,6 +703,26 @@ export function GoogleChromeController() {
                 />
                 <p className="text-xs text-muted-foreground">
                   Scans only users under the “New to the group” heading.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <CheckRow
+                  id="chrome-dm-group-posts-url-enabled"
+                  checked={groupPostsUrlEnabled}
+                  onCheckedChange={setGroupPostsUrlEnabled}
+                >
+                  Group Posts
+                </CheckRow>
+                <Input
+                  type="url"
+                  value={groupPostsUrl}
+                  onChange={event => setGroupPostsUrl(event.target.value)}
+                  placeholder="https://www.facebook.com/groups/…/permalink/…"
+                  disabled={!groupPostsUrlEnabled}
+                  aria-label="Group Posts URL"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Scans the post author, people who reacted, commenters, and reply authors.
                 </p>
               </div>
               <div className="space-y-2">

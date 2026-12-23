@@ -128,9 +128,9 @@ globalThis.getComputedStyle = () => ({ display: "block", visibility: "visible", 
     fs.readFile(new URL("../../dannys-bot/src/components/BrowserPanel.tsx", import.meta.url), "utf8"),
     fs.readFile(new URL("../../dannys-bot/src/components/googleChromeSourceDefaults.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "search"/);
+  assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "groupPosts" \| "search"/);
   assert.match(browserSession, /sourceType === "search"\s*\?\s*collectSearchProfiles/);
-  assert.match(routes, /new Set\(\["followers", "likes", "groupMembers", "search"\]\)/);
+  assert.match(routes, /new Set\(\["followers", "likes", "groupMembers", "groupPosts", "search"\]\)/);
   assert.match(controller, /name: "Search"/);
   assert.match(browserPanel, /name: "Search"/);
   assert.match(controller, /Search URL/);

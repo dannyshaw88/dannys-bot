@@ -404,7 +404,7 @@ async function executeGoogleChromeDmRequest(
   const message = typeof body.message === "string" ? body.message : "";
   const messages = normalizeGoogleChromeDmMessages(body.messages, message);
   const url = typeof body.url === "string" ? body.url : "";
-  const allowedSourceTypes = new Set(["followers", "likes", "groupMembers", "search"]);
+  const allowedSourceTypes = new Set(["followers", "likes", "groupMembers", "groupPosts", "search"]);
   const sourceType = body.sourceType === undefined ? "followers" : body.sourceType;
   if (typeof sourceType !== "string" || !allowedSourceTypes.has(sourceType)) {
     throw new Error("Choose a valid Google Chrome source type");
@@ -417,6 +417,11 @@ async function executeGoogleChromeDmRequest(
   }
   if (!["http:", "https:"].includes(parsedUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
+  }
+  if (sourceType === "groupPosts" &&
+    (!/(^|\.)facebook\.com$/i.test(parsedUrl.hostname) ||
+      !/^\/groups\/\d+\/(?:permalink|posts)\/\d+\/?$/i.test(parsedUrl.pathname))) {
+    throw new Error("Group Posts needs a Facebook group post link ending in /permalink/<post-id>/ or /posts/<post-id>/");
   }
   if (body.attachVideo !== undefined && typeof body.attachVideo !== "boolean") {
     throw new Error("The video attachment setting is invalid.");
@@ -484,7 +489,7 @@ async function executeGoogleChromeDmRequest(
     const result = await runGoogleChromeDm(profileId, {
       url: parsedUrl.href,
       diagnosticRunId: runId,
-      sourceType: sourceType as "followers" | "likes" | "groupMembers" | "search",
+      sourceType: sourceType as "followers" | "likes" | "groupMembers" | "groupPosts" | "search",
       message,
       messages,
       videoPath: selectedVideo?.filePath,
@@ -5610,7 +5615,7 @@ export async function registerInstagramRoutes(
         processId: process.pid,
       }, "error");
       appendGoogleChromeDmDebugLog(profileId, `Run request failed: ${String(message).slice(0, 1000)}`, "error");
-      const status = /already active|open the Google Chrome browser|valid URL|valid Google Chrome source type|valid minimum and maximum message delay|HTTP or HTTPS|enter a message|only available|Google Chrome was not found/i.test(message)
+      const status = /already active|open the Google Chrome browser|valid URL|valid Google Chrome source type|valid minimum and maximum message delay|HTTP or HTTPS|Group Posts needs|enter a message|only available|Google Chrome was not found/i.test(message)
         ? 400
         : 500;
       res.status(status).json({ ok: false, error: message });

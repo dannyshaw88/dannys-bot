@@ -31,6 +31,7 @@
     "test:google-chrome-dm-tab-focus": "node scripts/testGoogleChromeDmTabFocus.mjs",
     "test:google-chrome-dm-delay": "node scripts/testGoogleChromeDmDelay.mjs",
     "test:google-chrome-dm-video": "node scripts/testGoogleChromeDmVideoLibrary.mjs && node scripts/testGoogleChromeDmVideoControls.mjs && node scripts/testGoogleChromeDmPayload.mjs",
+    "test:google-chrome-group-posts": "node scripts/testGoogleChromeGroupPosts.mjs && node scripts/testGoogleChromeSearchSource.mjs",
     "test:screen-timeout-lease": "node scripts/testScreenTimeoutLeasePolicy.mjs",
     "test:ui-hierarchy-capture-freshness": "node scripts/testUiHierarchyCaptureFreshness.mjs",
     "test:google-chrome-search-source": "node scripts/testGoogleChromeSearchSource.mjs",

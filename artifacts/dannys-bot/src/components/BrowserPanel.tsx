@@ -181,6 +181,8 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [sendDmLikesUrl, setSendDmLikesUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.likesUrl", "");
   const [sendDmGroupMembersUrlEnabled, setSendDmGroupMembersUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupMembersUrlEnabled", false);
   const [sendDmGroupMembersUrl, setSendDmGroupMembersUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupMembersUrl", "");
+  const [sendDmGroupPostsUrlEnabled, setSendDmGroupPostsUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.groupPostsUrlEnabled", false);
+  const [sendDmGroupPostsUrl, setSendDmGroupPostsUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupPostsUrl", "");
   const [sendDmSearchUrlEnabled, setSendDmSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
   const [sendDmSearchUrl, setSendDmSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
   const [sendDmMessageEnabled, setSendDmMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
@@ -889,7 +891,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       return;
     }
     const enabledSources: Array<{
-      type: "followers" | "likes" | "groupMembers" | "search";
+      type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
       name: string;
       value: string;
     }> = [
@@ -897,6 +899,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       ...(sendDmLikesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: sendDmLikesUrl }] : []),
       ...(sendDmGroupMembersUrlEnabled
         ? [{ type: "groupMembers" as const, name: "Group Members", value: sendDmGroupMembersUrl }]
+        : []),
+      ...(sendDmGroupPostsUrlEnabled
+        ? [{ type: "groupPosts" as const, name: "Group Posts", value: sendDmGroupPostsUrl }]
         : []),
       ...(sendDmSearchUrlEnabled
         ? [{ type: "search" as const, name: "Search", value: sendDmSearchUrl }]
@@ -1710,6 +1715,25 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                               </div>
                               <div className="flex items-center gap-3">
                                 <Checkbox
+                                  id="browser-dm-group-posts-enabled"
+                                  checked={sendDmGroupPostsUrlEnabled}
+                                  onCheckedChange={(checked) => setSendDmGroupPostsUrlEnabled(checked === true)}
+                                />
+                                <label htmlFor="browser-dm-group-posts-enabled" className="text-sm whitespace-nowrap">
+                                  Group Posts
+                                </label>
+                                <Input
+                                  type="url"
+                                  value={sendDmGroupPostsUrl}
+                                  onChange={(event) => setSendDmGroupPostsUrl(event.target.value)}
+                                  placeholder="https://www.facebook.com/groups/…/permalink/…"
+                                  disabled={!sendDmGroupPostsUrlEnabled}
+                                  aria-label="Group Posts URL"
+                                  className="min-w-0 flex-1"
+                                />
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <Checkbox
                                   id="browser-dm-search-url-enabled"
                                   checked={sendDmSearchUrlEnabled}
                                   onCheckedChange={(checked) => setSendDmSearchUrlEnabled(checked === true)}
@@ -1732,6 +1756,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                               </p>
                               <p className="text-xs text-muted-foreground">
                                 Group Members scans only users under the “New to the group” heading.
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Group Posts scans the post author, people who reacted, commenters, and reply authors.
                               </p>
                               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
                             </div>
