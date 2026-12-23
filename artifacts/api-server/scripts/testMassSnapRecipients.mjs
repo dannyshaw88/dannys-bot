@@ -253,8 +253,8 @@ try {
   }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    [...Array(11).fill("recipient-tap"), "send-tap"],
-    "all eleven eligible recipients are selected before Send, skipping New Group and Back-arrow chrome",
+    [...Array(10).fill("recipient-tap"), "send-tap"],
+    "all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome",
   );
 
   const latest = parseInspectDump(await fs.readFile(

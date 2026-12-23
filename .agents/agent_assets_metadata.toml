@@ -1219,3 +1219,17 @@ mtime_ms = 1798037272191
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/63446878-5db4-450b-a8e6-9b79e54ba7fc/d113693b-8725-45b8-ba04-6c61cc9255c3"
 storage_version_token = "1798037286127777"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ZbCjcSOGWlx3ZDpY5sVce"
+uri = "file://generated-artifacts/snapchat-mass-snap-header-boundary-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap skips header text"
+description = "Cumulative API hotfix. It derives the Send To header boundary from live Snapchat controls and rejects overlapping location/activity rows; the regression test confirms those are skipped while ten real recipients are selected through to (me)/My AI."
+logical_id = "fdb60513-0454-46bb-818a-e01fd337b045"
+content_hash = "sha256:41fe739ce617ef123b9667c3a1e3610f31c4f23645470f3d1aa796810e54a7eb"
+size = 2079654
+mtime_ms = 1798038142415
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fdb60513-0454-46bb-818a-e01fd337b045/af68cc6a-6c77-42ed-9429-767b82a55660"
+storage_version_token = "1798038150224390"
+content_type = "application/octet-stream"
