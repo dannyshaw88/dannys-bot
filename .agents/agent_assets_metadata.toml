@@ -1191,3 +1191,17 @@ mtime_ms = 1798020811197
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a06966ac-7139-4019-89f5-a715a5bf214e/2e8473f5-4a2a-418b-bd9e-d81b8153f254"
 storage_version_token = "1798020842428305"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "YwZEJxNe2gTco2WFOJV6N"
+uri = "file://generated-artifacts/snapchat-mass-snap-skip-new-group-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap skips New Group"
+description = "Cumulative API hotfix. It excludes Snapchat’s New Group control from recipient rows, and the regression test confirms Danny Is Typing remains eligible as the next recipient."
+logical_id = "d5299129-9537-401f-9716-b91dfd931b31"
+content_hash = "sha256:d6cdc147346c9a3b7c21260763af77fef382af7b0a54077e1634b0dcda0c31aa"
+size = 2079516
+mtime_ms = 1798021727877
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d5299129-9537-401f-9716-b91dfd931b31/5b1415cc-fb92-485d-a568-766c29589b4b"
+storage_version_token = "1798021767924091"
+content_type = "application/octet-stream"

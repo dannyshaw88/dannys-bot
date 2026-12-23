@@ -172,20 +172,29 @@ try {
       rowNode("", [22, 104, 1058, 260]),
       rowNode("Back arrow", [400, 160, 680, 200]),
       rowNode("", [22, 300, 1058, 400]),
-      rowNode("Alice", [80, 320, 400, 360]),
-      rowNode("", [22, 420, 1058, 520]),
-      rowNode("Bob", [80, 440, 400, 480]),
-      rowNode("", [22, 530, 1058, 630]),
-      rowNode("Carol", [80, 550, 400, 590]),
-      rowNode("", [22, 640, 1058, 740]),
-      rowNode("(me)", [80, 660, 250, 700]),
-      rowNode("", [22, 750, 1058, 850]),
-      rowNode("My AI", [80, 770, 250, 810]),
+      rowNode("New Group", [80, 320, 400, 360]),
+      rowNode("", [22, 410, 1058, 510]),
+      rowNode("Danny Is Typing...", [80, 430, 460, 470]),
+      rowNode("", [22, 520, 1058, 620]),
+      rowNode("Alice", [80, 540, 400, 580]),
+      rowNode("", [22, 630, 1058, 730]),
+      rowNode("Bob", [80, 650, 400, 690]),
+      rowNode("", [22, 740, 1058, 840]),
+      rowNode("Carol", [80, 760, 400, 800]),
+      rowNode("", [22, 850, 1058, 950]),
+      rowNode("(me)", [80, 870, 250, 910]),
+      rowNode("", [22, 960, 1058, 1060]),
+      rowNode("My AI", [80, 980, 250, 1020]),
     ],
     xml: "",
   };
   const boundaryScan = scanMassSnapRecipientList(boundaryState, true);
   assert.equal(boundaryScan.stopReached, true, "a visible self/My AI row marks the stop boundary");
+  assert.deepEqual(
+    boundaryScan.rows.map(row => row.name),
+    ["Danny Is Typing...", "Alice", "Bob", "Carol"],
+    "the New Group action is skipped and the next actual recipient remains eligible",
+  );
   assert(!boundaryScan.rows.some(row => /^back arrow$/i.test(row.name)),
     "the sticky Back arrow is excluded instead of being treated as a recipient");
   assert(boundaryScan.rows.some(row => row.name === "Alice"),
@@ -203,8 +212,8 @@ try {
   }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    ["recipient-tap", "recipient-tap", "recipient-tap", "send-tap"],
-    "all eligible rows above self/My AI are selected before Send, with no Back-arrow tap or scroll",
+    ["recipient-tap", "recipient-tap", "recipient-tap", "recipient-tap", "send-tap"],
+    "real recipient rows are selected before Send, skipping New Group and Back-arrow chrome",
   );
 
   const latest = parseInspectDump(await fs.readFile(

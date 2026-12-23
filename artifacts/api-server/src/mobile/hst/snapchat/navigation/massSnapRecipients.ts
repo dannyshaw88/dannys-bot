@@ -126,6 +126,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
         !/^we will send your contact this link\b/i.test(text) &&
         !/^last snap$/i.test(text) &&
         !/^back(?:\s+arrow)?$/i.test(text) &&
+        !/^new group$/i.test(text) &&
         !/^my ai$/i.test(text) &&
         !/\(\s*me\s*\)$/i.test(text) &&
         y > (recentsHeading?.bounds[3] ?? listContentTop) &&
