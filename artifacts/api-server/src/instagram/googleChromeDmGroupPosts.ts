@@ -1,6 +1,7 @@
 export type GoogleChromeDmGroupPostRecipient = {
   url: string;
   name: string;
+  isPostAuthor?: boolean;
 };
 
 export function isGoogleChromeGroupPostsUrl(value: string): boolean {
@@ -89,6 +90,7 @@ type GroupPostsPageResult = {
 export function inspectGoogleChromeDmGroupPostsPage(
   action: GroupPostsAction,
   commentIndex = -1,
+  processedPostUrls: string[] = [],
 ): GroupPostsPageResult {
   const doc = (globalThis as any).document;
   const win = (globalThis as any).window;
@@ -240,6 +242,28 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return null;
   };
 
+  const postPath = new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/(\\d+)/?$`, "i");
+  const postPathKey = (value?: string) => {
+    try { return new URL(value || pageUrl, pageUrl).pathname.replace(/\/+$/, ""); }
+    catch { return ""; }
+  };
+  const isCompletedPostRoot = (root: any) =>
+    processedPostPaths.has(postPathKey(postUrlForRoot(root)));
+  const processedPostPaths = new Set(processedPostUrls.map(value => {
+    return postPathKey(value);
+  }).filter(Boolean));
+  const postUrlForRoot = (root: any): string | undefined => {
+    for (const anchor of allElements(root, "a[href]")) {
+      try {
+        const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
+        const match = url.pathname.match(postPath);
+        if (match && (!target.postId || target.postId === match[1])) {
+          return `https://www.facebook.com/groups/${target.groupId}/permalink/${match[1]}/`;
+        }
+      } catch {}
+    }
+    return undefined;
+  };
   const roots = allElements(doc, "[role='dialog'],[role='article'],article,main,[role='main']");
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
     try {
@@ -288,7 +312,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
           const rect = element.getBoundingClientRect?.();
           return Boolean(rect && rect.width > 0 && rect.height > 0);
         });
-        if (hasAuthorLink && hasMedia) {
+        if (hasAuthorLink && hasMedia && !isCompletedPostRoot(ancestor)) {
           return { card: ancestor, actionButton, actionName, author };
         }
         const hasAuthorComment = buttonsIn(ancestor).some(button => {
@@ -297,7 +321,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
           );
           return match && normalizedName(match[1]) === normalizedName(actionName);
         });
-        if (hasAuthorLink && hasAuthorComment) {
+        if (hasAuthorLink && hasAuthorComment && !isCompletedPostRoot(ancestor)) {
           return { card: ancestor, actionButton, actionName, author };
         }
         if (ancestor === mainRoot) break;
@@ -310,6 +334,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     const matches = roots.filter(root =>
       visible(root) &&
       root.getAttribute?.("data-aura-group-post-processed") !== "true" &&
+      !processedPostPaths.has(postPathKey(postUrlForRoot(root))) &&
       rootHasPostControls(root),
     );
     const exact = matches.filter(root => rootHasPostLink(root));
@@ -448,17 +473,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return exact ?? fallback;
   };
   const postUrl = (): string | undefined => {
-    const postPath = new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/(\\d+)/?$`, "i");
-    for (const anchor of allElements(postRoot, "a[href]")) {
-      try {
-        const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
-        const match = url.pathname.match(postPath);
-        if (match && (!target.postId || target.postId === match[1])) {
-          return `https://www.facebook.com/groups/${target.groupId}/permalink/${match[1]}/`;
-        }
-      } catch {}
-    }
-    return undefined;
+    return postUrlForRoot(postRoot);
   };
   const collectFrom = (root: any): GoogleChromeDmGroupPostRecipient[] => {
     const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();
@@ -729,6 +744,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       fn: typeof inspectGoogleChromeDmGroupPostsPage,
       action: GroupPostsAction,
       commentIndex?: number,
+      processedPostUrls?: string[],
     ) => Promise<GroupPostsPageResult>;
   },
   options: {
@@ -739,6 +755,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
   } = {},
 ): AsyncGenerator<GoogleChromeDmGroupPostBatch> {
   const byKey = new Set<string>();
+  const completedPostUrls = new Set<string>();
   const append = (items: GoogleChromeDmGroupPostRecipient[]) => {
     const added: GoogleChromeDmGroupPostRecipient[] = [];
     for (const item of items) {
@@ -746,12 +763,12 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       const name = String(item.name || "").replace(/\s+/g, " ").trim();
       if (!key || !name || byKey.has(key)) continue;
       byKey.add(key);
-      added.push({ url: item.url, name });
+      added.push({ url: item.url, name, ...(item.isPostAuthor ? { isPostAuthor: true } : {}) });
     }
     return added;
   };
   const evaluate = (action: GroupPostsAction, commentIndex?: number) =>
-    page.evaluate(inspectGoogleChromeDmGroupPostsPage, action, commentIndex);
+    page.evaluate(inspectGoogleChromeDmGroupPostsPage, action, commentIndex, [...completedPostUrls]);
   const waitBriefly = () => new Promise(resolve => setTimeout(resolve, 450));
   const stopped = () => options.isStopped?.() === true;
   const log = (message: string) => options.onLog?.(message);
@@ -784,6 +801,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
         /\/(?:permalink|posts)\/\d+\/?$/i.test(commentsPageUrl)) {
       throw new Error(`The comments view for ${sourcePostUrl} did not expose a live Close control; Group Posts cannot safely continue to the next post.`);
     }
+    if (sourcePostUrl) completedPostUrls.add(new URL(sourcePostUrl).pathname);
     postsCompleted++;
     log(`Group Posts: finished ${sourcePostUrl || "the current post"} and its available comments and replies.`);
     return finished;
@@ -815,7 +833,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       throw new Error("The post author could not be matched to a Facebook profile link; Group Posts stopped before collecting or messaging anyone.");
     }
     const sourcePostUrl = inspect.postUrl;
-    const authorBatch = append([inspect.author]);
+    const authorBatch = append([{ ...inspect.author, isPostAuthor: true }]);
     log(`Group Posts: queued post author ${inspect.author.name} first.`);
     if (authorBatch.length) yield { recipients: authorBatch, sourcePostUrl };
     if (stopped()) {

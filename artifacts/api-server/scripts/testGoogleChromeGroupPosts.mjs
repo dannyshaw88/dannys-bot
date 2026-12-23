@@ -112,6 +112,10 @@ class ElementFixture {
     this.attributes[name] = String(value);
   }
 
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+
   getBoundingClientRect() {
     const { x, y, width, height } = this.rect;
     return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
@@ -193,6 +197,7 @@ link(postDialog, "10", "Ladenise M Johnson");
 add(postDialog, new ElementFixture("a", { href: "/groups/123/permalink/999/" }, "1h"));
 button(postDialog, "Close", () => {
   postDialog.display = "none";
+  firstPostCard.removeAttribute("data-aura-group-post-processed");
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
 });
 const peopleList = new ElementFixture("div", {}, "", { scrollHeight: 600, clientHeight: 200 });
@@ -280,12 +285,20 @@ button(nextPostCard, "Like", () => {});
 button(nextPostCard, "Comment", () => {});
 main.append(postDialog, reactionsDialog, firstPostCard, nextPostCard);
 
-globalThis.getComputedStyle = element => ({
-  display: element.display,
-  visibility: "visible",
-  opacity: "1",
-  overflowY: element.scrollHeight > element.clientHeight ? "auto" : "visible",
-});
+globalThis.getComputedStyle = element => {
+  let ancestor = element;
+  let display = element.display;
+  while (ancestor) {
+    if (ancestor.display === "none") display = "none";
+    ancestor = ancestor.parentElement;
+  }
+  return {
+    display,
+    visibility: "visible",
+    opacity: "1",
+    overflowY: element.scrollHeight > element.clientHeight ? "auto" : "visible",
+  };
+};
 globalThis.document = {
   location: { href: "https://www.facebook.com/groups/123/" },
   readyState: "complete",
@@ -309,7 +322,7 @@ assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johns
 const eventOrder = [];
 let sawLoadingCommentsView = false;
 const page = {
-  async evaluate(fn, action, commentIndex) {
+  async evaluate(fn, action, commentIndex, processedPostUrls) {
     assert.equal(fn.toString(), inspectGoogleChromeDmGroupPostsPage.toString());
     eventOrder.push(action);
     if (action === "inspect-comments-ready" && globalThis.document.readyState === "loading") {
@@ -318,7 +331,7 @@ const page = {
     if (action === "collect-comments" || action === "expand-replies") {
       assert.equal(globalThis.document.readyState, "complete", `${action} waits for the comments view to finish loading`);
     }
-    return new Function(`return (${fn.toString()})`)()(action, commentIndex);
+    return new Function(`return (${fn.toString()})`)()(action, commentIndex, processedPostUrls);
   },
 };
 const logs = [];
@@ -329,6 +342,7 @@ const recipientStream = streamGoogleChromeDmGroupPostRecipients(page, {
 const orderedBatches = [];
 const firstBatch = await recipientStream.next();
 assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Ladenise M Johnson"]);
+assert.equal(firstBatch.value?.recipients[0]?.isPostAuthor, true, "marks the first recipient as the post author");
 assert.equal(eventOrder.includes("open-likers"), false, "does not open engagement until the author batch has been handed to the sender");
 const engagementBatch = await recipientStream.next();
 assert.deepEqual(engagementBatch.value?.recipients.map(candidate => candidate.name), ["Like User One", "Like User Two"]);
@@ -512,6 +526,8 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   ]);
   assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "groupPosts" \| "search"/);
   assert.match(browserSession, /streamGoogleChromeDmGroupPostRecipients/);
+  assert.match(browserSession, /skipGirlsOnly:\s*isGroupPostAuthor/);
+  assert.match(browserSession, /mayRevisitUnmessagedPostAuthor/);
   assert.match(routes, /"groupPosts"/);
   assert.match(controller, /name: "Group Posts"/);
   assert.match(controller, /aria-label="Group Posts URL"/);

@@ -5485,9 +5485,12 @@ export async function runGoogleChromeDm(
   // Keep those clients on the strict server rules as well.
   const strictGirlsOnly = options.girlsOnly === true ||
     (options.girlsOnly === undefined && excludedNameTokens.size > 0);
-  const candidateFilterReason = (candidate: { url: string; name: string; photoPending?: boolean }):
+  const candidateFilterReason = (
+    candidate: { url: string; name: string; photoPending?: boolean },
+    options: { skipGirlsOnly?: boolean } = {},
+  ):
     { filter: "girlsOnly" | "excludedName"; reason: string } | null => {
-    if (strictGirlsOnly) {
+    if (strictGirlsOnly && !options.skipGirlsOnly) {
       const girlsOnlyRejection = googleChromeGirlsOnlyRejection(candidate);
       if (girlsOnlyRejection) {
         const detail = candidate.photoPending &&
@@ -5905,6 +5908,7 @@ export async function runGoogleChromeDm(
       name: string;
       photoUrl?: string;
       photoPending?: boolean;
+      isPostAuthor?: boolean;
     }> | null = null;
     let groupPostSourcePostUrl: string | undefined;
     let groupPostSourceExhausted = false;
@@ -6187,7 +6191,13 @@ export async function runGoogleChromeDm(
       : 0;
     const startScrollPasses = Math.max(0, Math.min(10_000, Math.floor(options.startScrollPasses ?? 0)));
     result.scrollPasses = scrollPasses;
-    let candidates = await collectSourceProfiles();
+    let candidates: Array<{
+      url: string;
+      name: string;
+      photoUrl?: string;
+      photoPending?: boolean;
+      isPostAuthor?: boolean;
+    }> = await collectSourceProfiles();
     appendGoogleChromeDmDiagnostic(profileId, "source-initial-scan-complete", {
       runId: diagnosticRunId,
       sourceType,
@@ -6668,6 +6678,7 @@ export async function runGoogleChromeDm(
     while (!isStopped() && result.sent < targetSends && !stopAfterProfileIdentityMismatch) {
       let candidate: {
         url: string; name: string; photoUrl?: string; photoPending?: boolean;
+        isPostAuthor?: boolean;
       } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
@@ -6688,7 +6699,10 @@ export async function runGoogleChromeDm(
           ...visibleCandidate,
           photoUrl: visibleCandidate.photoUrl ?? previous?.photoUrl,
         });
-        if (processedUrlByKey.has(key)) {
+        const isGroupPostAuthor = sourceType === "groupPosts" && visibleCandidate.isPostAuthor === true;
+        const mayRevisitUnmessagedPostAuthor = isGroupPostAuthor &&
+          !alreadyMessaged.has(googleChromeDmRecipientKey(visibleCandidate.url) ?? "");
+        if (processedUrlByKey.has(key) && !mayRevisitUnmessagedPostAuthor) {
           previouslyProcessed.set(key, visibleCandidate.name);
           logUserScan(
             visibleCandidate,
@@ -6697,7 +6711,9 @@ export async function runGoogleChromeDm(
           );
           continue;
         }
-        const reason = candidateFilterReason(visibleCandidate);
+        const reason = candidateFilterReason(visibleCandidate, {
+          skipGirlsOnly: isGroupPostAuthor,
+        });
         if (reason) {
           markProcessed(visibleCandidate.url);
           result.skipped++;
