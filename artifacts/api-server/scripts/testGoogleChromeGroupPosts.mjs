@@ -205,13 +205,17 @@ link(commentRows, "30", "Commenter One");
 let repliesLoaded = false;
 let moreCommentsLoaded = false;
 let finalCommentLoaded = false;
+let replyActionClicked = false;
+button(commentRows, "View 1 reply", () => {
+  replyActionClicked = true;
+}, { text: "Reply" });
 const viewReplies = button(commentRows, "View 2 replies", () => {
   if (repliesLoaded) return;
   repliesLoaded = true;
   viewReplies.display = "none";
   link(commentRows, "31", "Reply Author One");
   link(commentRows, "32", "Reply Author Two");
-});
+}, { text: "View 2 replies" });
 const viewMore = button(commentRows, "View more comments", () => {
   if (moreCommentsLoaded) return;
   moreCommentsLoaded = true;
@@ -280,6 +284,7 @@ const result = await collectGoogleChromeDmGroupPostRecipients(page, {
 });
 assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
 assert.equal(allTab.getAttribute("aria-selected"), "true", "clicks Facebook's descriptively labelled All tab before reading reactions");
+assert.equal(replyActionClicked, false, "does not click a Reply action whose accessible label resembles a reply-expansion control");
 assert.equal(
   result.sourcePostUrl,
   "https://www.facebook.com/groups/123/permalink/999/",

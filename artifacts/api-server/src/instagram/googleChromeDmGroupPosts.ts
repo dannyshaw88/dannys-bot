@@ -183,6 +183,11 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     /^react with .+ to .+['’]s post$/i.test(labelOf(element));
   const isReactionPeopleButton = (element: any) =>
     /^(?:like|love|care|haha|wow|sad|angry):?\s*[\d,.]+\s+(?:person|people)$/i.test(labelOf(element));
+  const isExpandRepliesButton = (element: any) => {
+    const visibleLabel = visibleTextOf(element);
+    return /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(visibleLabel) &&
+      /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(labelOf(element));
+  };
 
   const roots = allElements(doc, "[role='dialog'],[role='article'],article,main,[role='main']");
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
@@ -518,7 +523,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   }
   if (action === "expand-replies") {
     const replyButton = findButton(postRoot, control =>
-      /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(labelOf(control)) &&
+      isExpandRepliesButton(control) &&
       control.getAttribute?.("data-aura-group-post-expanded") !== "true",
     );
     if (replyButton) replyButton.setAttribute("data-aura-group-post-expanded", "true");
