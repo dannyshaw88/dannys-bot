@@ -1163,3 +1163,17 @@ mtime_ms = 1797979808850
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a093816d-daa7-47a1-8c05-5f6bc53d8711/aeb6711a-0c9d-4c29-8b72-07945121fbf3"
 storage_version_token = "1797979834698628"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ggJsv8TAiysXTtcp9VmYx"
+uri = "file://generated-artifacts/snapchat-account-switch-settings-tap-hotfix.zip"
+type = "unspecified"
+title = "Snapchat account-switch tap fix"
+description = "API-only hotfix that refreshes the profile hierarchy before the account-switch Settings tap, accepts a unique exact Settings label when Snapchat changes its resource ID, taps once, and verifies the Settings page."
+logical_id = "cc7b7fa8-77d2-4967-808c-95f27362d8be"
+content_hash = "sha256:e1675bdf14729aa24377232ed3f7c5d07ffdf3b1d0255184a4daba1939e01bee"
+size = 2079470
+mtime_ms = 1798020502661
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cc7b7fa8-77d2-4967-808c-95f27362d8be/05671617-2675-4f1f-9986-a28002e7ad31"
+storage_version_token = "1798020533952414"
+content_type = "application/octet-stream"

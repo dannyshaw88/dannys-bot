@@ -14,6 +14,7 @@
     "test:snapchat-mass-snap-recipients": "node scripts/testMassSnapRecipients.mjs",
     "test:snapchat-mass-snap-daily-limit": "node scripts/testMassSnapDailyLimit.mjs",
     "test:snapchat-startup-popup": "node scripts/testSnapchatStartupPopupDetection.mjs",
+    "test:snapchat-account-switch-settings": "node scripts/testSnapchatLogoutFreshSettings.mjs",
     "test:snapchat-tool-order": "node scripts/testSnapchatToolFailureRecovery.mjs",
     "test:snapchat-upload-daily-limit": "node scripts/testSnapchatUploadDailyLimit.mjs",
     "test:snapchat-upload-public-story-intro": "node scripts/testSnapchatUploadPublicStoryIntro.mjs",
