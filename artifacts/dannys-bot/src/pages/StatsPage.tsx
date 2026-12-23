@@ -22,7 +22,7 @@ import {
   User, Heart, MessageCircle, UserPlus, UserMinus, Mail, Activity,
   Settings2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Fingerprint, ImagePlus,
   BarChart2, Zap, Send, Repeat2, ShieldAlert, PhoneOff, Lock, Flag, Shield,
-  Smartphone, Clapperboard, BookOpen, Bookmark, Compass,
+  Smartphone, Clapperboard, BookOpen, Bookmark, Compass, UsersRound,
 } from "lucide-react";
 import { FaInstagram, FaSnapchatGhost } from "react-icons/fa";
 import { type Profile, type Tool } from "@shared/schema";
@@ -180,6 +180,7 @@ const SNAPCHAT_FARM_STAT_LABELS: typeof FARM_STAT_LABELS = [
   { key: "snapchat_replies", label: "Chat Replies", icon: <Mail className="w-3 h-3" />, color: "text-violet-500" },
   { key: "snapchat_links_sent", label: "Links Sent", icon: <Send className="w-3 h-3" />, color: "text-fuchsia-500" },
   { key: "snapchat_uploads", label: "Snaps Uploaded", icon: <ImagePlus className="w-3 h-3" />, color: "text-yellow-500" },
+  { key: "snapchat_mass_snaps", label: "Mass Snaps Sent", icon: <UsersRound className="w-3 h-3" />, color: "text-amber-500" },
   { key: "snapchat_spotlights", label: "Spotlights Viewed", icon: <Clapperboard className="w-3 h-3" />, color: "text-purple-500" },
   { key: "snapchat_spotlight_likes", label: "Spotlight Likes", icon: <Heart className="w-3 h-3" />, color: "text-rose-500" },
   { key: "snapchat_discoveries", label: "Discover Viewed", icon: <Compass className="w-3 h-3" />, color: "text-blue-500" },
@@ -215,6 +216,7 @@ const SNAPCHAT_FARM_DEFAULT_COL_WIDTHS: Record<string, number> = {
   snapchat_replies: 100,
   snapchat_links_sent: 95,
   snapchat_uploads: 115,
+  snapchat_mass_snaps: 125,
   snapchat_spotlights: 100,
   snapchat_spotlight_likes: 120,
   snapchat_discoveries: 115,
@@ -244,12 +246,18 @@ const MOBILE_METRIC_DEFS: {
 const MOBILE_PIE_METRIC_DEFS = MOBILE_METRIC_DEFS.filter(metric => metric.key !== "cycles");
 const SNAPCHAT_METRIC_DEFS = SNAPCHAT_FARM_STAT_LABELS
   .filter(metric => metric.key !== "session_tool")
-  .map(metric => ({ ...metric, pieColor: "#6366f1" }));
+  .map(metric => ({
+    ...metric,
+    pieColor: metric.key === "snapchat_mass_snaps" ? "#f59e0b" : "#6366f1",
+  }));
 const SNAPCHAT_ACTION_HISTORY_DEFS = SNAPCHAT_METRIC_DEFS.filter(metric => metric.key !== "cycles");
-// Links Sent is a subset of Chat Replies, so keep it out of action grand
-// totals and distribution pies to avoid counting a linked reply twice.
+// Links Sent is a subset of Chat Replies, and Mass Snaps Sent is a subset of
+// Snaps Uploaded. Keep both out of aggregate totals/pies to avoid double-counting.
 const SNAPCHAT_PIE_METRIC_DEFS = SNAPCHAT_METRIC_DEFS.filter(
-  metric => metric.key !== "cycles" && metric.key !== "snapchat_links_sent",
+  metric =>
+    metric.key !== "cycles" &&
+    metric.key !== "snapchat_links_sent" &&
+    metric.key !== "snapchat_mass_snaps",
 );
 
 interface FarmPhone {
@@ -902,14 +910,24 @@ export function StatsPage() {
 
   const totalToday = useMemo(() =>
     activeMobileMetricDefs.reduce((sum, m) =>
-      sum + (accountPlatform === "snapchat" && m.key === "snapchat_links_sent" ? 0 : getMobileStat(m.key, "daily")),
+      sum + (
+        accountPlatform === "snapchat" &&
+        (m.key === "snapchat_links_sent" || m.key === "snapchat_mass_snaps")
+          ? 0
+          : getMobileStat(m.key, "daily")
+      ),
     0),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [mobileSlotStats, accountPlatform]);
 
   const totalLifetime = useMemo(() =>
     activeMobileMetricDefs.reduce((sum, m) =>
-      sum + (accountPlatform === "snapchat" && m.key === "snapchat_links_sent" ? 0 : getMobileStat(m.key, "lifetime")),
+      sum + (
+        accountPlatform === "snapchat" &&
+        (m.key === "snapchat_links_sent" || m.key === "snapchat_mass_snaps")
+          ? 0
+          : getMobileStat(m.key, "lifetime")
+      ),
     0),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [mobileSlotStats, accountPlatform]);

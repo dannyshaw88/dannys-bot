@@ -8434,6 +8434,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       snapchatReplies: 0,
       snapchatLinksSent: 0,
       snapchatUploads: 0,
+      snapchatMassSnaps: 0,
       snapchatSpotlights: 0,
       snapchatSpotlightLikes: 0,
       snapchatDiscoveries: 0,
@@ -8478,6 +8479,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const replies = snapchatMetricCounts.snapchatReplies;
       const linksSent = snapchatMetricCounts.snapchatLinksSent;
       const uploads = snapchatMetricCounts.snapchatUploads;
+      const massSnaps = snapchatMetricCounts.snapchatMassSnaps;
       const spotlights = snapchatMetricCounts.snapchatSpotlights;
       const spotlightLikes = snapchatMetricCounts.snapchatSpotlightLikes;
       const discoveries = snapchatMetricCounts.snapchatDiscoveries;
@@ -8488,6 +8490,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       if (replies) parts.push(`${replies} repl${replies === 1 ? "y" : "ies"} sent`);
       if (linksSent) parts.push(`${linksSent} link${linksSent === 1 ? "" : "s"} sent`);
       if (uploads) parts.push(`${uploads} Snap${uploads === 1 ? "" : "s"} uploaded`);
+      if (massSnaps) parts.push(`${massSnaps} Mass Snap${massSnaps === 1 ? "" : "s"} sent`);
       if (spotlights) parts.push(`${spotlights} Spotlight${spotlights === 1 ? "" : "s"} viewed`);
       if (spotlightLikes) parts.push(`${spotlightLikes} Spotlight like${spotlightLikes === 1 ? "" : "s"}`);
       if (discoveries) parts.push(`${discoveries} Discover item${discoveries === 1 ? "" : "s"} viewed`);
@@ -9143,6 +9146,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                   snapchat_replies: "snapchatReplies",
                   snapchat_links_sent: "snapchatLinksSent",
                   snapchat_uploads: "snapchatUploads",
+                  snapchat_mass_snaps: "snapchatMassSnaps",
                   snapchat_spotlights: "snapchatSpotlights",
                   snapchat_spotlight_likes: "snapchatSpotlightLikes",
                   snapchat_discoveries: "snapchatDiscoveries",

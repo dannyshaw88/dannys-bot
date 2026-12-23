@@ -6356,6 +6356,7 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             if (body.snapchatReplies) parts.push(`${body.snapchatReplies} repl${body.snapchatReplies === 1 ? "y" : "ies"} sent`);
             if (body.snapchatLinksSent) parts.push(`${body.snapchatLinksSent} link${body.snapchatLinksSent === 1 ? "" : "s"} sent`);
             if (body.snapchatUploads) parts.push(`${body.snapchatUploads} Snap${body.snapchatUploads === 1 ? "" : "s"} uploaded`);
+            if (body.snapchatMassSnaps) parts.push(`${body.snapchatMassSnaps} Mass Snap${body.snapchatMassSnaps === 1 ? "" : "s"} sent`);
             if (body.snapchatSpotlights) parts.push(`${body.snapchatSpotlights} Spotlight${body.snapchatSpotlights === 1 ? "" : "s"} viewed`);
             if (body.snapchatSpotlightLikes) parts.push(`${body.snapchatSpotlightLikes} Spotlight like${body.snapchatSpotlightLikes === 1 ? "" : "s"}`);
             if (body.snapchatDiscoveries) parts.push(`${body.snapchatDiscoveries} Discover item${body.snapchatDiscoveries === 1 ? "" : "s"} viewed`);

@@ -12,6 +12,7 @@ import {
   Compass,
   UserPlus,
   Send,
+  UsersRound,
 } from "lucide-react";
 import { compactCycleMetrics } from "./activityDetailUtils";
 
@@ -40,6 +41,7 @@ const ACTIVITY_METRICS: ActivityMetric[] = [
   { pattern: /^\d+\s+repl(?:y|ies)\s+sent$/i, icon: Send, color: "text-violet-500" },
   { pattern: /^\d+\s+links?\s+sent$/i, icon: Send, color: "text-fuchsia-500" },
   { pattern: /^\d+\s+Snaps?\s+uploaded$/i, icon: ImagePlus, color: "text-fuchsia-500" },
+  { pattern: /^\d+\s+Mass\s+Snaps?\s+sent$/i, icon: UsersRound, color: "text-amber-500" },
   { pattern: /^\d+\s+Spotlights?\s+viewed$/i, icon: Clapperboard, color: "text-purple-500" },
   { pattern: /^\d+\s+Spotlight\s+likes?$/i, icon: Heart, color: "text-red-500", filled: true },
   { pattern: /^\d+\s+Discover\s+items?\s+viewed$/i, icon: Compass, color: "text-blue-500" },

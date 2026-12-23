@@ -314,6 +314,7 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
           );
         }
         context.onMetric?.("snapchat_uploads");
+        context.onMetric?.("snapchat_mass_snaps");
         context.onLog(`Mass Snap: sent "${fileName}" to the selected Recents and Suggested recipients.`);
         await returnFromSentMassSnap(context);
       } catch (error) {

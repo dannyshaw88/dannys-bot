@@ -87,6 +87,7 @@ export type SnapchatContext = {
       | "snapchat_replies"
       | "snapchat_links_sent"
       | "snapchat_uploads"
+      | "snapchat_mass_snaps"
       | "snapchat_spotlights"
       | "snapchat_spotlight_likes"
       | "snapchat_discoveries"
