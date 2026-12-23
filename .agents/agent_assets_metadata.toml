@@ -1177,3 +1177,17 @@ mtime_ms = 1798020502661
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cc7b7fa8-77d2-4967-808c-95f27362d8be/05671617-2675-4f1f-9986-a28002e7ad31"
 storage_version_token = "1798020533952414"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Sr1m_j1whKXXUQv9j9t0H"
+uri = "file://generated-artifacts/snapchat-account-check-every-cycle-hotfix.zip"
+type = "unspecified"
+title = "Snapchat account check every cycle"
+description = "API-only hotfix: the scheduled account check still runs once at its shuffled position, even if an earlier tool blocks the remaining tools. An explicitly aborted cycle still stops safely."
+logical_id = "a06966ac-7139-4019-89f5-a715a5bf214e"
+content_hash = "sha256:3da1d6dca050c4463807121dae65cb2dbdec2d8949f8e0a7c31c1e36d67944bc"
+size = 2079511
+mtime_ms = 1798020811197
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a06966ac-7139-4019-89f5-a715a5bf214e/2e8473f5-4a2a-418b-bd9e-d81b8153f254"
+storage_version_token = "1798020842428305"
+content_type = "application/octet-stream"

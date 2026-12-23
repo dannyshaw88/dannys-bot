@@ -167,6 +167,9 @@ try {
         return "failed";
       }
     `,
+    "./tools/massSnap": `
+      export async function runMassSnap() { globalThis.__snapchatRunnerCalls.push("massSnap"); }
+    `,
     "./tools/viewSnaps": `
       export async function runViewSnaps() { globalThis.__snapchatRunnerCalls.push("viewSnaps"); }
     `,
@@ -196,6 +199,7 @@ try {
     tools: {
       uploadSnap: { ...activeTool, directoryPath: "/snap-images" },
       uploadVideo: { ...activeTool, directoryPath: "/snap-videos" },
+      massSnap: { ...activeTool, enabled: false, directoryPath: "/mass-snap-images" },
       addFriends: activeTool,
       acceptFriends: activeTool,
       replyUnreadChats: activeTool,
@@ -296,6 +300,7 @@ try {
   globalThis.__snapchatRunnerCalls = [];
   globalThis.__snapchatAccountMode = "confirm";
   globalThis.__snapchatBlockAddFriends = true;
+  const preBlockedTools = runnerContext.tools;
   runnerContext.tools = {
     uploadSnap: { ...activeTool, enabled: false, directoryPath: "/snap-images" },
     uploadVideo: { ...activeTool, enabled: false, directoryPath: "/snap-videos" },
@@ -318,6 +323,7 @@ try {
   assert.deepEqual(globalThis.__snapchatRunnerCalls, ["addFriends-blocked", "account-check"]);
   assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
   delete globalThis.__snapchatBlockAddFriends;
+  runnerContext.tools = preBlockedTools;
 
   // Split Adds keeps one cycle-wide total while placing distinct sessions
   // between the other scheduled tools and before account verification.
