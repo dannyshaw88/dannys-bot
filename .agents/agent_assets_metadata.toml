@@ -1247,3 +1247,17 @@ mtime_ms = 1798038928703
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ad5f65fc-f17c-42a5-9b7a-d06fa41733c2/d926de73-44a9-4b4c-b123-8b692ae0012b"
 storage_version_token = "1798038939411582"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "z0zDwFujSemW-JkqHscFT"
+uri = "file://generated-artifacts/google-chrome-group-homepage-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome Group Posts hotfix"
+description = "Server hotfix that accepts a Facebook group homepage URL and scans its first visible post. The archive contains only the replacement index.mjs bundle."
+logical_id = "94dd755a-43dc-4b5c-93e0-529d18bdd1d1"
+content_hash = "sha256:66b547edd813e0cb2769e2d4570570aab5c2b4d3379d50885e71295caa53b9da"
+size = 2066038
+mtime_ms = 1798054790832
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/94dd755a-43dc-4b5c-93e0-529d18bdd1d1/17209f27-1235-41d9-aa78-c2bcd0b8e565"
+storage_version_token = "1798054871253863"
+content_type = "application/octet-stream"

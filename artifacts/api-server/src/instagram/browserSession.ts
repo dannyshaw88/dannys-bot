@@ -62,7 +62,10 @@ import {
   inspectGoogleChromeDmGroupMembersPage,
   scrollGoogleChromeDmGroupMembersPage,
 } from "./googleChromeDmGroupMembers";
-import { collectGoogleChromeDmGroupPostRecipients } from "./googleChromeDmGroupPosts";
+import {
+  collectGoogleChromeDmGroupPostRecipients,
+  isGoogleChromeGroupPostsUrl,
+} from "./googleChromeDmGroupPosts";
 import { inspectGoogleChromeDmSearchPage } from "./googleChromeDmSearch";
 import {
   inspectGoogleChromePageStructure,
@@ -5308,10 +5311,8 @@ export async function runGoogleChromeDm(
   if (!["http:", "https:"].includes(targetUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
   }
-  if (sourceType === "groupPosts" &&
-    (!/(^|\.)facebook\.com$/i.test(targetUrl.hostname) ||
-      !/^\/groups\/\d+\/(?:permalink|posts)\/\d+\/?$/i.test(targetUrl.pathname))) {
-    throw new Error("Group Posts needs a Facebook group post link ending in /permalink/<post-id>/ or /posts/<post-id>/");
+  if (sourceType === "groupPosts" && !isGoogleChromeGroupPostsUrl(targetUrl.href)) {
+    throw new Error("Group Posts needs a Facebook group URL or a specific group post link.");
   }
   const messages = normalizeGoogleChromeDmMessages(options.messages, options.message);
   if (!hasGoogleChromeDmSendContent(messages, options.videoPath)) {

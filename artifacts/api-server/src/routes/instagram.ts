@@ -20,6 +20,7 @@ import {
   rotateAdapter,
 } from "../instagram/adapterProxy";
 import { LEAKS_PAGE_HTML } from "../instagram/leaksPage";
+import { isGoogleChromeGroupPostsUrl } from "../instagram/googleChromeDmGroupPosts";
 import { storage, statusEvents } from "../storage";
 import { generateEbFingerprint } from "../instagram/browserFingerprint";
 import { db } from "@workspace/db";
@@ -418,10 +419,8 @@ async function executeGoogleChromeDmRequest(
   if (!["http:", "https:"].includes(parsedUrl.protocol)) {
     throw new Error("The configured page must use HTTP or HTTPS");
   }
-  if (sourceType === "groupPosts" &&
-    (!/(^|\.)facebook\.com$/i.test(parsedUrl.hostname) ||
-      !/^\/groups\/\d+\/(?:permalink|posts)\/\d+\/?$/i.test(parsedUrl.pathname))) {
-    throw new Error("Group Posts needs a Facebook group post link ending in /permalink/<post-id>/ or /posts/<post-id>/");
+  if (sourceType === "groupPosts" && !isGoogleChromeGroupPostsUrl(parsedUrl.href)) {
+    throw new Error("Group Posts needs a Facebook group URL or a specific group post link.");
   }
   if (body.attachVideo !== undefined && typeof body.attachVideo !== "boolean") {
     throw new Error("The video attachment setting is invalid.");

@@ -3,6 +3,16 @@ export type GoogleChromeDmGroupPostRecipient = {
   name: string;
 };
 
+export function isGoogleChromeGroupPostsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return /(^|\.)facebook\.com$/i.test(url.hostname) &&
+      /^\/groups\/\d+(?:\/(?:permalink|posts)\/\d+)?\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 type GroupPostsAction =
   | "inspect-post"
   | "open-likers"
@@ -71,8 +81,8 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     try {
       const url = new URL(pageUrl);
       if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return null;
-      const groupMatch = url.pathname.match(/^\/groups\/(\d+)\/(?:permalink|posts)\/(\d+)\/?$/i);
-      return groupMatch ? { groupId: groupMatch[1], postId: groupMatch[2] } : null;
+      const groupMatch = url.pathname.match(/^\/groups\/(\d+)(?:\/(?:permalink|posts)\/(\d+))?\/?$/i);
+      return groupMatch ? { groupId: groupMatch[1], postId: groupMatch[2] ?? null } : null;
     } catch {
       return null;
     }
@@ -135,8 +145,13 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
     try {
       const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
+      if (target.postId) {
+        return url.pathname.match(
+          new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/${target.postId}/?$`, "i"),
+        );
+      }
       return url.pathname.match(
-        new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/${target.postId}/?$`, "i"),
+        new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/\\d+/?$`, "i"),
       );
     } catch {
       return false;

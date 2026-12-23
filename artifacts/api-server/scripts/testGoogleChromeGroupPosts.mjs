@@ -6,7 +6,17 @@ const modulePath = new URL("../src/instagram/googleChromeDmGroupPosts.ts", impor
 const source = await fs.readFile(modulePath, "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm" });
 const module = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
-const { collectGoogleChromeDmGroupPostRecipients, inspectGoogleChromeDmGroupPostsPage } = module;
+const {
+  collectGoogleChromeDmGroupPostRecipients,
+  inspectGoogleChromeDmGroupPostsPage,
+  isGoogleChromeGroupPostsUrl,
+} = module;
+
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/"), true);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/permalink/999/"), true);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/posts/999/"), true);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/members"), false);
+assert.equal(isGoogleChromeGroupPostsUrl("https://example.com/groups/123/"), false);
 
 class ElementFixture {
   constructor(tagName, attributes = {}, text = "", options = {}) {
@@ -159,7 +169,7 @@ globalThis.getComputedStyle = element => ({
   overflowY: element.scrollHeight > element.clientHeight ? "auto" : "visible",
 });
 globalThis.document = {
-  location: { href: "https://www.facebook.com/groups/123/permalink/999/" },
+  location: { href: "https://www.facebook.com/groups/123/" },
   documentElement: { clientWidth: 1280, clientHeight: 800 },
   querySelectorAll(selector) {
     if (selector === "[role='dialog']") {
@@ -244,5 +254,7 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   assert.match(controller, /aria-label="Group Posts URL"/);
   assert.match(browserPanel, /name: "Group Posts"/);
   assert.match(browserPanel, /aria-label="Group Posts URL"/);
+  assert.match(browserSession, /isGoogleChromeGroupPostsUrl/);
+  assert.match(routes, /isGoogleChromeGroupPostsUrl/);
   console.log("PASS: Group Posts is exposed in both Google Chrome settings surfaces and accepted by the Send DMs API.");
 }
