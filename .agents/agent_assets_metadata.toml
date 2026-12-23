@@ -1205,3 +1205,17 @@ mtime_ms = 1798021727877
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d5299129-9537-401f-9716-b91dfd931b31/5b1415cc-fb92-485d-a568-766c29589b4b"
 storage_version_token = "1798021767924091"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "R-9iHYJI8ICbtyZrkDnk2"
+uri = "file://generated-artifacts/snapchat-mass-snap-long-list-selection-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap long-list selection fix"
+description = "Cumulative API hotfix. It confirms a recipient from Snapchat’s selected row container, not only footer text that can omit names in long selections. It retains the New Group exclusion and earlier account-check/account-switch fixes."
+logical_id = "63446878-5db4-450b-a8e6-9b79e54ba7fc"
+content_hash = "sha256:3c0a473b4055a5d2f866787d17fb5ca4d8d934aa6fca0c2a1930a2de40828676"
+size = 2079547
+mtime_ms = 1798037272191
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/63446878-5db4-450b-a8e6-9b79e54ba7fc/d113693b-8725-45b8-ba04-6c61cc9255c3"
+storage_version_token = "1798037286127777"
+content_type = "application/octet-stream"

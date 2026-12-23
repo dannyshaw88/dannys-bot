@@ -84,8 +84,28 @@ try {
               export const tapNode = async (_context, _node, action) => {
                 globalThis.__massSnapRecipientTest.events.push("recipient-tap");
                 const selectedName = String(action).replace(/^select Mass Snap recipient /, "");
-                const selectedNode = globalThis.__massSnapRecipientTest.state.nodes.find(node => node.text === selectedName);
-                if (selectedNode) selectedNode.selected = true;
+                const state = globalThis.__massSnapRecipientTest.state;
+                const selectedNode = state.nodes.find(node => node.text === selectedName);
+                if (selectedNode) {
+                  const x = (selectedNode.bounds[0] + selectedNode.bounds[2]) / 2;
+                  const y = (selectedNode.bounds[1] + selectedNode.bounds[3]) / 2;
+                  const rowContainer = state.nodes
+                    .filter(node =>
+                      node !== selectedNode &&
+                      node.packageName === "com.snapchat.android" &&
+                      node.bounds[0] <= x && node.bounds[2] >= x &&
+                      node.bounds[1] <= y && node.bounds[3] >= y &&
+                      node.bounds[2] - node.bounds[0] >= 600 &&
+                      node.bounds[3] - node.bounds[1] >= 50 &&
+                      node.bounds[3] - node.bounds[1] <= 240,
+                    )
+                    .sort((a, b) =>
+                      ((a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])) -
+                      ((b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])),
+                    )[0];
+                  if (rowContainer) rowContainer.selected = true;
+                  else selectedNode.selected = true;
+                }
                 return true;
               };
             `,
@@ -182,9 +202,23 @@ try {
       rowNode("", [22, 740, 1058, 840]),
       rowNode("Carol", [80, 760, 400, 800]),
       rowNode("", [22, 850, 1058, 950]),
-      rowNode("(me)", [80, 870, 250, 910]),
+      rowNode("Arbutus, United States - 10h ago", [80, 870, 760, 910]),
       rowNode("", [22, 960, 1058, 1060]),
-      rowNode("My AI", [80, 980, 250, 1020]),
+      rowNode("Daisy", [80, 980, 400, 1020]),
+      rowNode("", [22, 1070, 1058, 1170]),
+      rowNode("Eve", [80, 1090, 400, 1130]),
+      rowNode("", [22, 1180, 1058, 1280]),
+      rowNode("Frank", [80, 1200, 400, 1240]),
+      rowNode("", [22, 1290, 1058, 1390]),
+      rowNode("Grace", [80, 1310, 400, 1350]),
+      rowNode("", [22, 1400, 1058, 1500]),
+      rowNode("Heidi", [80, 1420, 400, 1460]),
+      rowNode("", [22, 1510, 1058, 1610]),
+      rowNode("Ivan", [80, 1530, 400, 1570]),
+      rowNode("", [22, 1620, 1058, 1720]),
+      rowNode("(me)", [80, 1640, 250, 1680]),
+      rowNode("", [22, 1730, 1058, 1830]),
+      rowNode("My AI", [80, 1750, 250, 1790]),
     ],
     xml: "",
   };
@@ -192,8 +226,8 @@ try {
   assert.equal(boundaryScan.stopReached, true, "a visible self/My AI row marks the stop boundary");
   assert.deepEqual(
     boundaryScan.rows.map(row => row.name),
-    ["Danny Is Typing...", "Alice", "Bob", "Carol"],
-    "the New Group action is skipped and the next actual recipient remains eligible",
+    ["Danny Is Typing...", "Alice", "Bob", "Carol", "Arbutus, United States - 10h ago", "Daisy", "Eve", "Frank", "Grace", "Heidi", "Ivan"],
+    "New Group is skipped and more than ten real recipients remain eligible before the boundary",
   );
   assert(!boundaryScan.rows.some(row => /^back arrow$/i.test(row.name)),
     "the sticky Back arrow is excluded instead of being treated as a recipient");
@@ -212,8 +246,8 @@ try {
   }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    ["recipient-tap", "recipient-tap", "recipient-tap", "recipient-tap", "send-tap"],
-    "real recipient rows are selected before Send, skipping New Group and Back-arrow chrome",
+    [...Array(11).fill("recipient-tap"), "send-tap"],
+    "all eleven eligible recipients are selected before Send, skipping New Group and Back-arrow chrome",
   );
 
   const latest = parseInspectDump(await fs.readFile(

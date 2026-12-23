@@ -203,6 +203,15 @@ function selectedRecipientNames(state: UiState): string[] {
 function selectedRecipientConfirmed(state: UiState, row: RecipientRow): boolean {
   const key = normalizeName(row.name);
   if (!key) return false;
+  // Snapchat marks the recipient row container selected; its child name label
+  // can remain unselected, and the footer may omit/truncate names in long lists.
+  if (state.nodes.some(node =>
+    isSnapchatNode(node) &&
+    node.selected &&
+    node.bounds.every((value, index) => value === row.bounds[index]),
+  )) {
+    return true;
+  }
   if (selectedRecipientNames(state).some(name => name === key || name.includes(key) || key.includes(name))) {
     return true;
   }
