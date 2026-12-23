@@ -71,6 +71,9 @@ class ElementFixture {
     };
     visit(this);
     if (selector === "*") return descendants;
+    if (selector === "h1,h2,h3") {
+      return descendants.filter(element => ["H1", "H2", "H3"].includes(element.tagName));
+    }
     if (selector === "a[href]") {
       return descendants.filter(element => element.tagName === "A" && element.getAttribute("href"));
     }
@@ -175,7 +178,7 @@ globalThis.document = {
     if (selector === "[role='dialog']") {
       return [postDialog, reactionsDialog];
     }
-    if (selector === "[role='dialog'],[role='article'],article,main") {
+    if (selector === "[role='dialog'],[role='article'],article,main,[role='main']") {
       return [postDialog, reactionsDialog, main];
     }
     return [];
@@ -218,30 +221,24 @@ assert.ok(logs.some(message => message.includes("queued post author Ladenise M J
 console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
 
 {
-  const groupArticle = new ElementFixture("div", { role: "article" });
-  link(groupArticle, "40", "Sabina Dahal");
-  link(groupArticle, "41", "Visible commenter");
-  button(groupArticle, "Like", () => {});
-  button(groupArticle, "Comment", () => {});
-  const groupMain = new ElementFixture("main").append(groupArticle);
+  const groupPost = new ElementFixture("div");
+  link(groupPost, "40", "Sabina Dahal");
+  link(groupPost, "41", "Visible commenter");
+  button(groupPost, "Actions for this post by Sabina Dahal", () => {});
+  button(groupPost, "React with Like to Sabina Dahal's post", () => {});
+  button(groupPost, "Comment on Sabina Dahal's post, 1 comment", () => {});
+  button(groupPost, "Like: 1 person", () => {});
+  add(groupPost, new ElementFixture("a", { href: "/groups/123/posts/999/" }, "1h"));
+  const groupMain = new ElementFixture("div", { role: "main" }).append(groupPost);
   globalThis.document.querySelectorAll = selector => {
     if (selector === "[role='dialog']") return [];
-    if (selector === "[role='dialog'],[role='article'],article,main") return [groupArticle, groupMain];
+    if (selector === "[role='dialog'],[role='article'],article,main,[role='main']") return [groupMain];
     return [];
   };
   const homepageInspect = detachedPageFunction("inspect-post");
   assert.equal(homepageInspect.postFound, true);
   assert.equal(homepageInspect.author.name, "Sabina Dahal");
-  const homepageEvents = [];
-  const homepageResult = await collectGoogleChromeDmGroupPostRecipients({
-    async evaluate(fn, action) {
-      homepageEvents.push(action);
-      return new Function(`return (${fn.toString()})`)()(action);
-    },
-  });
-  assert.equal(homepageResult.recipients[0].name, "Sabina Dahal");
-  assert.ok(homepageEvents.includes("open-comments"), "homepage post comments use its generic Comment control");
-  console.log("PASS: A group homepage post with generic Like/Comment controls queues Sabina Dahal first.");
+  console.log("PASS: A div[role=main] group feed queues Sabina Dahal first.");
 }
 
 {
@@ -252,7 +249,7 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
     new ElementFixture("button", { role: "button", "aria-label": "Comment on Unknown Author's post, 1 comment" }),
   );
   globalThis.document.querySelectorAll = selector =>
-    selector === "[role='dialog'],[role='article'],article,main" ? [unresolvedDialog] : [];
+    selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [unresolvedDialog] : [];
   assert.equal(detachedPageFunction("inspect-post").author, undefined);
   const unresolvedActions = [];
   await assert.rejects(

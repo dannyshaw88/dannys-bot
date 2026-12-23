@@ -142,7 +142,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   const isReactionPeopleButton = (element: any) =>
     /^(?:like|love|care|haha|wow|sad|angry):?\s*[\d,.]+\s+people?$/i.test(labelOf(element));
 
-  const roots = allElements(doc, "[role='dialog'],[role='article'],article,main");
+  const roots = allElements(doc, "[role='dialog'],[role='article'],article,main,[role='main']");
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
     try {
       const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
@@ -170,6 +170,31 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     );
     return hasProfileLink && hasGenericReaction && buttons.some(isCommentButton);
   };
+  const findHomepagePostContainer = (mainRoot: any) => {
+    const actionButtons = buttonsIn(mainRoot).filter(button =>
+      visible(button) && /^actions for this post by\s+.+$/i.test(labelOf(button)),
+    );
+    for (const actionButton of actionButtons) {
+      const actionName = labelOf(actionButton).replace(/^actions for this post by\s+/i, "").trim();
+      let ancestor = actionButton.parentElement;
+      while (ancestor) {
+        const hasAuthorLink = allElements(ancestor, "a[href]").some(anchor => {
+          const candidate = candidateFromAnchor(anchor);
+          return candidate && normalizedName(candidate.name) === normalizedName(actionName);
+        });
+        const hasAuthorComment = buttonsIn(ancestor).some(button => {
+          const match = labelOf(button).match(
+            /^comment on (.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i,
+          );
+          return match && normalizedName(match[1]) === normalizedName(actionName);
+        });
+        if (hasAuthorLink && hasAuthorComment) return ancestor;
+        if (ancestor === mainRoot) break;
+        ancestor = ancestor.parentElement;
+      }
+    }
+    return null;
+  };
   const postRoot = (() => {
     const matches = roots.filter(root => visible(root) && rootHasPostControls(root));
     const exact = matches.filter(root => rootHasPostLink(root));
@@ -178,7 +203,13 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     const articles = pool.filter(root =>
       root.getAttribute?.("role") === "article" || String(root.tagName || "").toLowerCase() === "article",
     );
-    return dialogs[0] ?? articles[0] ?? pool.find(root => root.tagName?.toLowerCase() === "main") ?? null;
+    if (dialogs[0]) return dialogs[0];
+    if (articles[0]) return articles[0];
+    const mainRoot = pool.find(root =>
+      root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
+    );
+    if (mainRoot && !target.postId) return findHomepagePostContainer(mainRoot);
+    return mainRoot ?? null;
   })();
   if (!postRoot) {
     const result = empty(false);
@@ -188,15 +219,15 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
 
   const postButtons = () => buttonsIn(postRoot).filter(visible);
   const postAuthor = (): GoogleChromeDmGroupPostRecipient | undefined => {
-    const titleNodes = allElements(postRoot, "*");
-    const titleName = titleNodes
+    const titleName = allElements(postRoot, "h1,h2,h3")
       .map(textOf)
       .find(value => /^.{1,100}['’]s post$/i.test(value))
       ?.replace(/['’]s post$/i, "")
       .trim();
     const actionNames = postButtons().flatMap(button => {
       const label = labelOf(button);
-      const match = label.match(/^(?:actions for this post by|react with .+ to|comment on)\s+(.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i);
+      const match = label.match(/^actions for this post by\s+(.+)$/i) ??
+        label.match(/^(?:react with .+ to|comment on)\s+(.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i);
       return match ? [match[1].trim()] : [];
     });
     const expectedName = titleName || actionNames[0] || "";
@@ -208,8 +239,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
       ? candidates.find(candidate => normalizedName(candidate.name) === normalizedName(expectedName))
       : undefined;
     const fallback = candidates.length === 1 ? candidates[0] : undefined;
-    const firstGroupFeedProfile = target.postId ? undefined : candidates[0];
-    return exact ?? fallback ?? firstGroupFeedProfile;
+    return exact ?? fallback;
   };
   const collectFrom = (root: any): GoogleChromeDmGroupPostRecipient[] => {
     const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();

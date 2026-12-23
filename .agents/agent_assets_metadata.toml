@@ -1275,3 +1275,17 @@ mtime_ms = 1798055303172
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/76f0b7d3-db3a-4710-a916-60ed0aa68948/9242cc24-e990-4c76-a9e3-8f9e70a8a686"
 storage_version_token = "1798055312643782"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "qLbBVycaoqqKoWQRQFqYb"
+uri = "file://generated-artifacts/google-chrome-group-feed-role-main-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome group-feed hotfix"
+description = "Latest replacement server bundle. It recognizes Facebook’s div[role=main] feed, isolates the post using its author and live Comment control, and extracts the author name from the actual post controls."
+logical_id = "b7957e4f-a00b-4e57-82db-a235461fed55"
+content_hash = "sha256:f7d650941bbbc509d86059953d28175207690458bd2d56ef809c088b76abef53"
+size = 2066064
+mtime_ms = 1798056592568
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b7957e4f-a00b-4e57-82db-a235461fed55/33292458-fdbc-4627-a534-94f0a4d6eff2"
+storage_version_token = "1798056599518742"
+content_type = "application/octet-stream"
