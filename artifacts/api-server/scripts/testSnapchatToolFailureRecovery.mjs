@@ -137,6 +137,10 @@ try {
     `,
     "./tools/addFriends": `
       export async function runAddFriends(_context, requested, cycleState) {
+        if (globalThis.__snapchatBlockAddFriends) {
+          globalThis.__snapchatRunnerCalls.push("addFriends-blocked");
+          return "friend-request-cooldown-blocked";
+        }
         if (requested === undefined) {
           globalThis.__snapchatRunnerCalls.push("addFriends");
           return true;
@@ -286,6 +290,34 @@ try {
   assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
   assert.equal(globalThis.__snapchatRunnerCalls.includes("account-switched"), false);
   assert.equal(globalThis.__snapchatRunnerCalls.at(-1), "account-check");
+
+  // A blocked tool suppresses remaining tools, but never skips this cycle's
+  // one scheduled account check when the cycle itself was not aborted.
+  globalThis.__snapchatRunnerCalls = [];
+  globalThis.__snapchatAccountMode = "confirm";
+  globalThis.__snapchatBlockAddFriends = true;
+  runnerContext.tools = {
+    uploadSnap: { ...activeTool, enabled: false, directoryPath: "/snap-images" },
+    uploadVideo: { ...activeTool, enabled: false, directoryPath: "/snap-videos" },
+    massSnap: { ...activeTool, enabled: false, directoryPath: "/mass-snap-images" },
+    addFriends: { ...activeTool, splitAdds: false },
+    replyUnreadChats: { ...activeTool, enabled: false },
+    viewStories: { ...activeTool, enabled: false },
+    viewDiscover: { ...activeTool, enabled: false },
+    viewSnaps: { ...activeTool, enabled: false },
+    shuffleToolOrder: true,
+  };
+  const blockedRandom = Math.random;
+  let blockedRandomDraw = 0;
+  Math.random = () => blockedRandomDraw++ === 0 ? 0.5 : 0.999;
+  try {
+    await runnerModule.runSnapchatTools(runnerContext);
+  } finally {
+    Math.random = blockedRandom;
+  }
+  assert.deepEqual(globalThis.__snapchatRunnerCalls, ["addFriends-blocked", "account-check"]);
+  assert.equal(globalThis.__snapchatRunnerCalls.filter(call => call === "account-check").length, 1);
+  delete globalThis.__snapchatBlockAddFriends;
 
   // Split Adds keeps one cycle-wide total while placing distinct sessions
   // between the other scheduled tools and before account verification.

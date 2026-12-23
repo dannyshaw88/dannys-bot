@@ -260,6 +260,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     : `Snapchat tool order: scheduled tools first, account verification last (${orderedEntries.map(entry => entry.name).join(" → ")}).`);
   const hasNextToolAfter = (index: number) =>
     orderedEntries.slice(index + 1).some(entry => entry.kind === "tool");
+  let stopFurtherTools = false;
 
   for (let index = 0; index < orderedEntries.length; index++) {
     const entry = orderedEntries[index];
@@ -271,6 +272,11 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
         context.onLog("Snapchat tool dispatcher stopped because the configured slot account could not be confirmed or switched.");
         return;
       }
+      continue;
+    }
+
+    if (stopFurtherTools) {
+      context.onLog(`Snapchat: ${entry.name} skipped because an earlier tool stopped the remaining tools.`);
       continue;
     }
 
@@ -318,7 +324,8 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     }
     if (result === "friend-request-cooldown-blocked") {
       context.onLog("Snapchat tools stopped because the friend-request limit dialog could not be safely cleared.");
-      return;
+      stopFurtherTools = true;
+      continue;
     }
     if (result === "failed") {
       failureReason ??= "the tool reported a failure; see its preceding log entry for details";
