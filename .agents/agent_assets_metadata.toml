@@ -1289,3 +1289,17 @@ mtime_ms = 1798056592568
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b7957e4f-a00b-4e57-82db-a235461fed55/33292458-fdbc-4627-a534-94f0a4d6eff2"
 storage_version_token = "1798056599518742"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "wXMlBidGmF5AnsJTFrRbA"
+uri = "file://generated-artifacts/google-chrome-message-link-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome Message-control fix"
+description = "Replacement API bundle. It recognizes a single exact, visible Facebook Message link when the profile has no main landmark and rejects ambiguous duplicate Message links. Includes the earlier Group Posts fixes."
+logical_id = "afbd02a0-92d4-4112-bdbb-c5dadb0f07fc"
+content_hash = "sha256:e8418d141583511b602b81932f5afb8dc9a11c64aa0c74c10750aa9f95f4ee6a"
+size = 2066072
+mtime_ms = 1798057786796
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/afbd02a0-92d4-4112-bdbb-c5dadb0f07fc/a7f30ed7-caf5-406f-b522-4c41be833514"
+storage_version_token = "1798057795831076"
+content_type = "application/octet-stream"

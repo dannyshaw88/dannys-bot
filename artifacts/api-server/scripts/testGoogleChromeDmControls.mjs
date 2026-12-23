@@ -586,6 +586,7 @@ class Node {
         ? ["text", "row", "span", "heading", "button"].includes(node.kind)
         : selector.includes("contenteditable") ? node.kind === "editor"
         : selector.includes("h1,") ? node.kind === "heading" || node.kind === "button"
+        : selector.includes("a[href]") ? node.kind === "link" || node.kind === "button"
         : selector.includes("button") ? node.kind === "button"
         : false) matches.push(node);
       matches.push(...node.querySelectorAll(selector));
@@ -596,18 +597,18 @@ class Node {
 {
   const oldStyle = globalThis.getComputedStyle;
   globalThis.getComputedStyle = node => node.style;
-  const messageControl = new Node("button", "Message");
+  const messageLink = new Node("link", "Message");
   const followControl = new Node("button", "Follow");
   const addFriendControl = new Node("button", "Add friend");
-  const profileMain = new Node("container", "", [messageControl, followControl, addFriendControl]);
+  const profileMain = new Node("container", "", [messageLink, followControl, addFriendControl]);
   globalThis.document = {
     querySelector: () => profileMain,
     querySelectorAll: selector => profileMain.querySelectorAll(selector),
   };
   assert.equal(
     findMessageButton(),
-    messageControl,
-    "select the exact grey Message button rather than the blue Follow or Add friend controls",
+    messageLink,
+    "select the exact Message link rather than the blue Follow or Add friend controls",
   );
   profileMain.children = [new Node("button", "Message"), new Node("button", "Message")];
   for (const child of profileMain.children) child.parentElement = profileMain;
@@ -615,6 +616,18 @@ class Node {
   profileMain.children = [new Node("button", "Follow this page")];
   profileMain.children[0].parentElement = profileMain;
   assert.equal(findMessageButton(), false, "a control containing the word Message in a longer label is not a match");
+
+  const noMainMessageLink = new Node("link", "Message");
+  globalThis.document = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes("a[href]") ? [noMainMessageLink] : [],
+  };
+  assert.equal(findMessageButton(), noMainMessageLink,
+    "find one exact visible Message link when Facebook exposes no main landmark");
+  globalThis.document.querySelectorAll = selector =>
+    selector.includes("a[href]") ? [noMainMessageLink, new Node("link", "Message")] : [];
+  assert.equal(findMessageButton(), false,
+    "do not click when multiple exact Message links make the target ambiguous");
   delete globalThis.document;
 
   const sendControl = new Node("button", "Send");
@@ -896,7 +909,7 @@ globalThis.getComputedStyle = node => node.style;
   assert.equal(findMessageButton(), false, "blue Follow/Add friend actions are never treated as Message");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
-  console.log("PASS: Facebook profile actions require one exact visible Message button, regardless of color.");
+  console.log("PASS: Facebook profile actions require one exact visible Message control, including link-based layouts.");
 }
 {
   const labelled = text => ({ innerText: text, textContent: text, getAttribute: () => null });

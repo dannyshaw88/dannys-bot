@@ -119,12 +119,12 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
     .some(visible);
 }
 
-/** Find the exact, live Message button; colour and position are not identifiers. */
+/** Find one exact, live Message control; colour and position are not identifiers. */
 export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
-  const controls = "button,[role='button']";
+  const controls = "button,[role='button'],a[href]";
   const editors = "[contenteditable='true'][role='textbox'],textarea";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
@@ -132,7 +132,9 @@ export function findGoogleChromeDmMessageButton(): any {
     return rect.width > 0 && rect.height > 0 &&
       style.visibility !== "hidden" && style.display !== "none";
   };
-  const enabled = (node: any) => !node.disabled && node.getAttribute?.("aria-disabled") !== "true";
+  const enabled = (node: any) => !node.disabled &&
+    node.getAttribute?.("aria-disabled") !== "true" &&
+    node.getAttribute?.("aria-disabled") !== "mixed";
   const isExactMessage = (node: any) => [
     node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
     node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
