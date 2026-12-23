@@ -64,6 +64,7 @@ import {
 } from "./googleChromeDmGroupMembers";
 import {
   collectGoogleChromeDmGroupPostRecipients,
+  isGoogleChromeGroupPostsSourcePage,
   isGoogleChromeGroupPostsUrl,
 } from "./googleChromeDmGroupPosts";
 import { inspectGoogleChromeDmSearchPage } from "./googleChromeDmSearch";
@@ -6248,11 +6249,7 @@ export async function runGoogleChromeDm(
       try {
         const current = new URL(session.page.url());
         if (sourceType === "groupPosts") {
-          const groupPost = /^\/groups\/(\d+)\/(?:permalink|posts)\/(\d+)\/?$/i;
-          const configured = followersUrl.pathname.match(groupPost);
-          const active = current.pathname.match(groupPost);
-          return /(^|\.)facebook\.com$/i.test(current.hostname) &&
-            !!configured && !!active && configured[1] === active[1] && configured[2] === active[2];
+          return isGoogleChromeGroupPostsSourcePage(followersUrl.href, current.href);
         }
         if (!/(^|\.)facebook\.com$/i.test(current.hostname) ||
             current.pathname !== followersUrl.pathname) return false;
@@ -7560,6 +7557,11 @@ export async function runGoogleChromeDm(
             break;
           }
           log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: message text verified in the matching composer`, "browser");
+          await waitAtRandomCheckpoint(3, 3, "after verifying the typed message and before pressing Send");
+          if (isStopped()) {
+            logUserOutcome(candidate, "STOPPED", "Stop was pressed before Send; the typed message was not sent.", "stop");
+            break;
+          }
         }
 
         const sendButtonHandle = await recipientPage.waitForFunction(
@@ -7598,6 +7600,17 @@ export async function runGoogleChromeDm(
         await sendElement.click();
         await captureWorkflowProbe("send-clicked");
         await sendButtonHandle!.dispose();
+        await waitAtRandomCheckpoint(3, 3, "after pressing Send and before closing the user's chat");
+        if (isStopped()) {
+          await closeOpenChats(`${expectedProfileKey}: after Stop during the post-Send wait`, recipientPage);
+          logUserOutcome(
+            candidate,
+            "STOPPED",
+            "Stop was pressed after Send; the chat was closed, but delivery was not confirmed.",
+            "stop",
+          );
+          break;
+        }
 
         log(`[googleChromeDm:${profileId}] ${expectedProfileKey}: waiting for the outgoing ${outgoingContent} to render in the conversation`, "browser");
         // Poll the live document instead of an element handle: Facebook replaces

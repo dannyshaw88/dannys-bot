@@ -9,6 +9,7 @@ const module = await import(`data:text/javascript;base64,${Buffer.from(code).toS
 const {
   collectGoogleChromeDmGroupPostRecipients,
   inspectGoogleChromeDmGroupPostsPage,
+  isGoogleChromeGroupPostsSourcePage,
   isGoogleChromeGroupPostsUrl,
 } = module;
 
@@ -17,6 +18,31 @@ assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/pe
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/posts/999/"), true);
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/members"), false);
 assert.equal(isGoogleChromeGroupPostsUrl("https://example.com/groups/123/"), false);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/"),
+  true,
+  "keep the Group Posts group homepage as the source page",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/posts/999/"),
+  false,
+  "do not confuse a post route with the configured group-home source",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/permalink/999/", "https://www.facebook.com/groups/123/permalink/999/"),
+  true,
+  "keep a configured post permalink as the source page",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/permalink/999/", "https://www.facebook.com/groups/123/permalink/998/"),
+  false,
+  "do not accept a different post in the same group",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/user/456/"),
+  false,
+  "do not treat the recipient profile as the source page",
+);
 
 class ElementFixture {
   constructor(tagName, attributes = {}, text = "", options = {}) {

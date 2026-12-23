@@ -13,6 +13,22 @@ export function isGoogleChromeGroupPostsUrl(value: string): boolean {
   }
 }
 
+export function isGoogleChromeGroupPostsSourcePage(configuredUrl: string, currentUrl: string): boolean {
+  try {
+    const configured = new URL(configuredUrl);
+    const current = new URL(currentUrl);
+    if (!/(^|\.)facebook\.com$/i.test(configured.hostname) ||
+        !/(^|\.)facebook\.com$/i.test(current.hostname)) return false;
+    const groupRoute = /^\/groups\/(\d+)(?:\/(?:permalink|posts)\/(\d+))?\/?$/i;
+    const configuredMatch = configured.pathname.match(groupRoute);
+    const currentMatch = current.pathname.match(groupRoute);
+    if (!configuredMatch || !currentMatch || configuredMatch[1] !== currentMatch[1]) return false;
+    return (configuredMatch[2] ?? null) === (currentMatch[2] ?? null);
+  } catch {
+    return false;
+  }
+}
+
 type GroupPostsAction =
   | "inspect-post"
   | "open-likers"

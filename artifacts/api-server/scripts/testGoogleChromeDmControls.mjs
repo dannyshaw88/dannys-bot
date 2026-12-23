@@ -1659,8 +1659,23 @@ assert(checkpointWaits[1] >= 3 && checkpointWaits[1] <= 5,
   "wait 3–5 randomized seconds after the profile settles, before the Message button");
 assert.equal(fixedMessageWaits[0], 20,
   "hold for a fixed, uninterrupted 20 seconds after clicking Message");
-assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+assert.equal(checkpointWaits[2], 3,
+  "wait 3 seconds after the verified message text is typed and before pressing Send");
+assert.equal(checkpointWaits[3], 3,
+  "wait 3 seconds after pressing Send and before closing the user's chat");
+assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
   "wait 5–10 randomized seconds after returning to the configured Followers URL");
+{
+  const logs = globalThis.__chromeDmFixture.browserLogs;
+  const indexOf = phrase => logs.findIndex(line => line.includes(phrase));
+  const typed = indexOf("message text verified in the matching composer");
+  const beforeSend = indexOf("Random wait after verifying the typed message and before pressing Send completed");
+  const send = indexOf("clicking Send in the matching conversation");
+  const afterSend = indexOf("Random wait after pressing Send and before closing the user's chat completed");
+  const close = indexOf("closed 1 chat control(s); 0 chat composer(s) still open");
+  assert(typed >= 0 && typed < beforeSend && beforeSend < send && send < afterSend && afterSend < close,
+    "wait 3 seconds between typing and Send, then wait 3 seconds before closing the chat");
+}
 assert.equal(composerWaitTimeouts[0], 30_000,
   "poll for the recipient composer for at most 30 seconds after the initial pause");
 assert.equal(editor.isConnected, false);
@@ -2345,13 +2360,17 @@ assert.equal(gaps.length, 0, "no delay before first or after last recipient");
     "use the fixed 20-second Message wait after the first click");
   assert.equal(fixedMessageWaits[1], 20,
     "use the fixed 20-second Message wait after the second click");
-  assert(checkpointWaits[2] >= 5 && checkpointWaits[2] <= 10,
+  assert.equal(checkpointWaits[2], 3);
+  assert.equal(checkpointWaits[3], 3);
+  assert(checkpointWaits[4] >= 5 && checkpointWaits[4] <= 10,
     "wait 5–10 randomized seconds after returning to the configured Followers URL");
-  assert(checkpointWaits[3] >= 5 && checkpointWaits[3] <= 10,
-    "wait 5–10 randomized seconds after the Followers scroll");
-  assert(checkpointWaits[4] >= 3 && checkpointWaits[4] <= 5,
-    "use the shorter pre-Message range before the second Message click");
   assert(checkpointWaits[5] >= 5 && checkpointWaits[5] <= 10,
+    "wait 5–10 randomized seconds after the Followers scroll");
+  assert(checkpointWaits[6] >= 3 && checkpointWaits[6] <= 5,
+    "use the shorter pre-Message range before the second Message click");
+  assert.equal(checkpointWaits[7], 3);
+  assert.equal(checkpointWaits[8], 3);
+  assert(checkpointWaits[9] >= 5 && checkpointWaits[9] <= 10,
     "use the randomized Followers-return wait after the second message");
   assert(scrollLocations.every(url => url === followersLocation), "scroll only while the configured Followers URL is active");
   assert(incremental.attemptedUrls[0].endsWith("id=910"));
