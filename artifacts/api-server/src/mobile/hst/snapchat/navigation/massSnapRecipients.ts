@@ -40,6 +40,15 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     isSnapchatNode(node) && shortResourceId(node) === "list-picker-pill-Contacts",
   );
   const listContentTop = recentsHeading?.bounds[3] ?? contactsTab?.bounds[3] ?? 0;
+  const sendToHeaderControls = state.nodes.filter(node =>
+    isSnapchatNode(node) &&
+    (shortResourceId(node) === "input_field_edit_text" ||
+      matchingSectionText(node, /^send to\b/i) ||
+      matchingSectionText(node, /^new group$/i)),
+  );
+  const sendToHeaderBottom = sendToHeaderControls.length
+    ? Math.max(...sendToHeaderControls.map(node => node.bounds[3]))
+    : 0;
   const contactsHeading = state.nodes.find(node =>
     isSnapchatNode(node) &&
     matchingSectionText(node, /^contacts$/i) &&
@@ -129,7 +138,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
         !/^new group$/i.test(text) &&
         !/^my ai$/i.test(text) &&
         !/\(\s*me\s*\)$/i.test(text) &&
-        y > (recentsHeading?.bounds[3] ?? listContentTop) &&
+        y > Math.max(recentsHeading?.bounds[3] ?? listContentTop, sendToHeaderBottom) &&
         y < stopY &&
         (!contactsHeading || y < contactsHeading.bounds[1]);
     });
@@ -150,6 +159,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       );
       const row = rowContainers[0];
       const bounds = row?.bounds ?? label.bounds;
+      if (bounds[1] < sendToHeaderBottom) continue;
       if (bounds[1] >= stopY) continue;
       if (lastSnapRowBounds.has(bounds.join(","))) continue;
       const key = bounds.join(",");
