@@ -1261,3 +1261,17 @@ mtime_ms = 1798054790832
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/94dd755a-43dc-4b5c-93e0-529d18bdd1d1/17209f27-1235-41d9-aa78-c2bcd0b8e565"
 storage_version_token = "1798054871253863"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "mJ75LbF4SRMxLTWZJ5coQ"
+uri = "file://generated-artifacts/google-chrome-group-post-detection-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome group-post detection hotfix"
+description = "Revised Windows API hotfix for group-feed pages whose post controls are labeled Like and Comment. The first visible post’s verified profile link is queued first. Archive contains only the replacement index.mjs bundle."
+logical_id = "76f0b7d3-db3a-4710-a916-60ed0aa68948"
+content_hash = "sha256:faa64a1987a41237b879575c3c2900b72ee6f608c2fdc6508515178c17ab0e64"
+size = 2066148
+mtime_ms = 1798055303172
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/76f0b7d3-db3a-4710-a916-60ed0aa68948/9242cc24-e990-4c76-a9e3-8f9e70a8a686"
+storage_version_token = "1798055312643782"
+content_type = "application/octet-stream"
