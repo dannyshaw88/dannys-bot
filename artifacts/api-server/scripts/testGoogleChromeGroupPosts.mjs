@@ -218,6 +218,33 @@ assert.ok(logs.some(message => message.includes("queued post author Ladenise M J
 console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
 
 {
+  const groupArticle = new ElementFixture("div", { role: "article" });
+  link(groupArticle, "40", "Sabina Dahal");
+  link(groupArticle, "41", "Visible commenter");
+  button(groupArticle, "Like", () => {});
+  button(groupArticle, "Comment", () => {});
+  const groupMain = new ElementFixture("main").append(groupArticle);
+  globalThis.document.querySelectorAll = selector => {
+    if (selector === "[role='dialog']") return [];
+    if (selector === "[role='dialog'],[role='article'],article,main") return [groupArticle, groupMain];
+    return [];
+  };
+  const homepageInspect = detachedPageFunction("inspect-post");
+  assert.equal(homepageInspect.postFound, true);
+  assert.equal(homepageInspect.author.name, "Sabina Dahal");
+  const homepageEvents = [];
+  const homepageResult = await collectGoogleChromeDmGroupPostRecipients({
+    async evaluate(fn, action) {
+      homepageEvents.push(action);
+      return new Function(`return (${fn.toString()})`)()(action);
+    },
+  });
+  assert.equal(homepageResult.recipients[0].name, "Sabina Dahal");
+  assert.ok(homepageEvents.includes("open-comments"), "homepage post comments use its generic Comment control");
+  console.log("PASS: A group homepage post with generic Like/Comment controls queues Sabina Dahal first.");
+}
+
+{
   const unresolvedDialog = new ElementFixture("div", { role: "dialog" });
   unresolvedDialog.append(
     new ElementFixture("h2", {}, "Unknown Author's Post"),

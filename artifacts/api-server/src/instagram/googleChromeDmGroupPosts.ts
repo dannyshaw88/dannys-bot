@@ -135,7 +135,8 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   const labelOf = (element: any) => textOf(element);
   const isCommentButton = (element: any) =>
     /^comment on .+['’]s post(?:,\s*[\d,.]+\s+comments?)?$/i.test(labelOf(element)) ||
-    /^comment on .+ post(?:,\s*[\d,.]+\s+comments?)?$/i.test(labelOf(element));
+    /^comment on .+ post(?:,\s*[\d,.]+\s+comments?)?$/i.test(labelOf(element)) ||
+    /^comment(?:\s+[\d,.]+)?$/i.test(labelOf(element));
   const isPostReactionButton = (element: any) =>
     /^react with .+ to .+['’]s post$/i.test(labelOf(element));
   const isReactionPeopleButton = (element: any) =>
@@ -159,8 +160,15 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   });
   const rootHasPostControls = (root: any) => {
     const buttons = buttonsIn(root).filter(visible);
-    return buttons.some(isCommentButton) &&
+    const hasStrictPostControls = buttons.some(isCommentButton) &&
       (buttons.some(isPostReactionButton) || buttons.some(isReactionPeopleButton));
+    if (hasStrictPostControls) return true;
+    if (target.postId) return false;
+    const hasProfileLink = allElements(root, "a[href]").some(anchor => !!candidateFromAnchor(anchor));
+    const hasGenericReaction = buttons.some(button =>
+      /^(?:like|love|care|haha|wow|sad|angry)$/i.test(labelOf(button)),
+    );
+    return hasProfileLink && hasGenericReaction && buttons.some(isCommentButton);
   };
   const postRoot = (() => {
     const matches = roots.filter(root => visible(root) && rootHasPostControls(root));
@@ -200,7 +208,8 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
       ? candidates.find(candidate => normalizedName(candidate.name) === normalizedName(expectedName))
       : undefined;
     const fallback = candidates.length === 1 ? candidates[0] : undefined;
-    return exact ?? fallback;
+    const firstGroupFeedProfile = target.postId ? undefined : candidates[0];
+    return exact ?? fallback ?? firstGroupFeedProfile;
   };
   const collectFrom = (root: any): GoogleChromeDmGroupPostRecipient[] => {
     const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();
