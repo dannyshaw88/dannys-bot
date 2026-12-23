@@ -129,9 +129,10 @@ link(commentRows, "30", "Commenter One");
 let repliesLoaded = false;
 let moreCommentsLoaded = false;
 let finalCommentLoaded = false;
-button(commentRows, "View 2 replies", () => {
+const viewReplies = button(commentRows, "View 2 replies", () => {
   if (repliesLoaded) return;
   repliesLoaded = true;
+  viewReplies.display = "none";
   link(commentRows, "31", "Reply Author One");
   link(commentRows, "32", "Reply Author Two");
 });
@@ -216,7 +217,17 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   globalThis.document.querySelectorAll = selector =>
     selector === "[role='dialog'],[role='article'],article,main" ? [unresolvedDialog] : [];
   assert.equal(detachedPageFunction("inspect-post").author, undefined);
-  assert.equal(detachedPageFunction("open-likers").clicked, false, "no action button is guessed when the post author is unresolved");
+  const unresolvedActions = [];
+  await assert.rejects(
+    collectGoogleChromeDmGroupPostRecipients({
+      async evaluate(fn, action) {
+        unresolvedActions.push(action);
+        return new Function(`return (${fn.toString()})`)()(action);
+      },
+    }),
+    /post|author/i,
+  );
+  assert.deepEqual(unresolvedActions, ["inspect-post"], "no modal action is clicked when the author cannot be matched");
 }
 
 {

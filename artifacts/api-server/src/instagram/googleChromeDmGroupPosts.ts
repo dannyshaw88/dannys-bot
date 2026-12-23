@@ -304,14 +304,24 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   }
   if (action === "expand-replies") {
     const replyButton = findButton(postRoot, control =>
-      /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(labelOf(control)),
+      /^view\s+\d[\d,.]*\s+repl(?:y|ies)$/i.test(labelOf(control)) &&
+      control.getAttribute?.("data-aura-group-post-expanded") !== "true",
     );
+    if (replyButton) replyButton.setAttribute("data-aura-group-post-expanded", "true");
     return { pageUrl, postFound: true, candidates: [], ...click(replyButton, labelOf(replyButton)) };
   }
   if (action === "load-more-comments") {
     const moreButton = findButton(postRoot, control =>
-      /^(?:view|see)\s+(?:more|previous|older)\s+comments(?:\s+\d+)?$/i.test(labelOf(control)),
+      /^(?:view|see)\s+(?:more|previous|older)\s+comments(?:\s+\d+)?$/i.test(labelOf(control)) &&
+      control.getAttribute?.("data-aura-group-post-load-snapshot") !==
+        `${labelOf(control)}|${allElements(postRoot, "a[href]").length}`,
     );
+    if (moreButton) {
+      moreButton.setAttribute(
+        "data-aura-group-post-load-snapshot",
+        `${labelOf(moreButton)}|${allElements(postRoot, "a[href]").length}`,
+      );
+    }
     return { pageUrl, postFound: true, candidates: [], ...click(moreButton, labelOf(moreButton)) };
   }
   const movement = scrollWithin(postRoot);

@@ -660,83 +660,98 @@ export function GoogleChromeController() {
               <h3 className="text-sm font-semibold">Send DMs</h3>
               <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
-                <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
-                  Followers
-                </CheckRow>
-                <Input
-                  type="url"
-                  value={url}
-                  onChange={event => setUrl(event.target.value)}
-                  placeholder="https://www.facebook.com/…"
-                  disabled={!urlEnabled}
-                  aria-label="Followers URL"
-                />
+                <div className="flex items-center gap-3">
+                  <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
+                    Followers
+                  </CheckRow>
+                  <Input
+                    type="url"
+                    value={url}
+                    onChange={event => setUrl(event.target.value)}
+                    placeholder="https://www.facebook.com/…"
+                    disabled={!urlEnabled}
+                    aria-label="Followers URL"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
-                <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
-                  Likes
-                </CheckRow>
-                <Input
-                  type="url"
-                  value={likesUrl}
-                  onChange={event => setLikesUrl(event.target.value)}
-                  placeholder="https://www.facebook.com/…"
-                  disabled={!likesUrlEnabled}
-                  aria-label="Likes URL"
-                />
+                <div className="flex items-center gap-3">
+                  <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
+                    Likes
+                  </CheckRow>
+                  <Input
+                    type="url"
+                    value={likesUrl}
+                    onChange={event => setLikesUrl(event.target.value)}
+                    placeholder="https://www.facebook.com/…"
+                    disabled={!likesUrlEnabled}
+                    aria-label="Likes URL"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
-                <CheckRow
-                  id="chrome-dm-group-members-url-enabled"
-                  checked={groupMembersUrlEnabled}
-                  onCheckedChange={setGroupMembersUrlEnabled}
-                >
-                  Group Members
-                </CheckRow>
-                <Input
-                  type="url"
-                  value={groupMembersUrl}
-                  onChange={event => setGroupMembersUrl(event.target.value)}
-                  placeholder="https://www.facebook.com/groups/…/members"
-                  disabled={!groupMembersUrlEnabled}
-                  aria-label="Group Members URL"
-                />
+                <div className="flex items-center gap-3">
+                  <CheckRow
+                    id="chrome-dm-group-members-url-enabled"
+                    checked={groupMembersUrlEnabled}
+                    onCheckedChange={setGroupMembersUrlEnabled}
+                  >
+                    Group Members
+                  </CheckRow>
+                  <Input
+                    type="url"
+                    value={groupMembersUrl}
+                    onChange={event => setGroupMembersUrl(event.target.value)}
+                    placeholder="https://www.facebook.com/groups/…/members"
+                    disabled={!groupMembersUrlEnabled}
+                    aria-label="Group Members URL"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Scans only users under the “New to the group” heading.
                 </p>
               </div>
               <div className="space-y-2">
-                <CheckRow
-                  id="chrome-dm-group-posts-url-enabled"
-                  checked={groupPostsUrlEnabled}
-                  onCheckedChange={setGroupPostsUrlEnabled}
-                >
-                  Group Posts
-                </CheckRow>
-                <Input
-                  type="url"
-                  value={groupPostsUrl}
-                  onChange={event => setGroupPostsUrl(event.target.value)}
-                  placeholder="https://www.facebook.com/groups/…/permalink/…"
-                  disabled={!groupPostsUrlEnabled}
-                  aria-label="Group Posts URL"
-                />
+                <div className="flex items-center gap-3">
+                  <CheckRow
+                    id="chrome-dm-group-posts-url-enabled"
+                    checked={groupPostsUrlEnabled}
+                    onCheckedChange={setGroupPostsUrlEnabled}
+                  >
+                    Group Posts
+                  </CheckRow>
+                  <Input
+                    type="url"
+                    value={groupPostsUrl}
+                    onChange={event => setGroupPostsUrl(event.target.value)}
+                    placeholder="https://www.facebook.com/groups/…/permalink/…"
+                    disabled={!groupPostsUrlEnabled}
+                    aria-label="Group Posts URL"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Scans the post author, people who reacted, commenters, and reply authors.
                 </p>
               </div>
               <div className="space-y-2">
-                <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
-                  Search
-                </CheckRow>
-                <Input
-                  type="url"
-                  value={searchUrl}
-                  onChange={event => setSearchUrl(event.target.value)}
-                  placeholder="https://www.facebook.com/search/top?…"
-                  disabled={!searchUrlEnabled}
-                  aria-label="Search URL"
-                />
+                <div className="flex items-center gap-3">
+                  <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
+                    Search
+                  </CheckRow>
+                  <Input
+                    type="url"
+                    value={searchUrl}
+                    onChange={event => setSearchUrl(event.target.value)}
+                    placeholder="https://www.facebook.com/search/top?…"
+                    disabled={!searchUrlEnabled}
+                    aria-label="Search URL"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Uses the post author’s name, whether it appears below a group name or as the post heading.
                 </p>
