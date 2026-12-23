@@ -9,7 +9,14 @@ const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workspaceRoot = path.resolve(apiRoot, "../..");
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mass-snap-recipients-"));
 const outfile = path.join(directory, "recipients.mjs");
-globalThis.__massSnapRecipientTest = { state: null, states: [], events: [] };
+globalThis.__massSnapRecipientTest = {
+  state: null,
+  states: [],
+  events: [],
+  limitAfterRecipientTap: null,
+  limitDialogNodes: [],
+  logs: [],
+};
 
 function parseInspectDump(source) {
   const nodes = [];
@@ -82,9 +89,27 @@ try {
               };
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
               export const tapNode = async (_context, _node, action) => {
-                globalThis.__massSnapRecipientTest.events.push("recipient-tap");
+                const test = globalThis.__massSnapRecipientTest;
+                if (String(action).includes("dismiss Snapchat recipient limit")) {
+                  test.events.push("cancel-tap");
+                  test.state = {
+                    ...test.state,
+                    nodes: test.state.nodes.filter(node =>
+                      node.resourceId.split("/").pop() !== "cancel_button" &&
+                      !/^cannot add more snapchatters!?$/i.test((node.text || node.desc).trim()) &&
+                      !/^cancel$/i.test((node.text || node.desc).trim()),
+                    ),
+                  };
+                  return true;
+                }
+                test.events.push("recipient-tap");
+                const recipientTapCount = test.events.filter(event => event === "recipient-tap").length;
+                if (test.limitAfterRecipientTap === recipientTapCount) {
+                  test.state = { ...test.state, nodes: [...test.state.nodes, ...test.limitDialogNodes] };
+                  return true;
+                }
                 const selectedName = String(action).replace(/^select Mass Snap recipient /, "");
-                const state = globalThis.__massSnapRecipientTest.state;
+                const state = test.state;
                 const selectedNode = state.nodes.find(node => node.text === selectedName);
                 if (selectedNode) {
                   const x = (selectedNode.bounds[0] + selectedNode.bounds[2]) / 2;
@@ -256,6 +281,64 @@ try {
     [...Array(10).fill("recipient-tap"), "send-tap"],
     "all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome",
   );
+
+  const limitFixtureNodes = [
+    rowNode("Send To …", [176, 123, 926, 227], {
+      resourceId: "com.snapchat.android:id/input_field_edit_text",
+      className: "android.widget.EditText",
+    }),
+    rowNode("New Group", [926, 131, 1014, 219], { className: "android.widget.ImageView" }),
+    rowNode("Recents and Suggested", [22, 260, 502, 300], { className: "javaClass" }),
+    rowNode("", [0, 100, 1080, 1900], { scrollable: true }),
+    rowNode("", [0, 1989, 1080, 2330], {
+      resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
+    }),
+    rowNode("Add a Chat ...", [146, 2033, 1047, 2165], { className: "android.widget.EditText" }),
+    ...["One", "Two", "Three", "Four", "Five", "Six"].flatMap((name, index) => {
+      const top = 340 + index * 110;
+      return [
+        rowNode("", [22, top, 1058, top + 100]),
+        rowNode(name, [182, top + 25, 931, top + 75], { className: "javaClass" }),
+      ];
+    }),
+    rowNode("", [22, 1040, 1058, 1140]),
+    rowNode("(me)", [182, 1060, 931, 1120], { className: "javaClass" }),
+    rowNode("", [22, 1150, 1058, 1250]),
+    rowNode("My AI", [182, 1170, 931, 1230], { className: "javaClass" }),
+  ];
+  const limitContextState = { nodes: limitFixtureNodes, xml: "" };
+  globalThis.__massSnapRecipientTest.state = limitContextState;
+  globalThis.__massSnapRecipientTest.states = [];
+  globalThis.__massSnapRecipientTest.events.length = 0;
+  globalThis.__massSnapRecipientTest.logs.length = 0;
+  globalThis.__massSnapRecipientTest.limitAfterRecipientTap = 6;
+  globalThis.__massSnapRecipientTest.limitDialogNodes = [
+    rowNode("Cannot add more Snapchatters!", [217, 1099, 862, 1172], { className: "android.widget.TextView" }),
+    rowNode("", [201, 1194, 878, 1334], {
+      resourceId: "com.snapchat.android:id/cancel_button",
+      className: "android.widget.FrameLayout",
+      clickable: true,
+    }),
+    rowNode("Cancel", [460, 1194, 618, 1331], { className: "android.widget.TextView" }),
+  ];
+  assert.equal(await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => globalThis.__massSnapRecipientTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+  }), true, "the limit dialog is cancelled and the already selected recipients are sent");
+  assert.deepEqual(
+    globalThis.__massSnapRecipientTest.events,
+    [...Array(6).fill("recipient-tap"), "cancel-tap", "send-tap"],
+    "Mass Snap taps Cancel once after the sixth attempt opens the limit dialog, then uses calibrated Send",
+  );
+  assert(
+    globalThis.__massSnapRecipientTest.logs.some(message =>
+      /limit appeared with 5 recipient\(s\) selected/.test(message),
+    ),
+    "the run logs the five confirmed recipients as the observed account limit",
+  );
+  globalThis.__massSnapRecipientTest.limitAfterRecipientTap = null;
 
   const latest = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797972390577_1797972432018.txt"),

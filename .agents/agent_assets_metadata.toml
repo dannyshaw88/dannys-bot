@@ -1233,3 +1233,17 @@ mtime_ms = 1798038142415
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fdb60513-0454-46bb-818a-e01fd337b045/af68cc6a-6c77-42ed-9429-767b82a55660"
 storage_version_token = "1798038150224390"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "v1-y-wHAWupkR5dyjd4yL"
+uri = "file://generated-artifacts/snapchat-mass-snap-limit-cancel-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap handles Snapchat recipient limits"
+description = "Cumulative API hotfix. It detects the exact Snapchat limit dialog, taps its live Cancel control once, verifies the Send To surface remains open, logs the confirmed recipient count, then dispatches calibrated Send."
+logical_id = "ad5f65fc-f17c-42a5-9b7a-d06fa41733c2"
+content_hash = "sha256:bd13015d1961ce1425eda591c23784dc11ce0f62bd6cc85218f679dca9bbdac2"
+size = 2080466
+mtime_ms = 1798038928703
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ad5f65fc-f17c-42a5-9b7a-d06fa41733c2/d926de73-44a9-4b4c-b123-8b692ae0012b"
+storage_version_token = "1798038939411582"
+content_type = "application/octet-stream"

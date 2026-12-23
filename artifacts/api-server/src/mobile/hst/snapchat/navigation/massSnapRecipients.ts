@@ -240,6 +240,106 @@ function listStateLooksLikeSendTo(state: UiState): boolean {
   );
 }
 
+function hasRecipientLimitDialog(state: UiState): boolean {
+  return state.nodes.some(node =>
+    isSnapchatNode(node) &&
+    /^cannot add more snapchatters!?$/i.test((node.text || node.desc).trim()),
+  );
+}
+
+function selectedRecipientRowCount(state: UiState): number {
+  const scan = scanMassSnapRecipientList(state, true);
+  const listWidth = scan.scrollNode
+    ? scan.scrollNode.bounds[2] - scan.scrollNode.bounds[0]
+    : Math.max(0, ...state.nodes.filter(isSnapchatNode).map(node => node.bounds[2] - node.bounds[0]));
+  const excludedLabels = /^(?:recents and suggested|contacts|last snap|back(?:\s+arrow)?|new group|my ai|.*\(\s*me\s*\)|cannot add more snapchatters!?|cancel)$/i;
+  return new Set(
+    state.nodes
+      .filter(node => {
+        const width = node.bounds[2] - node.bounds[0];
+        const height = node.bounds[3] - node.bounds[1];
+        if (!isSnapchatNode(node) || !node.selected ||
+          width < listWidth * 0.65 || height < 50 || height > 240) {
+          return false;
+        }
+        return state.nodes.some(label => {
+          const text = (label.text || label.desc).trim();
+          return label !== node &&
+            isSnapchatNode(label) &&
+            Boolean(text) &&
+            !excludedLabels.test(text) &&
+            isSamePointInside(node, center(label));
+        });
+      })
+      .map(node => node.bounds.join(",")),
+  ).size;
+}
+
+function sendToConfirmationSurfaceIsVisible(state: UiState): boolean {
+  const sendToHeaderVisible = state.nodes.some(node =>
+    isSnapchatNode(node) &&
+    (shortResourceId(node) === "input_field_edit_text" ||
+      /^send to\b/i.test((node.text || node.desc).trim())),
+  );
+  const confirmationBarVisible = state.nodes.some(node =>
+    isSnapchatNode(node) && shortResourceId(node) === "send_to_confirmation_bar",
+  );
+  return sendToHeaderVisible && confirmationBarVisible;
+}
+
+type RecipientLimitResult =
+  | { status: "not-present" }
+  | { status: "failed" }
+  | { status: "dismissed"; state: UiState; selectedCount: number };
+
+async function dismissRecipientLimitIfPresent(
+  context: SnapchatContext,
+  state: UiState,
+  confirmedRecipientCount: number,
+): Promise<RecipientLimitResult> {
+  if (!hasRecipientLimitDialog(state)) return { status: "not-present" };
+
+  const selectedCount = Math.max(confirmedRecipientCount, selectedRecipientRowCount(state));
+  context.onLog(
+    `Mass Snap: Snapchat's recipient limit appeared with ${selectedCount} recipient(s) selected; ` +
+    `this run gauges the current limit at ${selectedCount}.`,
+  );
+  const cancelButton = state.nodes.find(node =>
+    isSnapchatNode(node) &&
+    node.clickable &&
+    node.visibleToUser !== false &&
+    shortResourceId(node) === "cancel_button" &&
+    state.nodes.some(label =>
+      isSnapchatNode(label) &&
+      /^cancel$/i.test((label.text || label.desc).trim()) &&
+      isSamePointInside(node, center(label)),
+    ),
+  );
+  if (!cancelButton) {
+    context.onLog("Mass Snap stopped: the recipient-limit dialog was visible, but its live Cancel button was not available.");
+    return { status: "failed" };
+  }
+  if (!await tapNode(context, cancelButton, "dismiss Snapchat recipient limit", 0, true)) {
+    context.onLog("Mass Snap stopped: tapping the recipient-limit Cancel button was interrupted.");
+    return { status: "failed" };
+  }
+  await context.sleep(180, "exact");
+  const afterCancel = await dump(context.serial);
+  if (hasRecipientLimitDialog(afterCancel)) {
+    context.onLog("Mass Snap stopped: the recipient-limit dialog remained open after one Cancel tap.");
+    return { status: "failed" };
+  }
+  if (!sendToConfirmationSurfaceIsVisible(afterCancel)) {
+    context.onLog("Mass Snap stopped: Cancel dismissed the dialog, but Snapchat's Send To confirmation surface was not verified.");
+    return { status: "failed" };
+  }
+  context.onLog(
+    `Mass Snap: dismissed the recipient-limit dialog with its live Cancel button; ` +
+    `continuing to calibrated Send for ${selectedCount} selected recipient(s).`,
+  );
+  return { status: "dismissed", state: afterCancel, selectedCount };
+}
+
 function scanSignature(scan: RecipientListScan): string {
   return scan.rows.map(row => normalizeName(row.name)).join("|");
 }
@@ -324,6 +424,15 @@ async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
 
 export async function selectMassSnapRecipients(context: SnapchatContext): Promise<boolean> {
   let state = await dump(context.serial);
+  const initialLimit = await dismissRecipientLimitIfPresent(context, state, 0);
+  if (initialLimit.status === "failed") return false;
+  if (initialLimit.status === "dismissed") {
+    if (!initialLimit.selectedCount) {
+      context.onLog("Mass Snap stopped: the recipient-limit dialog closed, but no selected recipients were confirmed.");
+      return false;
+    }
+    return await tapMassSnapSend(context);
+  }
   if (!listStateLooksLikeSendTo(state)) {
     context.onLog("Mass Snap stopped: Snapchat's Send To list and Recents and Suggested section were not both confirmed.");
     return false;
@@ -358,16 +467,23 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       if (!await tapNode(context, pending.node, `select Mass Snap recipient ${pending.name}`, 0, true)) {
         return false;
       }
-      processed.add(key);
       await context.sleep(150, "exact");
       if (context.isAborted()) return false;
       state = await dump(context.serial);
+      const limitResult = await dismissRecipientLimitIfPresent(context, state, processed.size);
+      if (limitResult.status === "failed") return false;
+      if (limitResult.status === "dismissed") {
+        state = limitResult.state;
+        stopSeen = true;
+        break;
+      }
       if (!selectedRecipientConfirmed(state, pending)) {
         context.onLog(
           `Mass Snap stopped: Snapchat did not expose ${JSON.stringify(pending.name)} as selected after one row tap; no second tap was sent.`,
         );
         return false;
       }
+      processed.add(key);
       continue;
     }
 
