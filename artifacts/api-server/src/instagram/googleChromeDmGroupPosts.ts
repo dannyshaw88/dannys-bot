@@ -166,6 +166,15 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   const buttonsIn = (root: any) =>
     allElements(root, "button,[role='button'],[role='tab']");
   const labelOf = (element: any) => textOf(element);
+  const visibleTextOf = (element: any) => String(
+    element?.innerText || element?.textContent || "",
+  ).replace(/\s+/g, " ").trim();
+  const isAllReactionsTab = (element: any) => {
+    if (element?.getAttribute?.("role") !== "tab") return false;
+    const accessibleLabel = labelOf(element);
+    return /^all$/i.test(visibleTextOf(element)) ||
+      /^show\s+(?:[\d,.]+\s+)?people who reacted with all$/i.test(accessibleLabel);
+  };
   const isCommentButton = (element: any) =>
     /^comment on .+['’]s post(?:,\s*[\d,.]+\s+comments?)?$/i.test(labelOf(element)) ||
     /^comment on .+ post(?:,\s*[\d,.]+\s+comments?)?$/i.test(labelOf(element)) ||
@@ -386,7 +395,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
     return dialogs.find(dialog => {
       if (dialog === postRoot) return false;
       const controls = buttonsIn(dialog).filter(visible);
-      const hasAll = controls.some(control => /^all$/i.test(labelOf(control)));
+      const hasAll = controls.some(isAllReactionsTab);
       const hasClose = controls.some(control => /^close$/i.test(labelOf(control)));
       const hasPeople = allElements(dialog, "a[href]").some(anchor => !!candidateFromAnchor(anchor));
       return hasAll && hasClose && hasPeople;
@@ -443,7 +452,7 @@ export function inspectGoogleChromeDmGroupPostsPage(action: GroupPostsAction): G
   if (action === "select-all-likers") {
     const dialog = findEngagementDialog();
     if (!dialog) return { pageUrl, postFound: true, candidates: [], allTabFound: false, dialogFound: false };
-    const allTab = findButton(dialog, control => /^all$/i.test(labelOf(control)));
+    const allTab = findButton(dialog, isAllReactionsTab);
     if (!allTab) return { pageUrl, postFound: true, candidates: [], allTabFound: false, dialogFound: true };
     const selected = allTab.getAttribute?.("aria-selected") === "true" ||
       allTab.getAttribute?.("aria-pressed") === "true" ||

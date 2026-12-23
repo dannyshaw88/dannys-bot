@@ -180,9 +180,9 @@ add(postDialog, new ElementFixture("a", { href: "/groups/123/permalink/999/" }, 
 const peopleList = new ElementFixture("div", {}, "", { scrollHeight: 600, clientHeight: 200 });
 const reactionsDialog = new ElementFixture("div", { role: "dialog" }, "", { scrollHeight: 700, clientHeight: 400 });
 let reactionsVisible = false;
-const allTab = button(reactionsDialog, "All", () => {
+const allTab = button(reactionsDialog, "Show 26 people who reacted with All", () => {
   allTab.setAttribute("aria-selected", "true");
-});
+}, { role: "tab", text: "All" });
 allTab.setAttribute("aria-selected", "false");
 link(peopleList, "20", "Like User One");
 const moreLiker = link(peopleList, "21", "Like User Two");
@@ -279,6 +279,7 @@ const result = await collectGoogleChromeDmGroupPostRecipients(page, {
   onLog: message => logs.push(message),
 });
 assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
+assert.equal(allTab.getAttribute("aria-selected"), "true", "clicks Facebook's descriptively labelled All tab before reading reactions");
 assert.equal(
   result.sourcePostUrl,
   "https://www.facebook.com/groups/123/permalink/999/",
