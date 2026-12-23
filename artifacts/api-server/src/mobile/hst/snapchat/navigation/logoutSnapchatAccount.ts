@@ -6,6 +6,23 @@ function exactLabel(node: UiNode, wanted: string): boolean {
   return [node.text, node.desc].some(value => value.trim().toLowerCase() === wanted.toLowerCase());
 }
 
+function settingsControl(state: UiState): { node: UiNode; source: string } | undefined {
+  const byId = state.nodes.find(node =>
+    shortResourceId(node) === "unified_profile_icon_button_settings" &&
+    node.visibleToUser !== false,
+  );
+  if (byId) return { node: byId, source: "Settings resource ID" };
+
+  const exactLabels = state.nodes.filter(node =>
+    node.visibleToUser !== false &&
+    (node.clickable || node.focusable) &&
+    exactLabel(node, "Settings"),
+  );
+  return exactLabels.length === 1
+    ? { node: exactLabels[0], source: "unique live Settings label" }
+    : undefined;
+}
+
 function isSettingsPage(state: UiState): boolean {
   return state.nodes.some(node => exactLabel(node, "Settings")) &&
     state.nodes.some(node => shortResourceId(node) === "scroll-view");
@@ -132,24 +149,49 @@ export async function logoutSnapchatAccount(
   context: SnapchatContext,
   confirmedProfileState?: UiState,
 ): Promise<boolean> {
-  let state = confirmedProfileState ?? await dump(context.serial);
-  if (!state.nodes.some(node => shortResourceId(node) === "profile-username")) {
+  if (!confirmedProfileState?.nodes.some(node => shortResourceId(node) === "profile-username")) {
     context.onLog("Snapchat account switch: profile identity screen was not confirmed; not opening Settings.");
     return false;
   }
-  if (confirmedProfileState) {
-    context.onLog("Snapchat account switch: reusing the just-confirmed profile screen to open Settings without another UI dump.");
-  }
-
-  const gear = state.nodes.find(node =>
-    shortResourceId(node) === "unified_profile_icon_button_settings",
+  context.onLog("Snapchat account switch: refreshing the confirmed profile hierarchy before tapping Settings.");
+  let state = await waitFor(
+    context,
+    candidate =>
+      candidate.nodes.some(node => shortResourceId(node) === "profile-username") &&
+      Boolean(settingsControl(candidate)),
+    5_000,
   );
-  if (!gear) {
-    context.onLog("Snapchat account switch: Settings gear was not found on the confirmed profile.");
+  if (!state) {
+    if (context.isAborted()) return false;
+    state = await dump(context.serial);
+  }
+  if (!state.nodes.some(node => shortResourceId(node) === "profile-username")) {
+    context.onLog("Snapchat account switch: the fresh live hierarchy no longer confirms the profile; not opening Settings.");
     return false;
   }
-  context.onLog(`Snapchat account switch: opening profile Settings at (${center(gear).x}, ${center(gear).y}).`);
-  if (!await tapNode(context, gear, "open Snapchat profile settings", 500, true)) return false;
+
+  const settings = settingsControl(state);
+  if (!settings) {
+    const labels = state.nodes
+      .filter(node => node.text.trim() || node.desc.trim())
+      .map(node => `${shortResourceId(node) || "no-id"}="${(node.text || node.desc).trim().slice(0, 40)}"`)
+      .slice(0, 12)
+      .join(", ");
+    context.onLog(
+      `Snapchat account switch: no unique live Settings control was found on the confirmed profile; ` +
+      `visible labels=${labels || "none"}.`,
+    );
+    return false;
+  }
+  const gear = settings.node;
+  context.onLog(
+    `Snapchat account switch: tapping ${settings.source} at (${center(gear).x}, ${center(gear).y}).`,
+  );
+  if (!await tapNode(context, gear, "open Snapchat profile settings", 500, true)) {
+    context.onLog("Snapchat account switch: Settings tap was not dispatched because the cycle was aborted.");
+    return false;
+  }
+  context.onLog("Snapchat account switch: Settings tap dispatched; verifying the Settings page.");
 
   state = await waitFor(context, isSettingsPage, 10_000) ?? await dump(context.serial);
   if (!isSettingsPage(state)) {
