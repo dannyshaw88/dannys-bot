@@ -74,11 +74,14 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
 
   const sentinelNodes = state.nodes.filter(node =>
     isSnapchatNode(node) &&
-    ((matchingSectionText(node, /^my ai$/i) ||
-      matchingSectionText(node, /\(\s*me\s*\)$/i)) &&
-      center(node).y > listContentTop) ||
-    (matchingSectionText(node, /^we will send your contact this link\b/i) &&
-      !/TextView/i.test(node.className) && node.bounds[1] > listContentTop),
+    node.visibleToUser !== false &&
+    (
+      ((matchingSectionText(node, /^my ai$/i) ||
+        matchingSectionText(node, /\(\s*me\s*\)$/i)) &&
+        center(node).y > listContentTop) ||
+      (matchingSectionText(node, /^we will send your contact this link\b/i) &&
+        !/TextView/i.test(node.className) && node.bounds[1] > listContentTop)
+    ),
   );
   const selfOrMyAiNodes = state.nodes.filter(node =>
     isSnapchatNode(node) &&
@@ -137,6 +140,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       const text = node.text.trim() || node.desc.trim();
       const y = center(node).y;
       return isSnapchatNode(node) &&
+        node.visibleToUser !== false &&
         Boolean(text) &&
         !/(?:TextView|EditText)/i.test(node.className) &&
         !/^recents and suggested$/i.test(text) &&
@@ -155,7 +159,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       const point = center(label);
       const widthFloor = (scrollNode?.bounds[2] ?? 0) - (scrollNode?.bounds[0] ?? 0);
       const rowContainers = state.nodes.filter(node => {
-        if (!isSnapchatNode(node) || node === label || /(?:TextView|EditText|javaClass)/i.test(node.className)) return false;
+      if (!isSnapchatNode(node) || node.visibleToUser === false || node === label || /(?:TextView|EditText|javaClass)/i.test(node.className)) return false;
         const width = node.bounds[2] - node.bounds[0];
         const height = node.bounds[3] - node.bounds[1];
         return width >= widthFloor * 0.65 &&

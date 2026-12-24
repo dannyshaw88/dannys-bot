@@ -71,11 +71,16 @@ try {
           loader: "js",
           contents: importPath === "android"
             ? `
-              export const swipe = async () => globalThis.__massSnapRecipientTest.events.push("swipe");
+              export const swipe = async () => {
+                globalThis.__massSnapRecipientTest.events.push("swipe");
+                globalThis.__massSnapRecipientTest.onSwipe?.();
+              };
               export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
-              export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push(`keyevent-${key}`);
+              export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push("keyevent-" + key);
               export const tapCalibratedNavigationControl = async () => {
-                globalThis.__massSnapRecipientTest.events.push("send-tap");
+                const test = globalThis.__massSnapRecipientTest;
+                test.events.push("send-tap");
+                if (test.events.filter(event => event === "send-tap").length === 2) test.onReopen?.();
                 return { x: 390, y: 580 };
               };
             `
@@ -90,7 +95,7 @@ try {
               };
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
               export const waitForSnapchatPageSettle = async (_context, page) =>
-                globalThis.__massSnapRecipientTest.events.push(`settle-${page}`);
+                globalThis.__massSnapRecipientTest.events.push("settle-" + page);
               export const tapNode = async (_context, _node, action) => {
                 const test = globalThis.__massSnapRecipientTest;
                 if (String(action).includes("dismiss Snapchat recipient limit")) {
@@ -103,6 +108,13 @@ try {
                       !/^cancel$/i.test((node.text || node.desc).trim()),
                     ),
                   };
+                  return true;
+                }
+                if (test.massSnapPages && String(action).startsWith("select Mass Snap recipient ")) {
+                  const selectedName = String(action).replace(/^select Mass Snap recipient /, "");
+                  test.selectedNames.add(selectedName);
+                  test.state = test.renderPage();
+                  test.events.push("recipient-tap");
                   return true;
                 }
                 test.events.push("recipient-tap");
@@ -281,6 +293,77 @@ try {
     "all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome",
   );
 
+  const pagedNames = Array.from({ length: 205 }, (_, index) => `Contact ${String(index + 1).padStart(3, "0")}`);
+  const pageFor = pageIndex => {
+    const nodes = [
+      rowNode("Send To …", [176, 123, 926, 227], {
+        resourceId: "com.snapchat.android:id/input_field_edit_text",
+        className: "android.widget.EditText",
+      }),
+      rowNode("Recents and Suggested", [22, 260, 502, 300], { className: "javaClass" }),
+      rowNode("Contacts", [50, 320, 300, 350], { className: "android.widget.TextView" }),
+      rowNode("", [0, 280, 1080, 1900], { scrollable: true }),
+      rowNode("", [0, 1989, 1080, 2330], {
+        resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
+      }),
+    ];
+    const firstIndex = pageIndex * 10;
+    for (let index = firstIndex; index < Math.min(firstIndex + 10, pagedNames.length); index++) {
+      const top = 360 + (index - firstIndex) * 100;
+      nodes.push(
+        rowNode("", [22, top, 1058, top + 90], {
+          selected: globalThis.__massSnapRecipientTest.selectedNames.has(pagedNames[index]),
+        }),
+        rowNode(pagedNames[index], [182, top + 20, 931, top + 70], { className: "javaClass" }),
+      );
+    }
+    if (firstIndex + 10 >= pagedNames.length) {
+      nodes.push(
+        rowNode("", [22, 1400, 1058, 1500]),
+        rowNode("(Me)", [182, 1420, 931, 1460], { className: "javaClass" }),
+        rowNode("", [22, 1510, 1058, 1610]),
+        rowNode("My AI", [182, 1530, 931, 1570], { className: "javaClass" }),
+      );
+    }
+    return { nodes, xml: "" };
+  };
+  const batchTest = globalThis.__massSnapRecipientTest;
+  batchTest.state = null;
+  batchTest.states = [];
+  batchTest.events.length = 0;
+  batchTest.logs.length = 0;
+  batchTest.selectedNames = new Set();
+  batchTest.pageIndex = 0;
+  batchTest.massSnapPages = true;
+  batchTest.renderPage = () => pageFor(batchTest.pageIndex);
+  batchTest.state = batchTest.renderPage();
+  batchTest.onSwipe = () => {
+    batchTest.pageIndex = Math.min(20, batchTest.pageIndex + 1);
+    batchTest.state = batchTest.renderPage();
+  };
+  batchTest.onReopen = () => {
+    batchTest.pageIndex = 0;
+    batchTest.state = batchTest.renderPage();
+  };
+  const pagedResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => batchTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+  });
+  assert.equal(pagedResult.success, true, "the 205-recipient list completes across multiple submissions");
+  assert.equal(pagedResult.terminalLabelReached, true, "the final list reaches the live (Me)/My AI boundary");
+  assert.equal(batchTest.selectedNames.size, 205, "all 205 live contact rows are selected once, including rows under Contacts");
+  assert.equal(batchTest.events.filter(event => event === "send-tap").length, 3,
+    "the 205 recipients are submitted as 200 and 5, with one calibrated Send tap to reopen the list");
+  assert.equal(batchTest.events.filter(event => event === "keyevent-4").length, 1,
+    "continuing after the first batch uses exactly one Android Back press");
+  assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 205,
+    "the first 200 selected rows are skipped on reopening rather than tapped again");
+  batchTest.massSnapPages = false;
+  batchTest.onSwipe = null;
+  batchTest.onReopen = null;
+
   const limitFixtureNodes = [
     rowNode("Send To …", [176, 123, 926, 227], {
       resourceId: "com.snapchat.android:id/input_field_edit_text",
@@ -329,8 +412,18 @@ try {
   assert.equal(limitResult.success, true, "the limit dialog is cancelled and the already selected recipients are sent");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
-    [...Array(6).fill("recipient-tap"), "cancel-tap", "send-tap"],
-    "Mass Snap taps Cancel once after the sixth attempt opens the limit dialog, then uses calibrated Send",
+    [
+      ...Array(6).fill("recipient-tap"),
+      "cancel-tap",
+      "send-tap",
+      "settle-Mass Snap batch 1 sent",
+      "keyevent-4",
+      "send-tap",
+      "settle-Mass Snap recipient list after batch",
+      "recipient-tap",
+      "send-tap",
+    ],
+    "after a recipient-limit partial batch, Mass Snap resumes after one Back and submits the remaining recipient",
   );
   assert(
     globalThis.__massSnapRecipientTest.logs.some(message =>
@@ -366,6 +459,7 @@ try {
     "Mass Snap performs exactly three Android Back presses after sending");
   assert.match(massSnapSource, /Android Back press \$\{press\}\/3/);
   assert.match(massSnapSource, /Android Back three times/);
+  assert.match(massSnapSource, /if \(!terminalLabelReached\)[\s\S]*Android Back press 1\/1/);
   assert(!/from\s+["'][^"']*uploadSnap/i.test(massSnapSource),
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
