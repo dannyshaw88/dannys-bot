@@ -239,12 +239,13 @@ let replyActionClicked = false;
 let replyExpandClickCount = 0;
 button(firstComment, "View 1 reply", () => {
 }, { text: "Reply" });
-const viewReplies = button(firstComment, "View 2 replies", () => {
+const viewReplies = button(firstComment, "View 3 replies", () => {
   replyActionClicked = true;
   replyExpandClickCount++;
   replyOne.display = "block";
   replyTwo.display = "block";
-}, { text: "View 2 replies" });
+  replyThree.display = "block";
+}, { text: "View 3 replies" });
 const replyOne = new ElementFixture("div", { role: "article" });
 replyOne.display = "none";
 let replyTwoLink;
@@ -262,7 +263,10 @@ replyTwoLink = add(
     rect: { x: 10, y: 910, width: 220, height: 30 },
   }),
 );
-firstComment.append(replyOne, replyTwo);
+const replyThree = new ElementFixture("div");
+replyThree.display = "none";
+link(replyThree, "32", "Reply Author DOM Only");
+firstComment.append(replyOne, replyTwo, replyThree);
 commentRows.append(firstComment);
 const secondComment = new ElementFixture("div", { role: "article" }, "", {
   rect: { x: 10, y: 900, width: 500, height: 160 },
@@ -354,11 +358,16 @@ assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johns
 const firstCommentThreadKey = detachedPageFunction("inspect-comment-threads")
   .commentThreads.find(thread => thread.commenter.name === "Commenter One")?.key;
 assert.ok(firstCommentThreadKey, "assigns a stable key to the first top-level comment");
+assert.equal(
+  detachedPageFunction("inspect-comment-thread", firstCommentThreadKey).replyAuthors.length,
+  0,
+  "does not collect collapsed reply rows before the exact reply control is expanded",
+);
 
 const eventOrder = [];
 let sawLoadingCommentsView = false;
 const page = {
-  async evaluate(fn, action, commentIndex, processedPostUrls) {
+  async evaluate(fn, action, commentIndex, processedPostUrls, replyProfileSnapshot) {
     assert.equal(fn.toString(), inspectGoogleChromeDmGroupPostsPage.toString());
     eventOrder.push(action);
     if (action === "inspect-comments-ready" && globalThis.document.readyState === "loading") {
@@ -367,7 +376,12 @@ const page = {
     if (action === "collect-comments" || action === "expand-replies") {
       assert.equal(globalThis.document.readyState, "complete", `${action} waits for the comments view to finish loading`);
     }
-    return new Function(`return (${fn.toString()})`)()(action, commentIndex, processedPostUrls);
+    return new Function(`return (${fn.toString()})`)()(
+      action,
+      commentIndex,
+      processedPostUrls,
+      replyProfileSnapshot,
+    );
   },
 };
 const logs = [];
@@ -386,12 +400,13 @@ let nextBatch = await recipientStream.next();
 assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), [
   "Reply Author One",
   "Reply Author Two",
-], "expands this comment's replies and yields their authors before advancing");
+  "Reply Author DOM Only",
+], "finds reply authors both in nested articles and newly exposed non-article rows");
 const firstCommentAfterExpansion = detachedPageFunction("inspect-comment-thread", firstCommentThreadKey);
 assert.equal(firstCommentAfterExpansion.commenter.name, "Commenter One",
   "re-finds the same top-level comment by key after its replies render");
 assert.deepEqual(firstCommentAfterExpansion.replyAuthors.map(candidate => candidate.name),
-  ["Reply Author One", "Reply Author Two"]);
+  ["Reply Author One", "Reply Author Two", "Reply Author DOM Only"]);
 assert.equal(replyActionClicked, true, "clicks the View replies control scoped to this comment");
 orderedBatches.push(...(nextBatch.value?.recipients ?? []));
 nextBatch = await recipientStream.next();
@@ -428,6 +443,7 @@ assert.deepEqual(result.recipients.map(candidate => candidate.name), [
   "Commenter One",
   "Reply Author One",
   "Reply Author Two",
+  "Reply Author DOM Only",
   "Commenter Two",
   "Reply Author Three",
   "Commenter Three",

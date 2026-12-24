@@ -15,11 +15,11 @@ Never carry a numeric comment-thread index across a DM/profile navigation or com
 
 **How to apply:** Maintain per-post processed keys and a stable identity fallback, choose the first live unprocessed key on each pass, and only finish after the comment view has no unprocessed threads and cannot scroll further.
 
-Use short, overlapping scroll steps in both the group feed and comment view; a near-viewport-sized jump can pass whole posts. Accept valid Facebook vanity profile paths as well as numeric profile URLs so reply authors are not dropped by parsing.
+Use short, overlapping scroll steps in both the group feed and comment view; a near-viewport-sized jump can pass whole posts. Accept valid Facebook vanity profile paths as well as numeric profile URLs. Do not rely only on nested `role=article` nodes for replies: snapshot profile links before expanding a comment and collect newly exposed links afterward.
 
-**Why:** The user reported skipped feed posts from large scrolls and reply authors missing when their profile links used a format the parser did not recognize.
+**Why:** The user reported skipped feed posts from large scrolls and missing reply DMs. A real run log showed the scanner expanded four replies, found no reply authors, then moved to the next top-level commenter.
 
-**How to apply:** Keep fallback scroll steps near one quarter of the visible height and test both numeric and vanity profile links in comment/reply rows.
+**How to apply:** Keep fallback scroll steps near one quarter of the visible height. Record rendered profile links within the selected comment before expansion, then diff links exposed by that exact expansion; test nested article rows, non-article reply rows, and both numeric and vanity URLs.
 
 Only collect profile links inside comment/reply article rows. Never include the post author or reactors, and never open the engagement list or select its All tab.
 

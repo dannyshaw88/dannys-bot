@@ -84,6 +84,7 @@ type GroupPostsPageResult = {
   commentParticipants?: GoogleChromeDmGroupPostRecipient[];
   commenter?: GoogleChromeDmGroupPostRecipient;
   replyAuthors?: GoogleChromeDmGroupPostRecipient[];
+  replyProfileSnapshot?: string[];
   postDialogClosed?: boolean;
   postUrl?: string;
 };
@@ -96,6 +97,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
   action: GroupPostsAction,
   commentIndex: number | string | { key: string; identityKey?: string; commenterUrl?: string } = -1,
   processedPostUrls: string[] = [],
+  replyProfileSnapshot: string[] = [],
 ): GroupPostsPageResult {
   const doc = (globalThis as any).document;
   const win = (globalThis as any).window;
@@ -821,12 +823,27 @@ export function inspectGoogleChromeDmGroupPostsPage(
     const commenter = profileLinksInCommentArticle(thread)
       .map(candidateFromAnchor)
       .find((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate));
+    const priorProfiles = new Set(replyProfileSnapshot.map(url => url.toLowerCase()));
     const replyArticles = allElements(thread, "[role='article']");
-    const replyAuthors = replyArticles.flatMap(article =>
+    const structuredReplyAuthors = replyArticles.flatMap(article =>
       rendered(article) ? profileLinksInCommentArticle(article, false)
         .map(candidateFromAnchor)
         .filter((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate)) : [],
     );
+    const newlyExposedAuthors = allElements(thread, "a[href]")
+      .filter(anchor => rendered(anchor))
+      .map(candidateFromAnchor)
+      .filter((candidate): candidate is GoogleChromeDmGroupPostRecipient =>
+        Boolean(candidate) &&
+        !priorProfiles.has(candidate.url.toLowerCase()) &&
+        candidate.url.toLowerCase() !== commenter?.url.toLowerCase(),
+      );
+    const replyAuthorsByUrl = new Map<string, GoogleChromeDmGroupPostRecipient>();
+    for (const candidate of [...structuredReplyAuthors, ...newlyExposedAuthors]) {
+      const key = candidate.url.toLowerCase();
+      if (!replyAuthorsByUrl.has(key)) replyAuthorsByUrl.set(key, candidate);
+    }
+    const replyAuthors = [...replyAuthorsByUrl.values()];
     return {
       pageUrl,
       postFound: true,
@@ -864,7 +881,21 @@ export function inspectGoogleChromeDmGroupPostsPage(
       replyButton.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       return { pageUrl, postFound: true, candidates: [], scrolled: true, label: labelOf(replyButton) };
     }
-    if (replyButton) replyButton.setAttribute("data-aura-group-post-expanded", "true");
+    if (replyButton && thread) {
+      const existingProfiles = allElements(thread, "a[href]")
+        .filter(anchor => rendered(anchor))
+        .map(candidateFromAnchor)
+        .filter((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate))
+        .map(candidate => candidate.url.toLowerCase());
+      replyButton.setAttribute("data-aura-group-post-expanded", "true");
+      return {
+        pageUrl,
+        postFound: true,
+        candidates: [],
+        replyProfileSnapshot: [...new Set(existingProfiles)],
+        ...click(replyButton, labelOf(replyButton)),
+      };
+    }
     return { pageUrl, postFound: true, candidates: [], ...click(replyButton, labelOf(replyButton)) };
   }
   if (action === "load-more-comments") {
@@ -971,6 +1002,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       action: GroupPostsAction,
       commentIndex?: number | string | { key: string; identityKey?: string; commenterUrl?: string },
       processedPostUrls?: string[],
+      replyProfileSnapshot?: string[],
     ) => Promise<GroupPostsPageResult>;
   },
   options: {
@@ -997,8 +1029,14 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
     key: string;
     identityKey?: string;
     commenterUrl?: string;
-  }) =>
-    page.evaluate(inspectGoogleChromeDmGroupPostsPage, action, commentIndex, [...completedPostUrls]);
+  }, replyProfileSnapshot?: string[]) =>
+    page.evaluate(
+      inspectGoogleChromeDmGroupPostsPage,
+      action,
+      commentIndex,
+      [...completedPostUrls],
+      replyProfileSnapshot,
+    );
   const waitBriefly = () => new Promise(resolve => setTimeout(resolve, 450));
   const stopped = () => options.isStopped?.() === true;
   const log = (message: string) => options.onLog?.(message);
@@ -1142,7 +1180,11 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
           await waitBriefly();
         }
 
-        const expandedThread = await evaluate("inspect-comment-thread", threadRef);
+        const expandedThread = await evaluate(
+          "inspect-comment-thread",
+          threadRef,
+          expansion.replyProfileSnapshot,
+        );
         if (!expandedThread.commenter) {
           log(
             `Group Posts: the selected comment was replaced while exposing replies on ${sourcePostUrl || "the current post"}; ` +
@@ -1158,6 +1200,11 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
             `under ${thread.commenter?.name || "the current comment"}.`,
           );
           yield { recipients: freshReplyAuthors, sourcePostUrl };
+        } else if (expansion.clicked) {
+          log(
+            `Group Posts: expanded ${expansion.label || "this comment's replies"} under ` +
+            `${thread.commenter?.name || "the current comment"}, but Facebook exposed no new reply profile links.`,
+          );
         }
         continue;
       }
