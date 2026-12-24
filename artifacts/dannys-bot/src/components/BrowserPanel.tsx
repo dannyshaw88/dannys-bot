@@ -13,6 +13,13 @@ import { useBrowserWindows } from "@/contexts/BrowserWindowsContext";
 import { recordLoginEvent } from "@/lib/ipLoginTracker";
 import { BrowserAddressHistory, useBrowserAddressHistory } from "@/components/BrowserAddressHistory";
 import { DEFAULT_GOOGLE_CHROME_SEARCH_URL } from "@/components/googleChromeSourceDefaults";
+import {
+  getLegacyGoogleChromeDmMessage,
+  getLegacyGoogleChromeDmMessageEnabled,
+  googleChromeDmMessagesForSource,
+  googleChromeDmSourceMessageKey,
+  GoogleChromeSourceMessageField,
+} from "@/components/GoogleChromeSourceMessageField";
 
 function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
   const [value, setValue] = useState<T>(() => {
@@ -185,8 +192,38 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [sendDmGroupPostsUrl, setSendDmGroupPostsUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupPostsUrl", "");
   const [sendDmSearchUrlEnabled, setSendDmSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
   const [sendDmSearchUrl, setSendDmSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
-  const [sendDmMessageEnabled, setSendDmMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
-  const [sendDmMessage, setSendDmMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
+  const legacySendDmMessage = getLegacyGoogleChromeDmMessage();
+  const legacySendDmMessageEnabled = getLegacyGoogleChromeDmMessageEnabled();
+  const [sendDmFollowersMessageEnabled, setSendDmFollowersMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("followers", "enabled"), legacySendDmMessageEnabled,
+  );
+  const [sendDmFollowersMessage, setSendDmFollowersMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("followers", "text"), legacySendDmMessage,
+  );
+  const [sendDmLikesMessageEnabled, setSendDmLikesMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("likes", "enabled"), legacySendDmMessageEnabled,
+  );
+  const [sendDmLikesMessage, setSendDmLikesMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("likes", "text"), legacySendDmMessage,
+  );
+  const [sendDmGroupMembersMessageEnabled, setSendDmGroupMembersMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("groupMembers", "enabled"), legacySendDmMessageEnabled,
+  );
+  const [sendDmGroupMembersMessage, setSendDmGroupMembersMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("groupMembers", "text"), legacySendDmMessage,
+  );
+  const [sendDmGroupPostsMessageEnabled, setSendDmGroupPostsMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("groupPosts", "enabled"), legacySendDmMessageEnabled,
+  );
+  const [sendDmGroupPostsMessage, setSendDmGroupPostsMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("groupPosts", "text"), legacySendDmMessage,
+  );
+  const [sendDmSearchMessageEnabled, setSendDmSearchMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("search", "enabled"), legacySendDmMessageEnabled,
+  );
+  const [sendDmSearchMessage, setSendDmSearchMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("search", "text"), legacySendDmMessage,
+  );
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [sendDmGirlsOnly, setSendDmGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
@@ -894,17 +931,34 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
       name: string;
       value: string;
+      messageEnabled: boolean;
+      message: string;
     }> = [
-      ...(sendDmUrlEnabled ? [{ type: "followers" as const, name: "Followers", value: sendDmUrl }] : []),
-      ...(sendDmLikesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: sendDmLikesUrl }] : []),
+      ...(sendDmUrlEnabled ? [{
+        type: "followers" as const, name: "Followers", value: sendDmUrl,
+        messageEnabled: sendDmFollowersMessageEnabled, message: sendDmFollowersMessage,
+      }] : []),
+      ...(sendDmLikesUrlEnabled ? [{
+        type: "likes" as const, name: "Likes", value: sendDmLikesUrl,
+        messageEnabled: sendDmLikesMessageEnabled, message: sendDmLikesMessage,
+      }] : []),
       ...(sendDmGroupMembersUrlEnabled
-        ? [{ type: "groupMembers" as const, name: "Group Members", value: sendDmGroupMembersUrl }]
+        ? [{
+          type: "groupMembers" as const, name: "Group Members", value: sendDmGroupMembersUrl,
+          messageEnabled: sendDmGroupMembersMessageEnabled, message: sendDmGroupMembersMessage,
+        }]
         : []),
       ...(sendDmGroupPostsUrlEnabled
-        ? [{ type: "groupPosts" as const, name: "Group Posts", value: sendDmGroupPostsUrl }]
+        ? [{
+          type: "groupPosts" as const, name: "Group Posts", value: sendDmGroupPostsUrl,
+          messageEnabled: sendDmGroupPostsMessageEnabled, message: sendDmGroupPostsMessage,
+        }]
         : []),
       ...(sendDmSearchUrlEnabled
-        ? [{ type: "search" as const, name: "Search", value: sendDmSearchUrl }]
+        ? [{
+          type: "search" as const, name: "Search", value: sendDmSearchUrl,
+          messageEnabled: sendDmSearchMessageEnabled, message: sendDmSearchMessage,
+        }]
         : []),
     ];
     if (!enabledSources.length) {
@@ -913,6 +967,10 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     }
     if (enabledSources.some(source => !source.value.trim())) {
       appendLog("Send DMs: enter a URL for each enabled source in Browser settings.", "fail");
+      return;
+    }
+    if (enabledSources.some(source => !source.messageEnabled || !source.message.trim())) {
+      appendLog("Send DMs: enter a Message to DM for every enabled source in Browser settings.", "fail");
       return;
     }
     const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
@@ -926,11 +984,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       appendLog("Send DMs: enter a valid web URL in Browser settings.", "fail");
       return;
     }
-    if (!sendDmMessageEnabled || !sendDmMessage.trim()) {
-      appendLog("Send DMs: turn on Message and enter a message in Browser settings.", "fail");
-      return;
-    }
-
     const parsePositive = (value: string) => {
       const parsed = Number(value);
       return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -956,9 +1009,12 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       return;
     }
 
-    const messageOptions = sendDmMessage.split("!!").map(value => value.trim()).filter(Boolean);
+    const messageOptions = googleChromeDmMessagesForSource(
+      selectedSource.messageEnabled,
+      selectedSource.message,
+    );
     if (!messageOptions.length) {
-      appendLog("Send DMs: enter a non-empty message in Browser settings.", "fail");
+      appendLog(`Send DMs: enable a message for the selected ${selectedSource.name} source.`, "fail");
       return;
     }
     const amount = Math.floor(amountMin + Math.random() * (amountMax - amountMin + 1));
@@ -1677,6 +1733,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <GoogleChromeSourceMessageField
+                                id="browser-dm-followers-message"
+                                sourceName="Followers"
+                                enabled={sendDmFollowersMessageEnabled}
+                                onEnabledChange={setSendDmFollowersMessageEnabled}
+                                value={sendDmFollowersMessage}
+                                onValueChange={setSendDmFollowersMessage}
+                              />
                               <div className="flex items-center gap-3">
                                 <Checkbox
                                   id="browser-dm-likes-url-enabled"
@@ -1694,6 +1758,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <GoogleChromeSourceMessageField
+                                id="browser-dm-likes-message"
+                                sourceName="Likes"
+                                enabled={sendDmLikesMessageEnabled}
+                                onEnabledChange={setSendDmLikesMessageEnabled}
+                                value={sendDmLikesMessage}
+                                onValueChange={setSendDmLikesMessage}
+                              />
                               <div className="flex items-center gap-3">
                                 <Checkbox
                                   id="browser-dm-group-members-url-enabled"
@@ -1713,6 +1785,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <GoogleChromeSourceMessageField
+                                id="browser-dm-group-members-message"
+                                sourceName="Group Members"
+                                enabled={sendDmGroupMembersMessageEnabled}
+                                onEnabledChange={setSendDmGroupMembersMessageEnabled}
+                                value={sendDmGroupMembersMessage}
+                                onValueChange={setSendDmGroupMembersMessage}
+                              />
                               <div className="flex items-center gap-3">
                                 <Checkbox
                                   id="browser-dm-group-posts-enabled"
@@ -1732,6 +1812,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <GoogleChromeSourceMessageField
+                                id="browser-dm-group-posts-message"
+                                sourceName="Group Posts"
+                                enabled={sendDmGroupPostsMessageEnabled}
+                                onEnabledChange={setSendDmGroupPostsMessageEnabled}
+                                value={sendDmGroupPostsMessage}
+                                onValueChange={setSendDmGroupPostsMessage}
+                              />
                               <div className="flex items-center gap-3">
                                 <Checkbox
                                   id="browser-dm-search-url-enabled"
@@ -1751,6 +1839,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                   className="min-w-0 flex-1"
                                 />
                               </div>
+                              <GoogleChromeSourceMessageField
+                                id="browser-dm-search-message"
+                                sourceName="Search"
+                                enabled={sendDmSearchMessageEnabled}
+                                onEnabledChange={setSendDmSearchMessageEnabled}
+                                value={sendDmSearchMessage}
+                                onValueChange={setSendDmSearchMessage}
+                              />
                               <p className="text-xs text-muted-foreground">
                                 Uses the post author’s name, whether it appears below a group name or as the post heading.
                               </p>
@@ -1761,24 +1857,9 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 Group Posts scans the post author, people who reacted, commenters, and reply authors.
                               </p>
                               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <Checkbox
-                                id="browser-dm-message-enabled"
-                                checked={sendDmMessageEnabled}
-                                onCheckedChange={(checked) => setSendDmMessageEnabled(checked === true)}
-                              />
-                              <label htmlFor="browser-dm-message-enabled" className="text-sm whitespace-nowrap">
-                                Message to DM
-                              </label>
-                              <Input
-                                type="text"
-                                value={sendDmMessage}
-                                onChange={(event) => setSendDmMessage(event.target.value)}
-                                placeholder="Message 1!!Message 2"
-                                disabled={!sendDmMessageEnabled}
-                                className="min-w-0 flex-1"
-                              />
+                              <p className="text-xs text-muted-foreground">
+                                Each enabled source needs its own message configured above.
+                              </p>
                             </div>
                             <div className="flex items-center gap-3">
                               <Checkbox

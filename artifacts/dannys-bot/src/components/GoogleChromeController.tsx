@@ -6,6 +6,13 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { DEFAULT_GOOGLE_CHROME_SEARCH_URL } from "@/components/googleChromeSourceDefaults";
+import {
+  getLegacyGoogleChromeDmMessage,
+  getLegacyGoogleChromeDmMessageEnabled,
+  googleChromeDmMessagesForSource,
+  googleChromeDmSourceMessageKey,
+  GoogleChromeSourceMessageField,
+} from "@/components/GoogleChromeSourceMessageField";
 
 const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
@@ -74,8 +81,38 @@ export function GoogleChromeController() {
   const [groupPostsUrl, setGroupPostsUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.groupPostsUrl", "");
   const [searchUrlEnabled, setSearchUrlEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.searchUrlEnabled", false);
   const [searchUrl, setSearchUrl] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.searchUrl", DEFAULT_GOOGLE_CHROME_SEARCH_URL);
-  const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.messageEnabled", false);
-  const [message, setMessage] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.message", "");
+  const legacyDmMessage = getLegacyGoogleChromeDmMessage();
+  const legacyDmMessageEnabled = getLegacyGoogleChromeDmMessageEnabled();
+  const [followersMessageEnabled, setFollowersMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("followers", "enabled"), legacyDmMessageEnabled,
+  );
+  const [followersMessage, setFollowersMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("followers", "text"), legacyDmMessage,
+  );
+  const [likesMessageEnabled, setLikesMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("likes", "enabled"), legacyDmMessageEnabled,
+  );
+  const [likesMessage, setLikesMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("likes", "text"), legacyDmMessage,
+  );
+  const [groupMembersMessageEnabled, setGroupMembersMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("groupMembers", "enabled"), legacyDmMessageEnabled,
+  );
+  const [groupMembersMessage, setGroupMembersMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("groupMembers", "text"), legacyDmMessage,
+  );
+  const [groupPostsMessageEnabled, setGroupPostsMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("groupPosts", "enabled"), legacyDmMessageEnabled,
+  );
+  const [groupPostsMessage, setGroupPostsMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("groupPosts", "text"), legacyDmMessage,
+  );
+  const [searchMessageEnabled, setSearchMessageEnabled] = usePersistentBrowserSetting<boolean>(
+    googleChromeDmSourceMessageKey("search", "enabled"), legacyDmMessageEnabled,
+  );
+  const [searchMessage, setSearchMessage] = usePersistentBrowserSetting<string>(
+    googleChromeDmSourceMessageKey("search", "text"), legacyDmMessage,
+  );
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [girlsOnly, setGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
@@ -325,16 +362,33 @@ export function GoogleChromeController() {
       type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
       name: string;
       value: string;
+      messageEnabled: boolean;
+      message: string;
     }> = [
-      ...(urlEnabled ? [{ type: "followers" as const, name: "Followers", value: url }] : []),
-      ...(likesUrlEnabled ? [{ type: "likes" as const, name: "Likes", value: likesUrl }] : []),
+      ...(urlEnabled ? [{
+        type: "followers" as const, name: "Followers", value: url,
+        messageEnabled: followersMessageEnabled, message: followersMessage,
+      }] : []),
+      ...(likesUrlEnabled ? [{
+        type: "likes" as const, name: "Likes", value: likesUrl,
+        messageEnabled: likesMessageEnabled, message: likesMessage,
+      }] : []),
       ...(groupMembersUrlEnabled
-        ? [{ type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl }]
+        ? [{
+          type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl,
+          messageEnabled: groupMembersMessageEnabled, message: groupMembersMessage,
+        }]
         : []),
       ...(groupPostsUrlEnabled
-        ? [{ type: "groupPosts" as const, name: "Group Posts", value: groupPostsUrl }]
+        ? [{
+          type: "groupPosts" as const, name: "Group Posts", value: groupPostsUrl,
+          messageEnabled: groupPostsMessageEnabled, message: groupPostsMessage,
+        }]
         : []),
-      ...(searchUrlEnabled ? [{ type: "search" as const, name: "Search", value: searchUrl }] : []),
+      ...(searchUrlEnabled ? [{
+        type: "search" as const, name: "Search", value: searchUrl,
+        messageEnabled: searchMessageEnabled, message: searchMessage,
+      }] : []),
     ];
     if (!enabledSources.length) {
       await writeDebugLog("Run blocked: no source is enabled.", "fail");
@@ -345,6 +399,17 @@ export function GoogleChromeController() {
     if (enabledSources.some(source => !source.value.trim())) {
       await writeDebugLog("Run blocked: an enabled source has an empty URL.", "fail");
       toast({ title: "Enter a URL for each enabled source", variant: "destructive" });
+      setSettingsOpen(true);
+      return;
+    }
+    if (!attachVideoEnabled && enabledSources.some(source =>
+      !source.messageEnabled || !source.message.trim(),
+    )) {
+      await writeDebugLog("Run blocked: at least one enabled source has no message configured.", "fail");
+      toast({
+        title: "Enter a message for each enabled source",
+        variant: "destructive",
+      });
       setSettingsOpen(true);
       return;
     }
@@ -396,12 +461,16 @@ export function GoogleChromeController() {
       return;
     }
 
-    const messageOptions = messageEnabled
-      ? message.split("!!").map(part => part.trim()).filter(Boolean)
-      : [];
+    const messageOptions = googleChromeDmMessagesForSource(
+      selectedSource.messageEnabled,
+      selectedSource.message,
+    );
     if (!messageOptions.length && !attachVideoEnabled) {
       await writeDebugLog("Run blocked: no caption is enabled and video attachment is off.", "fail");
-      toast({ title: "Enter a message or enable the saved video", variant: "destructive" });
+      toast({
+        title: `Enter a message for ${selectedSource.name} or enable the saved video`,
+        variant: "destructive",
+      });
       setSettingsOpen(true);
       return;
     }
@@ -509,9 +578,12 @@ export function GoogleChromeController() {
     groupPostsUrl, groupPostsUrlEnabled,
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
-    intervalMax, intervalMin, isDesktopApp, message, messageEnabled, progress, scheduleEnabled,
+    intervalMax, intervalMin, isDesktopApp, progress, scheduleEnabled,
     setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
     savedVideo, stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
+    followersMessage, followersMessageEnabled, groupMembersMessage, groupMembersMessageEnabled,
+    groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
+    searchMessage, searchMessageEnabled,
   ]);
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
@@ -674,6 +746,14 @@ export function GoogleChromeController() {
                     className="min-w-0 flex-1"
                   />
                 </div>
+                <GoogleChromeSourceMessageField
+                  id="chrome-dm-followers-message"
+                  sourceName="Followers"
+                  enabled={followersMessageEnabled}
+                  onEnabledChange={setFollowersMessageEnabled}
+                  value={followersMessage}
+                  onValueChange={setFollowersMessage}
+                />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
@@ -690,6 +770,14 @@ export function GoogleChromeController() {
                     className="min-w-0 flex-1"
                   />
                 </div>
+                <GoogleChromeSourceMessageField
+                  id="chrome-dm-likes-message"
+                  sourceName="Likes"
+                  enabled={likesMessageEnabled}
+                  onEnabledChange={setLikesMessageEnabled}
+                  value={likesMessage}
+                  onValueChange={setLikesMessage}
+                />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
@@ -713,6 +801,14 @@ export function GoogleChromeController() {
                 <p className="text-xs text-muted-foreground">
                   Scans only users under the “New to the group” heading.
                 </p>
+                <GoogleChromeSourceMessageField
+                  id="chrome-dm-group-members-message"
+                  sourceName="Group Members"
+                  enabled={groupMembersMessageEnabled}
+                  onEnabledChange={setGroupMembersMessageEnabled}
+                  value={groupMembersMessage}
+                  onValueChange={setGroupMembersMessage}
+                />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
@@ -736,6 +832,14 @@ export function GoogleChromeController() {
                 <p className="text-xs text-muted-foreground">
                   Scans the post author, people who reacted, commenters, and reply authors.
                 </p>
+                <GoogleChromeSourceMessageField
+                  id="chrome-dm-group-posts-message"
+                  sourceName="Group Posts"
+                  enabled={groupPostsMessageEnabled}
+                  onEnabledChange={setGroupPostsMessageEnabled}
+                  value={groupPostsMessage}
+                  onValueChange={setGroupPostsMessage}
+                />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
@@ -755,20 +859,18 @@ export function GoogleChromeController() {
                 <p className="text-xs text-muted-foreground">
                   Uses the post author’s name, whether it appears below a group name or as the post heading.
                 </p>
+                <GoogleChromeSourceMessageField
+                  id="chrome-dm-search-message"
+                  sourceName="Search"
+                  enabled={searchMessageEnabled}
+                  onEnabledChange={setSearchMessageEnabled}
+                  value={searchMessage}
+                  onValueChange={setSearchMessage}
+                />
               </div>
               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
-              <CheckRow id="chrome-dm-message-enabled" checked={messageEnabled} onCheckedChange={setMessageEnabled}>
-                Message to DM
-              </CheckRow>
-              <Input
-                value={message}
-                onChange={event => setMessage(event.target.value)}
-                placeholder="Message 1!!Message 2"
-                disabled={!messageEnabled}
-                aria-label="Messages to send"
-              />
               <p className="text-xs text-muted-foreground">
-                Leave this blank to send only the saved video when video attachment is enabled.
+                Each source uses its own message. Leave a source’s message blank to send only the saved video.
               </p>
               <div className="space-y-3 rounded-md border p-3">
                 <h4 className="text-sm font-medium">Video attachment</h4>
