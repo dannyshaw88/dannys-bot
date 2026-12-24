@@ -15,6 +15,12 @@ Never carry a numeric comment-thread index across a DM/profile navigation or com
 
 **How to apply:** Maintain per-post processed keys and a stable identity fallback, choose the first live unprocessed key on each pass, and only finish after the comment view has no unprocessed threads and cannot scroll further.
 
+Use short, overlapping scroll steps in both the group feed and comment view; a near-viewport-sized jump can pass whole posts. Accept valid Facebook vanity profile paths as well as numeric profile URLs so reply authors are not dropped by parsing.
+
+**Why:** The user reported skipped feed posts from large scrolls and reply authors missing when their profile links used a format the parser did not recognize.
+
+**How to apply:** Keep fallback scroll steps near one quarter of the visible height and test both numeric and vanity profile links in comment/reply rows.
+
 Only collect profile links inside comment/reply article rows. Never include the post author or reactors, and never open the engagement list or select its All tab.
 
 The user-confirmed working baseline from before per-comment reply expansion is preserved exactly at `google-chrome-group-posts-known-good-before-reply-expansion.ts` (SHA-256 `aa0ec3d10ecda146848d7f5fffd66e8bc5f625e1f7c651ec76946a72d25b70b6`). To restore that scanner, copy the snapshot over `artifacts/api-server/src/instagram/googleChromeDmGroupPosts.ts` and rebuild the API hot patch; the shared message sender was not part of that baseline change.

@@ -157,6 +157,12 @@ export function inspectGoogleChromeDmGroupPostsPage(
   })();
   if (!target) return empty();
 
+  const reservedProfilePaths = new Set([
+    "about", "ads", "business", "events", "friends", "gaming", "groups", "help",
+    "login", "marketplace", "messages", "notifications", "pages", "permalink",
+    "photo", "photos", "posts", "privacy", "profile.php", "reel", "reels",
+    "search", "settings", "share", "story.php", "terms", "video", "videos", "watch",
+  ]);
   const profileFromUrl = (value: string): GoogleChromeDmGroupPostRecipient | null => {
     try {
       const url = new URL(value, pageUrl);
@@ -170,8 +176,12 @@ export function inspectGoogleChromeDmGroupPostsPage(
       } else {
         const group = path.match(/^\/groups\/(\d+)\/user\/(\d+)$/i);
         const people = path.match(/^\/people\/([^/]+)\/(\d+)$/i);
+        const vanity = path.match(/^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/);
         if (group) canonicalUrl = `https://www.facebook.com/groups/${group[1]}/user/${group[2]}/`;
         else if (people) canonicalUrl = `https://www.facebook.com/people/${people[1]}/${people[2]}/`;
+        else if (vanity && !reservedProfilePaths.has(vanity[1].toLowerCase())) {
+          canonicalUrl = `https://www.facebook.com/${vanity[1]}/`;
+        }
         else return null;
       }
       return { url: canonicalUrl, name: "" };
@@ -488,7 +498,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
       const before = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
       const height = Number(scrollElement?.clientHeight || win.innerHeight || 0);
       const maximum = Math.max(0, Number(scrollElement?.scrollHeight || 0) - height);
-      const next = Math.min(maximum, before + Math.max(1, Math.floor(height * 0.72)));
+      const next = Math.min(maximum, before + Math.max(1, Math.floor(height * 0.25)));
       if (scrollElement && next > before + 2) {
         scrollElement.scrollTop = next;
         try { scrollElement.dispatchEvent(new Event("scroll", { bubbles: true })); } catch {}
@@ -523,7 +533,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     let scrolled = after > before + 2 ||
       Boolean(beforeRect && afterRect && Math.abs(Number(afterRect.bottom) - Number(beforeRect.bottom)) > 2);
     if (!scrolled) {
-      const step = Math.max(1, Math.floor(viewportHeight * 0.6));
+      const step = Math.max(1, Math.floor(viewportHeight * 0.25));
       const next = Math.min(maxTop, before + step);
       if (next > before + 2 && scrollElement) {
         scrollElement.scrollTop = next;
@@ -638,7 +648,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     if (!element) return { scrolled: false, top: 0, maxTop: 0 };
     const before = Number(element.scrollTop || 0);
     const maxTop = Math.max(0, Number(element.scrollHeight) - Number(element.clientHeight));
-    const step = Math.max(1, Math.floor(Number(element.clientHeight) * 0.72));
+    const step = Math.max(1, Math.floor(Number(element.clientHeight) * 0.25));
     const next = Math.min(maxTop, before + step);
     if (next <= before + 2) return { scrolled: false, top: Math.round(before), maxTop: Math.round(maxTop) };
     element.scrollTop = next;
@@ -684,7 +694,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
       const before = Number(ancestor.scrollTop || 0);
       const maxTop = Math.max(0, Number(ancestor.scrollHeight) - Number(ancestor.clientHeight));
       if (maxTop > 2 && before < maxTop - 2) {
-        const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(ancestor.clientHeight) * 0.72)));
+        const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(ancestor.clientHeight) * 0.25)));
         ancestor.scrollTop = next;
         try {
           ancestor.dispatchEvent(new Event("scroll", { bubbles: true }));
@@ -924,13 +934,24 @@ function groupPostProfileKey(value: string): string {
   try {
     const url = new URL(value);
     if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return "";
+    const reservedProfilePaths = new Set([
+      "about", "ads", "business", "events", "friends", "gaming", "groups", "help",
+      "login", "marketplace", "messages", "notifications", "pages", "permalink",
+      "photo", "photos", "posts", "privacy", "profile.php", "reel", "reels",
+      "search", "settings", "share", "story.php", "terms", "video", "videos", "watch",
+    ]);
     if (url.pathname.replace(/\/+$/, "").toLowerCase() === "/profile.php") {
       const id = url.searchParams.get("id");
       return id && /^\d+$/.test(id) ? `id:${id}` : "";
     }
     const people = url.pathname.match(/^\/people\/[^/]+\/(\d+)\/?$/i);
     const groupMember = url.pathname.match(/^\/groups\/\d+\/user\/(\d+)\/?$/i);
-    return people ? `id:${people[1]}` : groupMember ? `id:${groupMember[1]}` : "";
+    if (people) return `id:${people[1]}`;
+    if (groupMember) return `id:${groupMember[1]}`;
+    const vanity = url.pathname.match(/^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/?$/);
+    return vanity && !reservedProfilePaths.has(vanity[1].toLowerCase())
+      ? `username:${vanity[1].toLowerCase()}`
+      : "";
   } catch {
     return "";
   }

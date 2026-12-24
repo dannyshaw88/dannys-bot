@@ -256,9 +256,12 @@ const replyTwo = new ElementFixture("div", { role: "article" }, "", {
 });
 replyTwo.display = "none";
 link(replyOne, "31", "Reply Author One");
-replyTwoLink = linkAt(replyTwo, "32", "Reply Author Two", {
-  x: 10, y: 910, width: 220, height: 30,
-});
+replyTwoLink = add(
+  replyTwo,
+  new ElementFixture("a", { href: "/reply.author.two/" }, "Reply Author Two", {
+    rect: { x: 10, y: 910, width: 220, height: 30 },
+  }),
+);
 firstComment.append(replyOne, replyTwo);
 commentRows.append(firstComment);
 const secondComment = new ElementFixture("div", { role: "article" }, "", {
@@ -429,6 +432,11 @@ assert.deepEqual(result.recipients.map(candidate => candidate.name), [
   "Reply Author Three",
   "Commenter Three",
 ]);
+assert.equal(
+  result.recipients.find(candidate => candidate.name === "Reply Author Two")?.url,
+  "https://www.facebook.com/reply.author.two/",
+  "accepts valid Facebook vanity profile URLs for reply authors",
+);
 assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
 assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("inspect-comment-thread"));
@@ -729,6 +737,7 @@ console.log("PASS: Group Posts messages visible commenter/reply authors in order
       selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [lazyMain] : [];
   const firstScroll = detachedPageFunction("scroll-homepage-feed");
   assert.equal(firstScroll.scrolled, true, "scrolls the feed by measured viewport distance");
+  assert.equal(firstScroll.top, 200, "uses a short quarter-viewport step so the feed does not skip posts");
   assert.equal(loadedControls, true, "the scroll exposes controls that were not initially rendered");
   assert.equal(detachedPageFunction("inspect-post").postFound, true, "rescans after scrolling to find the post");
   console.log("PASS: Group Posts scrolls the feed and rescans when Facebook renders post controls lazily.");
