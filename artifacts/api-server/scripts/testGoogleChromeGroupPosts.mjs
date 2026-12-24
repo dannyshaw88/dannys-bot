@@ -489,7 +489,7 @@ console.log("PASS: Group Posts messages visible commenter/reply authors in order
         return { pageUrl: "", postFound: true, candidates: [], scrolled: false };
       }
       if (action === "inspect-comment-thread") {
-        const thread = virtualizedAuthors.find(candidate => candidate.key === threadKey);
+        const thread = virtualizedAuthors.find(candidate => candidate.key === (threadKey?.key ?? threadKey));
         return thread
           ? { pageUrl: "", postFound: true, candidates: [], commentThreadKey: thread.key, commenter: thread, replyAuthors: [] }
           : { pageUrl: "", postFound: true, candidates: [], replyAuthors: [] };
@@ -526,12 +526,117 @@ console.log("PASS: Group Posts messages visible commenter/reply authors in order
   );
   assert.deepEqual(
     actions.filter(entry => entry.action === "inspect-comment-thread")
-      .map(entry => entry.threadKey)
+      .map(entry => entry.threadKey?.key ?? entry.threadKey)
       .filter((threadKey, index, threadKeys) => index === 0 || threadKey !== threadKeys[index - 1]),
     ["thread-commenter-a", "thread-commenter-b", "thread-commenter-c"],
     "re-identifies the next thread instead of keeping a stale numeric index after each virtualized scroll",
   );
   console.log("PASS: Group Posts processes each virtualized comment thread before advancing to another post.");
+}
+
+{
+  const commenters = [
+    {
+      key: "comment-a-original-node",
+      identityKey: "comment-a-identity",
+      url: "https://www.facebook.com/groups/123/user/81/",
+      name: "First commenter",
+    },
+    {
+      key: "comment-b",
+      identityKey: "comment-b-identity",
+      url: "https://www.facebook.com/groups/123/user/82/",
+      name: "Second commenter",
+    },
+  ];
+  let visibleThreads = [...commenters];
+  let postFinished = false;
+  const page = {
+    async evaluate(_fn, action, threadRef) {
+      if (action === "inspect-post") {
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/",
+          postFound: !postFinished,
+          postUrl: "https://www.facebook.com/groups/123/permalink/1009/",
+          candidates: [],
+        };
+      }
+      if (action === "open-comments") {
+        return { pageUrl: "", postFound: true, candidates: [], clicked: true };
+      }
+      if (action === "inspect-comments-ready") {
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/permalink/1009/",
+          postFound: true,
+          candidates: [],
+          readyState: "complete",
+          commentCount: 0,
+          replyCount: 0,
+        };
+      }
+      if (action === "inspect-comment-threads") {
+        return {
+          pageUrl: "",
+          postFound: true,
+          candidates: [],
+          commentThreads: visibleThreads.map(({ key, identityKey, ...commenter }) => ({
+            key,
+            identityKey,
+            commenter,
+          })),
+        };
+      }
+      if (action === "inspect-comment-thread") {
+        const thread = visibleThreads.find(candidate =>
+          candidate.key === threadRef?.key ||
+          candidate.identityKey === threadRef?.identityKey,
+        );
+        return thread
+          ? {
+            pageUrl: "",
+            postFound: true,
+            candidates: [],
+            commentThreadKey: thread.key,
+            commentThreadIdentityKey: thread.identityKey,
+            commenter: { url: thread.url, name: thread.name },
+            replyAuthors: [],
+            threadFound: true,
+          }
+          : { pageUrl: "", postFound: true, candidates: [], replyAuthors: [], threadFound: false };
+      }
+      if (action === "scroll-comment-thread") {
+        return { pageUrl: "", postFound: true, candidates: [], scrolled: false };
+      }
+      if (action === "expand-replies") {
+        return { pageUrl: "", postFound: true, candidates: [], clicked: false };
+      }
+      if (action === "scroll-comments") {
+        return { pageUrl: "", postFound: true, candidates: [], scrolled: false };
+      }
+      if (action === "finish-post") {
+        postFinished = true;
+        return { pageUrl: "", postFound: true, candidates: [], postDialogClosed: true };
+      }
+      return { pageUrl: "", postFound: true, candidates: [], clicked: false, scrolled: false };
+    },
+  };
+  const stream = streamGoogleChromeDmGroupPostRecipients(page, {
+    sourceUrl: "https://www.facebook.com/groups/123/",
+  });
+  const first = await stream.next();
+  assert.deepEqual(first.value?.recipients.map(candidate => candidate.name), ["First commenter"]);
+  // Simulate Facebook replacing the selected article's DOM id after the DM tab closes.
+  visibleThreads = [{ ...commenters[0], key: "comment-a-replaced-node" }, commenters[1]];
+  const second = await stream.next();
+  assert.deepEqual(
+    second.value?.recipients.map(candidate => candidate.name),
+    ["Second commenter"],
+    "a replaced comment must not make the scanner stop before the next live commenter",
+  );
+  const completion = await stream.next();
+  assert.equal(completion.value?.done, true);
+  assert.equal(postFinished, true);
+  console.log("PASS: Group Posts continues to the next commenter if Facebook replaces the comment just messaged.");
 }
 
 {

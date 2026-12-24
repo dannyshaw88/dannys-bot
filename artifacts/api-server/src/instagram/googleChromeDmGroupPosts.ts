@@ -77,8 +77,10 @@ type GroupPostsPageResult = {
   commentCount?: number;
   replyCount?: number;
   commentThreadCount?: number;
-  commentThreads?: Array<{ key: string; commenter: GoogleChromeDmGroupPostRecipient }>;
+  commentThreads?: Array<{ key: string; identityKey: string; commenter: GoogleChromeDmGroupPostRecipient }>;
   commentThreadKey?: string;
+  commentThreadIdentityKey?: string;
+  threadFound?: boolean;
   commentParticipants?: GoogleChromeDmGroupPostRecipient[];
   commenter?: GoogleChromeDmGroupPostRecipient;
   replyAuthors?: GoogleChromeDmGroupPostRecipient[];
@@ -92,7 +94,7 @@ type GroupPostsPageResult = {
  */
 export function inspectGoogleChromeDmGroupPostsPage(
   action: GroupPostsAction,
-  commentIndex: number | string = -1,
+  commentIndex: number | string | { key: string; identityKey?: string; commenterUrl?: string } = -1,
   processedPostUrls: string[] = [],
 ): GroupPostsPageResult {
   const doc = (globalThis as any).document;
@@ -260,11 +262,30 @@ export function inspectGoogleChromeDmGroupPostsPage(
       .map(attribute => String(article.getAttribute?.(attribute) || "").trim())
       .find(Boolean);
     const ownText = ownCommentText(article).replace(/\s+/g, " ").trim().slice(0, 400);
-    const key = `${commenter.url.toLowerCase()}|${stableId || ownText || "comment"}`;
-    return [{ key, article, commenter }];
+    const normalizedText = ownText.toLocaleLowerCase();
+    const key = `${commenter.url.toLowerCase()}|${stableId || normalizedText || "comment"}`;
+    const identityKey = `${commenter.url.toLowerCase()}|${normalizedText || stableId || "comment"}`;
+    return [{ key, identityKey, article, commenter }];
   });
-  const findCommentThread = (indexOrKey: number | string) => {
+  const findCommentThread = (indexOrKey: number | string | {
+    key: string;
+    identityKey?: string;
+    commenterUrl?: string;
+  }) => {
     const threads = commentThreadRecords();
+    if (typeof indexOrKey === "object" && indexOrKey) {
+      const exact = threads.find(thread => thread.key === indexOrKey.key);
+      if (exact) return exact.article;
+      const matches = threads.filter(thread =>
+        Boolean(indexOrKey.identityKey) && thread.identityKey === indexOrKey.identityKey,
+      );
+      if (matches.length === 1) return matches[0].article;
+      const sameAuthor = threads.filter(thread =>
+        Boolean(indexOrKey.commenterUrl) &&
+        thread.commenter.url.toLowerCase() === indexOrKey.commenterUrl?.toLowerCase(),
+      );
+      return sameAuthor.length === 1 ? sameAuthor[0].article : undefined;
+    }
     return typeof indexOrKey === "string"
       ? threads.find(thread => thread.key === indexOrKey)?.article
       : threads[indexOrKey]?.article;
@@ -770,7 +791,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
       postFound: true,
       candidates: [],
       commentThreadCount: threads.length,
-      commentThreads: threads.map(({ key, commenter }) => ({ key, commenter })),
+      commentThreads: threads.map(({ key, identityKey, commenter }) => ({ key, identityKey, commenter })),
     };
   }
   if (action === "collect-visible-commenters") {
@@ -786,7 +807,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
   }
   if (action === "inspect-comment-thread") {
     const thread = findCommentThread(commentIndex);
-    if (!thread) return { pageUrl, postFound: true, candidates: [], replyAuthors: [] };
+    if (!thread) return { pageUrl, postFound: true, candidates: [], replyAuthors: [], threadFound: false };
     const commenter = profileLinksInCommentArticle(thread)
       .map(candidateFromAnchor)
       .find((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate));
@@ -801,8 +822,10 @@ export function inspectGoogleChromeDmGroupPostsPage(
       postFound: true,
       candidates: [],
       commentThreadKey: commentThreadRecords().find(record => record.article === thread)?.key,
+      commentThreadIdentityKey: commentThreadRecords().find(record => record.article === thread)?.identityKey,
       commenter,
       replyAuthors,
+      threadFound: true,
     };
   }
   if (action === "scroll-comment-thread") {
@@ -925,7 +948,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
     evaluate: (
       fn: typeof inspectGoogleChromeDmGroupPostsPage,
       action: GroupPostsAction,
-      commentIndex?: number | string,
+      commentIndex?: number | string | { key: string; identityKey?: string; commenterUrl?: string },
       processedPostUrls?: string[],
     ) => Promise<GroupPostsPageResult>;
   },
@@ -949,7 +972,11 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
     }
     return added;
   };
-  const evaluate = (action: GroupPostsAction, commentIndex?: number | string) =>
+  const evaluate = (action: GroupPostsAction, commentIndex?: number | string | {
+    key: string;
+    identityKey?: string;
+    commenterUrl?: string;
+  }) =>
     page.evaluate(inspectGoogleChromeDmGroupPostsPage, action, commentIndex, [...completedPostUrls]);
   const waitBriefly = () => new Promise(resolve => setTimeout(resolve, 450));
   const stopped = () => options.isStopped?.() === true;
@@ -1052,17 +1079,25 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       const nextThread = threadState.commentThreads?.find(thread => !processedThreadKeys.has(thread.key));
       if (nextThread) {
         const threadKey = nextThread.key;
-        const threadPosition = await evaluate("scroll-comment-thread", threadKey);
+        const threadRef = {
+          key: threadKey,
+          identityKey: nextThread.identityKey,
+          commenterUrl: nextThread.commenter.url,
+        };
+        const threadPosition = await evaluate("scroll-comment-thread", threadRef);
         if (threadPosition.scrolled) await waitBriefly();
 
-        const thread = await evaluate("inspect-comment-thread", threadKey);
+        const thread = await evaluate("inspect-comment-thread", threadRef);
         if (!thread.commenter) {
-          throw new Error(
-            `The Group Posts comment changed while scanning ${sourcePostUrl || "the current post"}; ` +
-            `the scan stopped without advancing to another post.`,
+          processedThreadKeys.add(threadKey);
+          log(
+            `Group Posts: a visible comment changed before it could be read on ${sourcePostUrl || "the current post"}; ` +
+            `rescanning the remaining comments.`,
           );
+          continue;
         }
         processedThreadKeys.add(threadKey);
+        if (thread.commentThreadKey) processedThreadKeys.add(thread.commentThreadKey);
         const freshCommenter = append(thread.commenter ? [thread.commenter] : []);
         if (freshCommenter.length) {
           log(
@@ -1073,10 +1108,10 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
         }
         if (stopped()) break;
 
-        let expansion = await evaluate("expand-replies", threadKey);
+        let expansion = await evaluate("expand-replies", threadRef);
         if (expansion.scrolled) {
           await waitBriefly();
-          expansion = await evaluate("expand-replies", threadKey);
+          expansion = await evaluate("expand-replies", threadRef);
         }
         if (expansion.clicked) {
           log(
@@ -1086,13 +1121,15 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
           await waitBriefly();
         }
 
-        const expandedThread = await evaluate("inspect-comment-thread", threadKey);
+        const expandedThread = await evaluate("inspect-comment-thread", threadRef);
         if (!expandedThread.commenter) {
-          throw new Error(
-            `The Group Posts comment changed while exposing replies on ${sourcePostUrl || "the current post"}; ` +
-            `the scan stopped without advancing to another post.`,
+          log(
+            `Group Posts: the selected comment was replaced while exposing replies on ${sourcePostUrl || "the current post"}; ` +
+            `continuing with the next live comment instead of stopping the post.`,
           );
+          continue;
         }
+        if (expandedThread.commentThreadKey) processedThreadKeys.add(expandedThread.commentThreadKey);
         const freshReplyAuthors = append(expandedThread.replyAuthors ?? []);
         if (freshReplyAuthors.length) {
           log(
@@ -1131,7 +1168,7 @@ export async function collectGoogleChromeDmGroupPostRecipients(
     evaluate: (
       fn: typeof inspectGoogleChromeDmGroupPostsPage,
       action: GroupPostsAction,
-      commentIndex?: number | string,
+      commentIndex?: number | string | { key: string; identityKey?: string; commenterUrl?: string },
     ) => Promise<GroupPostsPageResult>;
   },
   options: {
