@@ -14,9 +14,9 @@ description: Durable rules for the Send DMs tool in standalone Google Chrome —
 - **Why:** a real behaviour change silently produced a bogus "no readable user rows" failure in the harness.
 - **How to apply:** when editing a stub, grep the dispatcher for its literal match string in the same change, and keep the fixture's per-tab URLs separate (each tab object needs its own `url()`).
 
-- The blue primary control is selected by colour alone (deliberate, user-mandated). Colour alone cannot tell Message from Sign up, so a separate label check (aria-label/title/innerText/textContent) must run on the selected element; when it reads as Sign up / Log in / Register / Join / Create account, the run must skip only that user, not terminate. Facebook shows that control instead of Message for users the account cannot message.
-- **Why:** a blue Sign up button clicked as if it were Message opened a registration dialog and killed the whole execution; other users still had to be processed.
-- **How to apply:** keep the colour-only lookup untouched (adding extra gates to it caused a previous blow-up), add the label gate downstream, and make the skip path `markProcessed` + `skipped++` + return to the Followers list + `continue` — never `break`.
+- Select the profile action only from a unique visible native or ARIA button whose visible text is exactly `Message`, on the already-verified recipient profile page. Do not target links or use button color as the click identifier; a generic text-editor ancestor must not hide the profile action. Keep blue Sign up/WhatsApp checks only as separate diagnostics and per-user skip reasons.
+- **Why:** Facebook's visible Message button was reported by diagnostics but the old candidate lookup still rejected it on group-member profiles with no main landmark and nearby editable page content.
+- **How to apply:** scope exact-text button matches to `main` when present, otherwise require one exact match across the verified profile page; preserve safe per-user skip behavior for Sign up/WhatsApp and never let a failed lookup terminate the rest of the run.
 
 - History for a processed user is Followers list → profile → chat. A single `goBack` lands on the profile, so a return helper that checks `isFollowersPage()` once will fall through to a full `goto(targetUrl)` reload and lose the scroll position. Step back in a bounded loop (about 3 attempts) and only reload as a last resort.
 - **Why:** user saw the tool "go back and then still visit the URL".
