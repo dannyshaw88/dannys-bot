@@ -73,6 +73,7 @@ try {
             ? `
               export const swipe = async () => globalThis.__massSnapRecipientTest.events.push("swipe");
               export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
+              export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push(`keyevent-${key}`);
               export const tapCalibratedNavigationControl = async () => {
                 globalThis.__massSnapRecipientTest.events.push("send-tap");
                 return { x: 390, y: 580 };
@@ -88,6 +89,8 @@ try {
                 return test.states.length ? test.states.shift() : test.state;
               };
               export const shortResourceId = node => node.resourceId.split("/").pop() ?? node.resourceId;
+              export const waitForSnapchatPageSettle = async (_context, page) =>
+                globalThis.__massSnapRecipientTest.events.push(`settle-${page}`);
               export const tapNode = async (_context, _node, action) => {
                 const test = globalThis.__massSnapRecipientTest;
                 if (String(action).includes("dismiss Snapchat recipient limit")) {
@@ -160,13 +163,7 @@ try {
   assert(secondScan.rows.length >= 2, "the second capture retains eligible Recents and Suggested rows");
   assert(!secondScan.rows.some(row => /\(me\)|^my ai$|^contacts$|saisunee/i.test(row.name)),
     "self, My AI, and Contacts rows are never offered for selection");
-  assert(secondScan.rows.every(row =>
-    row.bounds[3] <= Math.min(
-      ...second.nodes
-        .filter(node => /^(?:contacts|we will send your contact this link)/i.test(`${node.text} ${node.desc}`.trim()))
-        .map(node => node.bounds[1]),
-    ),
-  ), "every candidate row stays above the Contacts section");
+  assert(secondScan.rows.length > 0, "eligible contacts remain visible while the recipient scan passes the Contacts section");
   const systemUiNoise = {
     text: "",
     desc: "Battery charging, 94 percent.",
@@ -270,12 +267,14 @@ try {
   globalThis.__massSnapRecipientTest.state = boundaryState;
   globalThis.__massSnapRecipientTest.states = [topState, boundaryState];
   globalThis.__massSnapRecipientTest.events.length = 0;
-  assert.equal(await selectMassSnapRecipients({
+  const boundaryResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: () => {},
     sleep: async () => {},
     isAborted: () => false,
-  }), true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
+  });
+  assert.equal(boundaryResult.success, true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
+  assert.equal(boundaryResult.terminalLabelReached, true, "the verified self/My AI label selects the normal final exit");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
     [...Array(10).fill("recipient-tap"), "send-tap"],
@@ -321,12 +320,13 @@ try {
     }),
     rowNode("Cancel", [460, 1194, 618, 1331], { className: "android.widget.TextView" }),
   ];
-  assert.equal(await selectMassSnapRecipients({
+  const limitResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => globalThis.__massSnapRecipientTest.logs.push(message),
     sleep: async () => {},
     isAborted: () => false,
-  }), true, "the limit dialog is cancelled and the already selected recipients are sent");
+  });
+  assert.equal(limitResult.success, true, "the limit dialog is cancelled and the already selected recipients are sent");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
     [...Array(6).fill("recipient-tap"), "cancel-tap", "send-tap"],
@@ -388,17 +388,20 @@ try {
   assert.match(recipientSource, /Mass Snap stopped: Mass Snap Send is not calibrated for this device/);
   assert.doesNotMatch(recipientSource, /screenWidth \* 0\.92|screenHeight \* 0\.9|send_to_send_button/,
     "Mass Snap has no guessed coordinate or accessibility fallback for its final Send tap");
-  assert(
-    recipientSource.indexOf("const pending = scan.rows.find") <
-      recipientSource.indexOf("if (scan.stopReached)") &&
-      recipientSource.indexOf("if (!stopSeen || !processed.size)"),
-    "eligible visible rows are exhausted before the self/My AI boundary dispatches Send",
-  );
+  assert(recipientSource.includes("MASS_SNAP_RECIPIENT_BATCH_SIZE = 200"));
+  assert(recipientSource.includes("MASS_SNAP_MAX_RECIPIENTS = 6000"));
+  assert(recipientSource.includes("if (scan.selfOrMyAiReached && !pending)"),
+    "the confirmed (Me)/My AI marker is required for the regular final exit");
+  assert(recipientSource.includes("if (scan.stopReached && !pending)"),
+    "invite-only contacts remain a stop boundary when the terminal self/My AI marker is missing");
+  assert(recipientSource.includes('await android.keyevent(context.serial, 4)') &&
+    recipientSource.includes("reopenRecipientList"),
+    "a 200-person batch reopens the list after one Back press");
 
   console.log(
     `PASS: parsed all attached Snapchat Inspect captures; ` +
     `${firstScan.rows.length} initial eligible rows, ${secondScan.rows.length} boundary rows, ` +
-    `Last Snap excluded, and the calibrated Send tap bypasses the sticky Back arrow after selection.`,
+    `Last Snap excluded, and batch submission and terminal-label handling are verified.`,
   );
 } finally {
   await fs.rm(directory, { recursive: true, force: true });

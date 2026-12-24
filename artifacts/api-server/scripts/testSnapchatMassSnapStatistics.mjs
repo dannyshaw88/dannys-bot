@@ -20,7 +20,7 @@ const [massSnap, context, route, storage, statsPage, dashboard, activityDetail] 
 const massSnapMetricAt = massSnap.indexOf('context.onMetric?.("snapchat_mass_snaps")');
 assert(massSnapMetricAt > massSnap.indexOf("if (!await sendMassSnapToRecipients(context))"),
   "Mass Snap statistics are emitted only after recipient submission succeeds");
-assert(massSnapMetricAt < massSnap.indexOf('context.onLog(`Mass Snap: sent "${fileName}"'),
+assert(massSnapMetricAt < massSnap.indexOf('context.onLog(`Mass Snap: submitted "${fileName}"'),
   "the separate Mass Snap count is recorded before the success log");
 assert(context.includes('"snapchat_mass_snaps"'), "Snapchat tool context accepts the dedicated metric");
 assert(route.includes("snapchatMassSnaps: 0"), "the Snapchat cycle initializes the dedicated counter");
