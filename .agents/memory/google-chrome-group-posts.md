@@ -1,16 +1,12 @@
 ---
 name: Facebook Group Posts recipient scan
-description: Group Posts handles reply authors only; it must ignore post authors, reactors, and top-level commenters.
+description: Process comment authors and visible reply authors in order, scrolling the comment view before advancing posts.
 ---
 
-For Group Posts, open the post's comments, expand all “View more comments/answers” controls, then expand each comment's “View X replies” controls and message only the authors of those replies. Do not message post authors, reactors, or top-level commenters, and do not open engagement lists or select the All tab.
+For Group Posts, open the post's comment view and collect visible comment and reply authors in DOM order. Do not click “View more comments/answers” or “View X replies” text controls; the comment icon opens the list needed for this source. Message each author once, scroll the comment view to expose more, then close the post, scroll the group feed, and continue to the next post.
 
-**Why:** The user narrowed this source to reply authors only after prior runs targeted the wrong people and opened irrelevant engagement surfaces.
+**Why:** Facebook's comment view already shows the target commenters and replies; targeting text expanders caused wrong clicks, while failing to close the post caused the same post to reopen.
 
-**How to apply:** Keep recipient collection incremental so the sender completes each reply-author batch before the scanner expands the next reply group or moves to another post. Keep processing state independent of DOM markers because Facebook can rerender the feed.
+**How to apply:** Derive the post ID from the permalink route when the feed card did not expose it, track completed post IDs in scanner memory across DOM rerenders, and close the active post dialog before finding the next feed item.
 
-Match reply-expansion controls to their owning top-level comment. Do not click generic “Reply” controls or infer targets from text alone; use the explicit “View X replies” / “View more comments/answers” labels.
-
-**Why:** Facebook places reply actions and reply-expansion controls near one another, so broad matching can click the wrong control.
-
-**How to apply:** Scope reply expansion to the comment thread and validate the exact accessible label before clicking.
+Only collect profile links inside comment/reply article rows. Never include the post author or reactors, and never open the engagement list or select its All tab.

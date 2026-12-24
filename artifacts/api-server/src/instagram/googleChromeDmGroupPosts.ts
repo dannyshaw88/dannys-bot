@@ -50,6 +50,7 @@ type GroupPostsAction =
   | "open-comments"
   | "scroll-homepage-feed"
   | "inspect-comments-ready"
+  | "collect-visible-commenters"
   | "inspect-comment-threads"
   | "inspect-comment-thread"
   | "scroll-comment-thread"
@@ -76,6 +77,7 @@ type GroupPostsPageResult = {
   commentCount?: number;
   replyCount?: number;
   commentThreadCount?: number;
+  commentParticipants?: GoogleChromeDmGroupPostRecipient[];
   commenter?: GoogleChromeDmGroupPostRecipient;
   replyAuthors?: GoogleChromeDmGroupPostRecipient[];
   postDialogClosed?: boolean;
@@ -261,6 +263,9 @@ export function inspectGoogleChromeDmGroupPostsPage(
         }
       } catch {}
     }
+    if (target.postId) {
+      return `https://www.facebook.com/groups/${target.groupId}/permalink/${target.postId}/`;
+    }
     return undefined;
   };
   const roots = allElements(doc, "[role='dialog'],[role='article'],article,main,[role='main']");
@@ -330,6 +335,16 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return null;
   };
   const postRoot = (() => {
+    if (target.postId) {
+      const postDialog = roots.find(root =>
+        visible(root) &&
+        root.getAttribute?.("role") === "dialog" &&
+        buttonsIn(root).some(button => visible(button) && /^close$/i.test(labelOf(button))) &&
+        (buttonsIn(root).some(button => visible(button) && isCommentButton(button)) ||
+          allElements(root, "[role='article']").length > 0),
+      );
+      if (postDialog) return postDialog;
+    }
     const matches = roots.filter(root =>
       visible(root) &&
       root.getAttribute?.("data-aura-group-post-processed") !== "true" &&
@@ -474,6 +489,18 @@ export function inspectGoogleChromeDmGroupPostsPage(
   const postUrl = (): string | undefined => {
     return postUrlForRoot(postRoot);
   };
+  const collectVisibleCommentParticipants = (): GoogleChromeDmGroupPostRecipient[] => {
+    const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();
+    for (const article of allElements(postRoot, "[role='article']")) {
+      for (const anchor of profileLinksInCommentArticle(article, true)) {
+        const candidate = candidateFromAnchor(anchor);
+        if (!candidate) continue;
+        const key = candidate.url.toLocaleLowerCase();
+        if (key && !byId.has(key)) byId.set(key, candidate);
+      }
+    }
+    return [...byId.values()];
+  };
   const collectFrom = (root: any): GoogleChromeDmGroupPostRecipient[] => {
     const byId = new Map<string, GoogleChromeDmGroupPostRecipient>();
     for (const anchor of allElements(root, "a[href]")) {
@@ -588,6 +615,9 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return { pageUrl, postFound: true, candidates: [], dialogFound: Boolean(dialog), ...click(closeButton, "Close") };
   }
   if (action === "open-comments") {
+    if (target.postId && postRoot.getAttribute?.("role") === "dialog") {
+      return { pageUrl, postFound: true, candidates: [], clicked: true, label: "comments already open" };
+    }
     const commentButton = buttonsIn(postRoot).find(isCommentButton);
     if (commentButton && !visible(commentButton) && typeof commentButton.scrollIntoView === "function") {
       commentButton.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
@@ -619,6 +649,14 @@ export function inspectGoogleChromeDmGroupPostsPage(
       commentThreadCount: commentArticles().filter(article =>
         profileLinksInCommentArticle(article, false).some(anchor => !!candidateFromAnchor(anchor)),
       ).length,
+    };
+  }
+  if (action === "collect-visible-commenters") {
+    return {
+      pageUrl,
+      postFound: true,
+      candidates: collectVisibleCommentParticipants(),
+      commentParticipants: collectVisibleCommentParticipants(),
     };
   }
   if (action === "inspect-comment-thread") {
@@ -698,8 +736,15 @@ export function inspectGoogleChromeDmGroupPostsPage(
         } catch {}
       }
     }
-    const closeButton = postRoot.getAttribute?.("role") === "dialog"
-      ? findButton(postRoot, control => /^close$/i.test(labelOf(control)))
+    const closeDialog = postRoot.getAttribute?.("role") === "dialog"
+      ? postRoot
+      : allElements(doc, "[role='dialog']").find(dialog =>
+        visible(dialog) &&
+        buttonsIn(dialog).some(control => visible(control) && /^close$/i.test(labelOf(control))) &&
+        allElements(dialog, "[role='article']").length > 0,
+      );
+    const closeButton = closeDialog
+      ? findButton(closeDialog, control => /^close$/i.test(labelOf(control)))
       : null;
     const closed = closeButton ? click(closeButton, labelOf(closeButton)).clicked : false;
     return {
@@ -828,7 +873,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       }
       throw new Error("The configured Group Posts URL did not expose its Facebook group post and action controls.");
     }
-    const sourcePostUrl = inspect.postUrl;
+    let sourcePostUrl = inspect.postUrl;
 
     let comments = await evaluate("open-comments");
     if (comments.scrolled) {
@@ -855,59 +900,35 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       `Group Posts: comments view ready at ${commentsReady?.pageUrl || "the current post"}; ` +
       `${commentsReady?.candidates.length ?? 0} visible profile(s), ${commentsReady?.replyCount ?? 0} reply group(s) found.`,
     );
-    let commentActions = 0;
-    while (!stopped() && commentActions < 5000) {
-      const more = await evaluate("load-more-comments");
-      if (more.clicked) {
-        commentActions++;
-        await waitBriefly();
-        continue;
+    if (!sourcePostUrl) {
+      try {
+        const current = new URL(commentsReady?.pageUrl || "");
+        const match = current.pathname.match(/^\/groups\/(\d+)\/(?:permalink|posts)\/(\d+)\/?$/i);
+        if (match) sourcePostUrl = `https://www.facebook.com/groups/${match[1]}/permalink/${match[2]}/`;
+      } catch {}
+    }
+    let scrolls = 0;
+    while (!stopped() && scrolls < 5000) {
+      const visibleParticipants = await evaluate("collect-visible-commenters");
+      const freshRecipients = append(visibleParticipants.commentParticipants ?? visibleParticipants.candidates);
+      if (freshRecipients.length) {
+        log(
+          `Group Posts: messaging ${freshRecipients.length} visible comment/reply author(s) ` +
+          `from ${sourcePostUrl || "the current post"} in screen order.`,
+        );
+        yield { recipients: freshRecipients, sourcePostUrl };
       }
       const movement = await evaluate("scroll-comments");
-      if (movement.scrolled) {
-        commentActions++;
-        await waitBriefly();
-        continue;
-      }
-      break;
-    }
-    if (commentActions >= 5000) {
-      throw new Error("The comments list did not finish expanding after 5,000 measured actions; no partial Group Posts list will be messaged.");
-    }
-    const threads = await evaluate("inspect-comment-threads");
-    const threadCount = threads.commentThreadCount ?? 0;
-    log(`Group Posts: expanded available comments/answers; processing ${threadCount} top-level comment thread(s).`);
-    for (let commentIndex = 0; commentIndex < threadCount && !stopped(); commentIndex++) {
-      await evaluate("scroll-comment-thread", commentIndex);
+      if (!movement.scrolled) break;
+      scrolls++;
+      log(
+        `Group Posts: scrolled the open comment view to expose more authors ` +
+        `(pass ${scrolls}, position ${movement.top}/${movement.maxTop}).`,
+      );
       await waitBriefly();
-      let thread = await evaluate("inspect-comment-thread", commentIndex);
-      const knownReplies = new Set<string>();
-      const alreadyLoadedReplies = append(thread.replyAuthors ?? []);
-      if (alreadyLoadedReplies.length) {
-        for (const candidate of alreadyLoadedReplies) knownReplies.add(groupPostProfileKey(candidate.url));
-        log(`Group Posts: found ${alreadyLoadedReplies.length} already-expanded reply author(s).`);
-        yield { recipients: alreadyLoadedReplies, sourcePostUrl };
-      }
-      let expandedReplies = 0;
-      while (!stopped() && expandedReplies < 1000) {
-        const reply = await evaluate("expand-replies", commentIndex);
-        if (!reply.clicked) break;
-        expandedReplies++;
-        log(`Group Posts: expanded ${reply.label || "a reply group"} for ${thread.commenter?.name || "the current commenter"}.`);
-        await waitBriefly();
-        thread = await evaluate("inspect-comment-thread", commentIndex);
-        const newlyVisibleReplies = (thread.replyAuthors ?? []).filter(candidate => {
-          const key = groupPostProfileKey(candidate.url);
-          if (!key || knownReplies.has(key)) return false;
-          knownReplies.add(key);
-          return true;
-        });
-        const replyBatch = append(newlyVisibleReplies);
-        if (replyBatch.length) yield { recipients: replyBatch, sourcePostUrl };
-      }
-      if (expandedReplies >= 1000) {
-        throw new Error("A comment's replies did not finish expanding after 1,000 measured actions; no partial Group Posts list will be messaged.");
-      }
+    }
+    if (scrolls >= 5000) {
+      throw new Error("The open comments view did not reach its end after 5,000 measured scrolls; no partial post scan was treated as complete.");
     }
     await finishCurrentPost(sourcePostUrl, commentsReady?.pageUrl || "");
     if (configuredPostOnly) {

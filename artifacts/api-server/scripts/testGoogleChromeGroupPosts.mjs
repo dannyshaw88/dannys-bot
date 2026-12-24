@@ -235,15 +235,14 @@ button(firstComment, "View 1 reply", () => {
   replyActionClicked = true;
 }, { text: "Reply" });
 const viewReplies = button(firstComment, "View 2 replies", () => {
-  if (repliesLoaded) return;
-  repliesLoaded = true;
-  viewReplies.display = "none";
-  const replyOne = new ElementFixture("div", { role: "article" });
-  const replyTwo = new ElementFixture("div", { role: "article" });
-  link(replyOne, "31", "Reply Author One");
-  link(replyTwo, "32", "Reply Author Two");
-  firstComment.append(replyOne, replyTwo);
+  replyActionClicked = true;
 }, { text: "View 2 replies" });
+const replyOne = new ElementFixture("div", { role: "article" });
+const replyTwo = new ElementFixture("div", { role: "article" });
+link(replyOne, "31", "Reply Author One");
+link(replyTwo, "32", "Reply Author Two");
+firstComment.append(replyOne, replyTwo);
+repliesLoaded = true;
 commentRows.append(firstComment);
 const viewMore = button(commentRows, "View more answers", () => {
   if (moreCommentsLoaded) return;
@@ -341,10 +340,14 @@ const recipientStream = streamGoogleChromeDmGroupPostRecipients(page, {
 });
 const orderedBatches = [];
 const firstBatch = await recipientStream.next();
-assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Reply Author One", "Reply Author Two"]);
+assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), [
+  "Commenter One",
+  "Reply Author One",
+  "Reply Author Two",
+]);
 assert.equal(eventOrder.includes("open-likers"), false, "never opens the post engagement list");
-assert.ok(eventOrder.includes("open-comments"), "opens the post comments so it can reach reply-expansion controls");
-assert.equal(replyActionClicked, false, "does not click a comment Reply action instead of a View replies control");
+assert.ok(eventOrder.includes("open-comments"), "opens the post's comment view");
+assert.equal(replyActionClicked, false, "does not click View replies when the comment icon already exposes replies");
 let nextBatch = await recipientStream.next();
 while (!nextBatch.done) {
   orderedBatches.push(...(nextBatch.value?.recipients ?? []));
@@ -359,7 +362,7 @@ const result = {
   stopped: false,
 };
 assert.equal(reactionsVisible, false, "never opens the engagement dialog");
-assert.equal(moreAnswersClicked, true, "expands View more answers before walking comments");
+assert.equal(moreAnswersClicked, false, "does not target View more answers text controls");
 assert.equal(allTab.getAttribute("aria-selected"), "false", "never selects the reactions All tab");
 assert.equal(replyActionClicked, false, "does not click a Reply action whose accessible label resembles a reply-expansion control");
 assert.equal(postDialog.display, "none", "closes the comments post view before finishing the selected post");
@@ -369,18 +372,22 @@ assert.equal(
   "retain the exact selected post so source-page checks cannot accept another post",
 );
 assert.deepEqual(result.recipients.map(candidate => candidate.name), [
+  "Commenter One",
   "Reply Author One",
   "Reply Author Two",
+  "Commenter Three",
 ]);
 assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
-assert.ok(eventOrder.indexOf("load-more-comments") < eventOrder.indexOf("inspect-comment-thread"));
-assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("expand-replies"));
+assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("collect-visible-commenters"));
+assert.ok(eventOrder.indexOf("collect-visible-commenters") < eventOrder.indexOf("scroll-comments"));
+assert.equal(eventOrder.includes("load-more-comments"), false);
+assert.equal(eventOrder.includes("expand-replies"), false);
 assert.equal(eventOrder.filter(action => action === "open-comments").length, 2, "scrolls to comments, then performs a fresh live lookup");
 assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
-assert.ok(logs.some(message => message.includes("expanded View 2 replies")));
-assert.ok(!result.recipients.some(candidate => ["Commenter One", "Commenter Two", "Commenter Three"].includes(candidate.name)));
-console.log("PASS: Group Posts ignores authors, reactions, and top-level commenters; it messages expanded reply authors only.");
+assert.ok(logs.some(message => message.includes("scrolled the open comment view to expose more authors")));
+assert.ok(!result.recipients.some(candidate => candidate.name === "Ladenise M Johnson"));
+console.log("PASS: Group Posts messages visible commenter/reply authors in order, scrolls comments, and never targets the author or reactions.");
 
 {
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
@@ -478,33 +485,44 @@ console.log("PASS: Group Posts ignores authors, reactions, and top-level comment
 
 {
   const noAuthorActions = [];
+  let groupInspectCalls = 0;
+  let completedPathsOnSecondScan = [];
   const noAuthorStream = streamGoogleChromeDmGroupPostRecipients({
-    async evaluate(_fn, action) {
+    async evaluate(_fn, action, _commentIndex, processedPostUrls) {
       noAuthorActions.push(action);
       if (action === "inspect-post") {
+        groupInspectCalls++;
+        if (groupInspectCalls > 1) completedPathsOnSecondScan = [...processedPostUrls];
         return {
-          pageUrl: "https://www.facebook.com/groups/123/permalink/998/",
-          postFound: true,
+          pageUrl: "https://www.facebook.com/groups/123/",
+          postFound: groupInspectCalls === 1,
           candidates: [],
-          postUrl: "https://www.facebook.com/groups/123/permalink/998/",
+          ...(groupInspectCalls === 1 ? {} : { done: true }),
         };
       }
       if (action === "open-comments") return { pageUrl: "", postFound: true, candidates: [], clicked: true };
       if (action === "inspect-comments-ready") {
-        return { pageUrl: "", postFound: true, candidates: [], readyState: "complete", commentCount: 0, replyCount: 0 };
-      }
-      if (action === "inspect-comment-threads") {
-        return { pageUrl: "", postFound: true, candidates: [], commentThreadCount: 0 };
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/permalink/998/",
+          postFound: true,
+          candidates: [],
+          readyState: "complete",
+          commentCount: 0,
+          replyCount: 0,
+        };
       }
       if (action === "finish-post") {
         return { pageUrl: "", postFound: true, candidates: [], postDialogClosed: true };
       }
-      return { pageUrl: "", postFound: true, candidates: [], clicked: false, scrolled: false };
+      return { pageUrl: "", postFound: true, candidates: [], commentParticipants: [], clicked: false, scrolled: false };
     },
-  }, { sourceUrl: "https://www.facebook.com/groups/123/permalink/998/" });
+  }, { sourceUrl: "https://www.facebook.com/groups/123/" });
   const noAuthorResult = await noAuthorStream.next();
-  assert.equal(noAuthorResult.value?.done, true, "comments are processed without requiring a post-author profile");
+  assert.equal(noAuthorResult.value?.done, true, "moves past an empty post without requiring a post-author profile");
   assert.ok(noAuthorActions.includes("open-comments"));
+  assert.equal(groupInspectCalls, 2, "scans the source post once, then looks for the next post");
+  assert.deepEqual(completedPathsOnSecondScan, ["/groups/123/permalink/998/"], "tracks the permalink even when the feed scan did not provide its post URL");
+  assert.equal(noAuthorActions.filter(action => action === "open-comments").length, 1, "does not reopen the same post after closing it");
   assert.equal(noAuthorActions.includes("open-likers"), false);
 }
 

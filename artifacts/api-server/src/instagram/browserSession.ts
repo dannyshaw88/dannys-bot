@@ -5750,7 +5750,7 @@ export async function runGoogleChromeDm(
     });
     emit("Run started.");
     if (sourceType === "groupPosts") {
-      emit("Group Posts source selected; expanding comment and reply controls, then messaging reply authors only.");
+      emit("Group Posts source selected; reading visible commenters and replies, scrolling the comment view, and moving post by post.");
     } else if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
     } else if (sourceType === "search") {
