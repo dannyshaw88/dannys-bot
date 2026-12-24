@@ -1359,3 +1359,17 @@ mtime_ms = 1798114706949
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f77da648-a4f2-4b95-a153-ef8dd3b7f84b/3815817d-e0d4-422a-b7cb-36bc808c1aa0"
 storage_version_token = "1798114716713599"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9ow7Dun5uxC6u4_O3GEoN"
+uri = "file://generated-artifacts/google-chrome-group-post-scan-hotfix.zip"
+type = "unspecified"
+title = "Updated Group Posts scan hotfix"
+description = "Replaces the earlier API hotfix with stable comment-thread tracking, so Facebook row virtualization cannot silently skip to the next post. Archive contains only index.mjs."
+logical_id = "66bcefa2-c1bc-4c98-a3b6-87dff591e096"
+content_hash = "sha256:59fa397756d387ebded9ac6ff7191e8ccfa95733a5ec083e1e97f8f44e5c0801"
+size = 2072041
+mtime_ms = 1798115825050
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/66bcefa2-c1bc-4c98-a3b6-87dff591e096/b62c46ea-18cd-46bf-ad83-3b278dcc3ae0"
+storage_version_token = "1798115839492035"
+content_type = "application/octet-stream"

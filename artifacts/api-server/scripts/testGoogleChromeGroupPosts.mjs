@@ -348,6 +348,9 @@ globalThis.window = { innerWidth: 1280, innerHeight: 800 };
 
 const detachedPageFunction = new Function(`return (${inspectGoogleChromeDmGroupPostsPage.toString()})`)();
 assert.equal(detachedPageFunction("inspect-post").author.name, "Ladenise M Johnson");
+const firstCommentThreadKey = detachedPageFunction("inspect-comment-threads")
+  .commentThreads.find(thread => thread.commenter.name === "Commenter One")?.key;
+assert.ok(firstCommentThreadKey, "assigns a stable key to the first top-level comment");
 
 const eventOrder = [];
 let sawLoadingCommentsView = false;
@@ -381,6 +384,11 @@ assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), [
   "Reply Author One",
   "Reply Author Two",
 ], "expands this comment's replies and yields their authors before advancing");
+const firstCommentAfterExpansion = detachedPageFunction("inspect-comment-thread", firstCommentThreadKey);
+assert.equal(firstCommentAfterExpansion.commenter.name, "Commenter One",
+  "re-finds the same top-level comment by key after its replies render");
+assert.deepEqual(firstCommentAfterExpansion.replyAuthors.map(candidate => candidate.name),
+  ["Reply Author One", "Reply Author Two"]);
 assert.equal(replyActionClicked, true, "clicks the View replies control scoped to this comment");
 orderedBatches.push(...(nextBatch.value?.recipients ?? []));
 nextBatch = await recipientStream.next();
@@ -433,6 +441,98 @@ assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post r
 assert.ok(logs.some(message => message.includes("scrolled the open comment view to expose more comments")));
 assert.ok(!result.recipients.some(candidate => candidate.name === "Ladenise M Johnson"));
 console.log("PASS: Group Posts messages visible commenter/reply authors in order, scrolls comments, and never targets the author or reactions.");
+
+{
+  const virtualizedAuthors = [
+    { key: "thread-commenter-a", url: "https://www.facebook.com/groups/123/user/71/", name: "Commenter A" },
+    { key: "thread-commenter-b", url: "https://www.facebook.com/groups/123/user/72/", name: "Commenter B" },
+    { key: "thread-commenter-c", url: "https://www.facebook.com/groups/123/user/73/", name: "Commenter C" },
+  ];
+  const actions = [];
+  let visibleThread = 0;
+  let postFinished = false;
+  const virtualizedPage = {
+    async evaluate(_fn, action, threadKey) {
+      actions.push({ action, threadKey });
+      if (action === "inspect-post") {
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/",
+          postFound: !postFinished,
+          postUrl: "https://www.facebook.com/groups/123/permalink/1008/",
+          candidates: [],
+        };
+      }
+      if (action === "open-comments") {
+        return { pageUrl: "https://www.facebook.com/groups/123/permalink/1008/", postFound: true, candidates: [], clicked: true };
+      }
+      if (action === "inspect-comments-ready") {
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/permalink/1008/",
+          postFound: true,
+          candidates: [{ url: "https://www.facebook.com/groups/123/user/70/", name: "Post Author" }, virtualizedAuthors[visibleThread]],
+          readyState: "complete",
+          commentCount: 0,
+          replyCount: 0,
+        };
+      }
+      if (action === "inspect-comment-threads") {
+        const thread = virtualizedAuthors[visibleThread];
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/permalink/1008/",
+          postFound: true,
+          candidates: [],
+          commentThreadCount: 1,
+          commentThreads: [{ key: thread.key, commenter: thread }],
+        };
+      }
+      if (action === "scroll-comment-thread") {
+        return { pageUrl: "", postFound: true, candidates: [], scrolled: false };
+      }
+      if (action === "inspect-comment-thread") {
+        const thread = virtualizedAuthors.find(candidate => candidate.key === threadKey);
+        return thread
+          ? { pageUrl: "", postFound: true, candidates: [], commentThreadKey: thread.key, commenter: thread, replyAuthors: [] }
+          : { pageUrl: "", postFound: true, candidates: [], replyAuthors: [] };
+      }
+      if (action === "expand-replies") {
+        return { pageUrl: "", postFound: true, candidates: [], clicked: false };
+      }
+      if (action === "scroll-comments") {
+        if (visibleThread < virtualizedAuthors.length - 1) {
+          visibleThread++;
+          return { pageUrl: "", postFound: true, candidates: [], scrolled: true, top: visibleThread * 300, maxTop: 900 };
+        }
+        return { pageUrl: "", postFound: true, candidates: [], scrolled: false, top: 900, maxTop: 900 };
+      }
+      if (action === "finish-post") {
+        assert.equal(visibleThread, virtualizedAuthors.length - 1,
+          "does not finish the post until the virtualized comments have all been reached");
+        postFinished = true;
+        return { pageUrl: "", postFound: true, candidates: [], postDialogClosed: true };
+      }
+      return { pageUrl: "", postFound: true, candidates: [], clicked: false, scrolled: false };
+    },
+  };
+  const virtualizedRecipients = [];
+  for await (const batch of streamGoogleChromeDmGroupPostRecipients(virtualizedPage, {
+    sourceUrl: "https://www.facebook.com/groups/123/",
+  })) {
+    virtualizedRecipients.push(...batch.recipients);
+  }
+  assert.deepEqual(
+    virtualizedRecipients.map(candidate => candidate.name),
+    ["Commenter A", "Commenter B", "Commenter C"],
+    "re-identifies each comment by stable key after Facebook replaces the visible article during scrolling",
+  );
+  assert.deepEqual(
+    actions.filter(entry => entry.action === "inspect-comment-thread")
+      .map(entry => entry.threadKey)
+      .filter((threadKey, index, threadKeys) => index === 0 || threadKey !== threadKeys[index - 1]),
+    ["thread-commenter-a", "thread-commenter-b", "thread-commenter-c"],
+    "re-identifies the next thread instead of keeping a stale numeric index after each virtualized scroll",
+  );
+  console.log("PASS: Group Posts processes each virtualized comment thread before advancing to another post.");
+}
 
 {
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
