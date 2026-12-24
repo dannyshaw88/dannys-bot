@@ -1,22 +1,16 @@
 ---
 name: Facebook Group Posts recipient scan
-description: Safely collect post authors, reactors, commenters, and reply authors for Google Chrome DM sources.
+description: Group Posts handles reply authors only; it must ignore post authors, reactors, and top-level commenters.
 ---
 
-Facebook post buttons labeled like “Like: 32 people” open the reactor list; buttons labeled “React with Like to …” apply a reaction and must not be tapped by the recipient scanner.
+For Group Posts, open the post's comments, expand all “View more comments/answers” controls, then expand each comment's “View X replies” controls and message only the authors of those replies. Do not message post authors, reactors, or top-level commenters, and do not open engagement lists or select the All tab.
 
-**Why:** The live post DOM exposes both controls, and confusing them would change the post instead of opening its engagement list.
+**Why:** The user narrowed this source to reply authors only after prior runs targeted the wrong people and opened irrelevant engagement surfaces.
 
-**How to apply:** When scanning reactions, match count-bearing people controls, select the All tab, and deduplicate profile IDs before using the list.
+**How to apply:** Keep recipient collection incremental so the sender completes each reply-author batch before the scanner expands the next reply group or moves to another post. Keep processing state independent of DOM markers because Facebook can rerender the feed.
 
-For Group Posts, process one post in this order: message the author; open the engagement list, select All, message reactors, and close it; expand all “View more answers” / “View more comments” controls; then handle each top-level comment before moving to that comment's replies; after the post is exhausted, continue to the next post.
+Match reply-expansion controls to their owning top-level comment. Do not click generic “Reply” controls or infer targets from text alone; use the explicit “View X replies” / “View more comments/answers” labels.
 
-**Why:** The user explicitly specified this order after runs expanded replies at the wrong time and did not progress through the post correctly.
+**Why:** Facebook places reply actions and reply-expansion controls near one another, so broad matching can click the wrong control.
 
-**How to apply:** Keep the source scanner incremental so the sender finishes each yielded recipient batch before it resumes expanding later content or selecting another post. Bind reply-expansion controls to their owning top-level comment, not the whole post.
-
-The first post author must be sent through the normal new-recipient-tab DM flow before opening the post or its engagement/comments. Do not let automatic Girls Only name recognition block this priority author; continue to honor explicit excluded-name settings and confirmed sent-history.
-
-**Why:** The user expects the author to be the first recipient, and the automatic name classifier rejected a real author before profile navigation, making the scanner appear to open a post instead.
-
-**How to apply:** Preserve the post-author role on the first recipient batch through sender filtering. Track completed post URLs in scanner memory as well as a DOM marker, because Facebook can rerender the feed and erase element attributes when a modal closes.
+**How to apply:** Scope reply expansion to the comment thread and validate the exact accessible label before clicking.

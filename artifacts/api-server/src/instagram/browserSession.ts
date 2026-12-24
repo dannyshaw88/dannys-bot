@@ -5750,7 +5750,7 @@ export async function runGoogleChromeDm(
     });
     emit("Run started.");
     if (sourceType === "groupPosts") {
-      emit("Group Posts source selected; collecting the post author, reactions, commenters, and reply authors.");
+      emit("Group Posts source selected; expanding comment and reply controls, then messaging reply authors only.");
     } else if (sourceType === "groupMembers") {
       emit("Group Members source selected; only the “New to the group” section will be scanned.");
     } else if (sourceType === "search") {
@@ -5908,7 +5908,6 @@ export async function runGoogleChromeDm(
       name: string;
       photoUrl?: string;
       photoPending?: boolean;
-      isPostAuthor?: boolean;
     }> | null = null;
     let groupPostSourcePostUrl: string | undefined;
     let groupPostSourceExhausted = false;
@@ -6196,7 +6195,6 @@ export async function runGoogleChromeDm(
       name: string;
       photoUrl?: string;
       photoPending?: boolean;
-      isPostAuthor?: boolean;
     }> = await collectSourceProfiles();
     appendGoogleChromeDmDiagnostic(profileId, "source-initial-scan-complete", {
       runId: diagnosticRunId,
@@ -6678,7 +6676,6 @@ export async function runGoogleChromeDm(
     while (!isStopped() && result.sent < targetSends && !stopAfterProfileIdentityMismatch) {
       let candidate: {
         url: string; name: string; photoUrl?: string; photoPending?: boolean;
-        isPostAuthor?: boolean;
       } | null = null;
       for (const visibleCandidate of candidates) {
         const key = profileKey(visibleCandidate.url);
@@ -6699,10 +6696,7 @@ export async function runGoogleChromeDm(
           ...visibleCandidate,
           photoUrl: visibleCandidate.photoUrl ?? previous?.photoUrl,
         });
-        const isGroupPostAuthor = sourceType === "groupPosts" && visibleCandidate.isPostAuthor === true;
-        const mayRevisitUnmessagedPostAuthor = isGroupPostAuthor &&
-          !alreadyMessaged.has(googleChromeDmRecipientKey(visibleCandidate.url) ?? "");
-        if (processedUrlByKey.has(key) && !mayRevisitUnmessagedPostAuthor) {
+        if (processedUrlByKey.has(key)) {
           previouslyProcessed.set(key, visibleCandidate.name);
           logUserScan(
             visibleCandidate,
@@ -6711,9 +6705,7 @@ export async function runGoogleChromeDm(
           );
           continue;
         }
-        const reason = candidateFilterReason(visibleCandidate, {
-          skipGirlsOnly: isGroupPostAuthor,
-        });
+        const reason = candidateFilterReason(visibleCandidate);
         if (reason) {
           markProcessed(visibleCandidate.url);
           result.skipped++;

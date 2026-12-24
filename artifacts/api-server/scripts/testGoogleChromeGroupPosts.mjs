@@ -341,15 +341,10 @@ const recipientStream = streamGoogleChromeDmGroupPostRecipients(page, {
 });
 const orderedBatches = [];
 const firstBatch = await recipientStream.next();
-assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Ladenise M Johnson"]);
-assert.equal(firstBatch.value?.recipients[0]?.isPostAuthor, true, "marks the first recipient as the post author");
-assert.equal(eventOrder.includes("open-likers"), false, "does not open engagement until the author batch has been handed to the sender");
-const engagementBatch = await recipientStream.next();
-assert.deepEqual(engagementBatch.value?.recipients.map(candidate => candidate.name), ["Like User One", "Like User Two"]);
-assert.equal(eventOrder.includes("open-comments"), false, "does not open comments until engagement recipients have been handed to the sender");
-const commenterBatch = await recipientStream.next();
-assert.deepEqual(commenterBatch.value?.recipients.map(candidate => candidate.name), ["Commenter One"]);
-assert.equal(replyActionClicked, false, "does not open replies until the commenter batch has been handed to the sender");
+assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Reply Author One", "Reply Author Two"]);
+assert.equal(eventOrder.includes("open-likers"), false, "never opens the post engagement list");
+assert.ok(eventOrder.includes("open-comments"), "opens the post comments so it can reach reply-expansion controls");
+assert.equal(replyActionClicked, false, "does not click a comment Reply action instead of a View replies control");
 let nextBatch = await recipientStream.next();
 while (!nextBatch.done) {
   orderedBatches.push(...(nextBatch.value?.recipients ?? []));
@@ -358,16 +353,14 @@ while (!nextBatch.done) {
 const result = {
   recipients: [
     ...(firstBatch.value?.recipients ?? []),
-    ...(engagementBatch.value?.recipients ?? []),
-    ...(commenterBatch.value?.recipients ?? []),
     ...orderedBatches,
   ],
   sourcePostUrl: firstBatch.value?.sourcePostUrl,
   stopped: false,
 };
-assert.equal(reactionsVisible, false, "the engagement dialog is closed before comments are scanned");
+assert.equal(reactionsVisible, false, "never opens the engagement dialog");
 assert.equal(moreAnswersClicked, true, "expands View more answers before walking comments");
-assert.equal(allTab.getAttribute("aria-selected"), "true", "clicks Facebook's descriptively labelled All tab before reading reactions");
+assert.equal(allTab.getAttribute("aria-selected"), "false", "never selects the reactions All tab");
 assert.equal(replyActionClicked, false, "does not click a Reply action whose accessible label resembles a reply-expansion control");
 assert.equal(postDialog.display, "none", "closes the comments post view before finishing the selected post");
 assert.equal(
@@ -376,29 +369,18 @@ assert.equal(
   "retain the exact selected post so source-page checks cannot accept another post",
 );
 assert.deepEqual(result.recipients.map(candidate => candidate.name), [
-  "Ladenise M Johnson",
-  "Like User One",
-  "Like User Two",
-  "Commenter One",
   "Reply Author One",
   "Reply Author Two",
-  "Commenter Two",
-  "Commenter Three",
-  "Next Post Author",
 ]);
 assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
-assert.ok(eventOrder.indexOf("inspect-post") < eventOrder.indexOf("open-likers"));
-assert.ok(eventOrder.indexOf("select-all-likers") < eventOrder.indexOf("collect-likers"));
-assert.ok(eventOrder.indexOf("close-likers") < eventOrder.indexOf("open-comments"));
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
 assert.ok(eventOrder.indexOf("load-more-comments") < eventOrder.indexOf("inspect-comment-thread"));
 assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("expand-replies"));
-assert.equal(eventOrder.filter(action => action === "open-likers").length, 2, "scrolls to reactions, then performs a fresh live lookup");
 assert.equal(eventOrder.filter(action => action === "open-comments").length, 2, "scrolls to comments, then performs a fresh live lookup");
 assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
-assert.ok(logs.some(message => message.includes("queued post author Ladenise M Johnson first")));
 assert.ok(logs.some(message => message.includes("expanded View 2 replies")));
-console.log("PASS: Group Posts queues the author first, reads All reactions and expands commenters' replies in order.");
+assert.ok(!result.recipients.some(candidate => ["Commenter One", "Commenter Two", "Commenter Three"].includes(candidate.name)));
+console.log("PASS: Group Posts ignores authors, reactions, and top-level commenters; it messages expanded reply authors only.");
 
 {
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
@@ -495,26 +477,35 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
 }
 
 {
-  const unresolvedDialog = new ElementFixture("div", { role: "dialog" });
-  unresolvedDialog.append(
-    new ElementFixture("h2", {}, "Unknown Author's Post"),
-    new ElementFixture("button", { role: "button", "aria-label": "Like: 1 person" }),
-    new ElementFixture("button", { role: "button", "aria-label": "Comment on Unknown Author's post, 1 comment" }),
-  );
-  globalThis.document.querySelectorAll = selector =>
-    selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [unresolvedDialog] : [];
-  assert.equal(detachedPageFunction("inspect-post").author, undefined);
-  const unresolvedActions = [];
-  await assert.rejects(
-    collectGoogleChromeDmGroupPostRecipients({
-      async evaluate(fn, action) {
-        unresolvedActions.push(action);
-        return new Function(`return (${fn.toString()})`)()(action);
-      },
-    }),
-    /post|author/i,
-  );
-  assert.deepEqual(unresolvedActions, ["inspect-post"], "no modal action is clicked when the author cannot be matched");
+  const noAuthorActions = [];
+  const noAuthorStream = streamGoogleChromeDmGroupPostRecipients({
+    async evaluate(_fn, action) {
+      noAuthorActions.push(action);
+      if (action === "inspect-post") {
+        return {
+          pageUrl: "https://www.facebook.com/groups/123/permalink/998/",
+          postFound: true,
+          candidates: [],
+          postUrl: "https://www.facebook.com/groups/123/permalink/998/",
+        };
+      }
+      if (action === "open-comments") return { pageUrl: "", postFound: true, candidates: [], clicked: true };
+      if (action === "inspect-comments-ready") {
+        return { pageUrl: "", postFound: true, candidates: [], readyState: "complete", commentCount: 0, replyCount: 0 };
+      }
+      if (action === "inspect-comment-threads") {
+        return { pageUrl: "", postFound: true, candidates: [], commentThreadCount: 0 };
+      }
+      if (action === "finish-post") {
+        return { pageUrl: "", postFound: true, candidates: [], postDialogClosed: true };
+      }
+      return { pageUrl: "", postFound: true, candidates: [], clicked: false, scrolled: false };
+    },
+  }, { sourceUrl: "https://www.facebook.com/groups/123/permalink/998/" });
+  const noAuthorResult = await noAuthorStream.next();
+  assert.equal(noAuthorResult.value?.done, true, "comments are processed without requiring a post-author profile");
+  assert.ok(noAuthorActions.includes("open-comments"));
+  assert.equal(noAuthorActions.includes("open-likers"), false);
 }
 
 {
@@ -526,8 +517,6 @@ console.log("PASS: Group Posts queues the author first, reads All reactions and 
   ]);
   assert.match(browserSession, /sourceType\?: "followers" \| "likes" \| "groupMembers" \| "groupPosts" \| "search"/);
   assert.match(browserSession, /streamGoogleChromeDmGroupPostRecipients/);
-  assert.match(browserSession, /skipGirlsOnly:\s*isGroupPostAuthor/);
-  assert.match(browserSession, /mayRevisitUnmessagedPostAuthor/);
   assert.match(routes, /"groupPosts"/);
   assert.match(controller, /name: "Group Posts"/);
   assert.match(controller, /aria-label="Group Posts URL"/);

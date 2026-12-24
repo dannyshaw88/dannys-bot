@@ -1,7 +1,6 @@
 export type GoogleChromeDmGroupPostRecipient = {
   url: string;
   name: string;
-  isPostAuthor?: boolean;
 };
 
 export function isGoogleChromeGroupPostsUrl(value: string): boolean {
@@ -763,7 +762,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       const name = String(item.name || "").replace(/\s+/g, " ").trim();
       if (!key || !name || byKey.has(key)) continue;
       byKey.add(key);
-      added.push({ url: item.url, name, ...(item.isPostAuthor ? { isPostAuthor: true } : {}) });
+      added.push({ url: item.url, name });
     }
     return added;
   };
@@ -829,61 +828,7 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       }
       throw new Error("The configured Group Posts URL did not expose its Facebook group post and action controls.");
     }
-    if (!inspect.author) {
-      throw new Error("The post author could not be matched to a Facebook profile link; Group Posts stopped before collecting or messaging anyone.");
-    }
     const sourcePostUrl = inspect.postUrl;
-    const authorBatch = append([{ ...inspect.author, isPostAuthor: true }]);
-    log(`Group Posts: queued post author ${inspect.author.name} first.`);
-    if (authorBatch.length) yield { recipients: authorBatch, sourcePostUrl };
-    if (stopped()) {
-      yield { recipients: [], sourcePostUrl, stopped: true, done: true };
-      return;
-    }
-
-    let openLikers = await evaluate("open-likers");
-    if (openLikers.scrolled) {
-      log(`Group Posts: scrolled to the post's ${openLikers.label || "reactions"} control.`);
-      await waitBriefly();
-      openLikers = await evaluate("open-likers");
-    }
-    const reactionBatch: GoogleChromeDmGroupPostRecipient[] = [];
-    if (openLikers.clicked) {
-      await waitBriefly();
-      const allTab = await evaluate("select-all-likers");
-      if (!allTab.dialogFound || !allTab.allTabFound) {
-        throw new Error("Facebook opened no readable reactions list with an All tab; Group Posts stopped before messaging.");
-      }
-      if (!allTab.allTabSelected) await waitBriefly();
-      let scrolls = 0;
-      while (!stopped() && scrolls < 1000) {
-        const current = await evaluate("collect-likers");
-        if (!current.dialogFound) {
-          throw new Error("The Facebook reactions list closed before its users could be read.");
-        }
-        reactionBatch.push(...append(current.candidates));
-        const movement = await evaluate("scroll-likers");
-        if (!movement.scrolled) break;
-        scrolls++;
-        await waitBriefly();
-      }
-      if (scrolls >= 1000) {
-        throw new Error("The reactions list did not reach its end after 1,000 measured scrolls; no partial Group Posts list will be messaged.");
-      }
-      const close = await evaluate("close-likers");
-      if (!close.clicked) {
-        throw new Error("The reactions list did not expose its live Close control; Group Posts stopped before opening comments.");
-      }
-      await waitBriefly();
-    }
-    if (reactionBatch.length) {
-      log(`Group Posts: closed the All engagement list with ${reactionBatch.length} unique reaction user(s); messaging them before comments.`);
-      yield { recipients: reactionBatch, sourcePostUrl };
-    }
-    if (stopped()) {
-      yield { recipients: [], sourcePostUrl, stopped: true, done: true };
-      return;
-    }
 
     let comments = await evaluate("open-comments");
     if (comments.scrolled) {
@@ -936,15 +881,11 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       await evaluate("scroll-comment-thread", commentIndex);
       await waitBriefly();
       let thread = await evaluate("inspect-comment-thread", commentIndex);
-      const commenterBatch = append(thread.commenter ? [thread.commenter] : []);
-      if (commenterBatch.length) {
-        log(`Group Posts: messaging commenter ${commenterBatch[0].name} before opening that comment's replies.`);
-        yield { recipients: commenterBatch, sourcePostUrl };
-      }
       const knownReplies = new Set<string>();
       const alreadyLoadedReplies = append(thread.replyAuthors ?? []);
       if (alreadyLoadedReplies.length) {
         for (const candidate of alreadyLoadedReplies) knownReplies.add(groupPostProfileKey(candidate.url));
+        log(`Group Posts: found ${alreadyLoadedReplies.length} already-expanded reply author(s).`);
         yield { recipients: alreadyLoadedReplies, sourcePostUrl };
       }
       let expandedReplies = 0;
