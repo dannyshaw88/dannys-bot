@@ -422,6 +422,22 @@ console.log("PASS: Group Posts messages visible commenter/reply authors in order
 
 {
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
+  const unlabelledPostCard = new ElementFixture("div");
+  add(unlabelledPostCard, new ElementFixture("a", { href: "/groups/123/permalink/1002/" }, "2h"));
+  button(unlabelledPostCard, "Comment on a text-only group post, 2 comments", () => {});
+  const groupMain = new ElementFixture("main", { role: "main" }).append(unlabelledPostCard);
+  globalThis.document.querySelectorAll = selector =>
+    selector === "[role='dialog']" ? [] :
+      selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [groupMain] : [];
+  const found = detachedPageFunction("inspect-post");
+  assert.equal(found.postFound, true, "finds a commentable post by its own comment icon and permalink");
+  assert.equal(found.postUrl, "https://www.facebook.com/groups/123/permalink/1002/");
+  assert.equal(detachedPageFunction("open-comments").clicked, true);
+  console.log("PASS: Group Posts finds commentable cards without an author action menu or reaction row.");
+}
+
+{
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
   const groupPost = new ElementFixture("div");
   link(groupPost, "40", "Sabina Dahal");
   link(groupPost, "41", "Visible commenter");

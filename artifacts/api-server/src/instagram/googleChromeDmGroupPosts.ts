@@ -329,6 +329,37 @@ export function inspectGoogleChromeDmGroupPostsPage(
     }
     return null;
   };
+  const findCommentIconPostContainer = (mainRoot: any) => {
+    const commentButtons = buttonsIn(mainRoot).filter(button =>
+      visible(button) && isCommentButton(button),
+    );
+    for (const commentButton of commentButtons) {
+      let ancestor = commentButton.parentElement;
+      while (ancestor && ancestor !== mainRoot) {
+        const postIds = new Set<string>();
+        for (const anchor of allElements(ancestor, "a[href]")) {
+          try {
+            const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
+            const match = url.pathname.match(postPath);
+            if (match && (!target.postId || target.postId === match[1])) postIds.add(match[1]);
+          } catch {}
+        }
+        if (postIds.size === 1) {
+          const postId = [...postIds][0];
+          if (!processedPostPaths.has(`/groups/${target.groupId}/permalink/${postId}`)) {
+            return { card: ancestor, actionButton: commentButton, actionName: "", author: undefined };
+          }
+        }
+        ancestor = ancestor.parentElement;
+      }
+    }
+    return null;
+  };
+  const findNextCommentablePost = (mainRoot: any) => {
+    const labeled = findHomepagePostContainer(mainRoot);
+    if (labeled?.card && buttonsIn(labeled.card).some(isCommentButton)) return labeled;
+    return findCommentIconPostContainer(mainRoot);
+  };
   const postRoot = (() => {
     if (target.postId) {
       const postDialog = roots.find(root =>
@@ -358,15 +389,13 @@ export function inspectGoogleChromeDmGroupPostsPage(
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
     if (mainRoot && !target.postId) {
-      const post = findHomepagePostContainer(mainRoot);
-      return post?.card && buttonsIn(post.card).some(isCommentButton) ? post.card : null;
+      return findNextCommentablePost(mainRoot)?.card ?? null;
     }
     const homepageMainRoot = !target.postId && roots.find(root =>
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
     if (homepageMainRoot) {
-      const post = findHomepagePostContainer(homepageMainRoot);
-      return post?.card && buttonsIn(post.card).some(isCommentButton) ? post.card : null;
+      return findNextCommentablePost(homepageMainRoot)?.card ?? null;
     }
     return mainRoot ?? null;
   })();
@@ -375,7 +404,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
       root.getAttribute?.("role") === "main" || root.tagName?.toLowerCase() === "main",
     );
     if (!mainRoot) return empty(false);
-    const post = findHomepagePostContainer(mainRoot);
+    const post = findHomepagePostContainer(mainRoot) ?? findCommentIconPostContainer(mainRoot);
     const actionButton = post?.actionButton ?? buttonsIn(mainRoot).find(button =>
       visible(button) &&
       !button.closest?.("[data-aura-group-post-processed='true']") &&
@@ -386,7 +415,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     const author = post?.author ?? allElements(mainRoot, "a[href]").map(candidateFromAnchor).find(candidate =>
       candidate && normalizedName(candidate.name) === normalizedName(actionName),
     );
-    if (!author || (!post?.card && !actionButton)) {
+    if (!post?.card && !actionButton) {
       const scrollElement = doc.scrollingElement || doc.documentElement || doc.body;
       const before = Number(scrollElement?.scrollTop ?? win.scrollY ?? 0);
       const height = Number(scrollElement?.clientHeight || win.innerHeight || 0);
@@ -444,7 +473,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return {
       pageUrl,
       postFound: false,
-      candidates: [author],
+      candidates: author ? [author] : [],
       scrolled,
       top: Math.round(after),
       maxTop: Math.round(maxTop),
