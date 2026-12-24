@@ -1345,3 +1345,17 @@ mtime_ms = 1798113617285
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/4d5c4231-e2b6-4011-8d33-942ed1e25d1d/0d5f01a0-0a8c-4d0c-ab75-6abd4faf0bee"
 storage_version_token = "1798113668926370"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "FjK3N2Hzx3z-UXqw83b4z"
+uri = "file://generated-artifacts/google-chrome-message-button-hotfix.zip"
+type = "unspecified"
+title = "Google Chrome Message-button hotfix"
+description = "Single-file API bundle. Replace resources/app/dist/server/index.mjs after backing up the current file and fully exiting Aura Farming."
+logical_id = "f77da648-a4f2-4b95-a153-ef8dd3b7f84b"
+content_hash = "sha256:5c45a206aee5984523eaf044cb998bf4b1d646ef5734fdebf31257311acfd6f8"
+size = 2071424
+mtime_ms = 1798114706949
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f77da648-a4f2-4b95-a153-ef8dd3b7f84b/3815817d-e0d4-422a-b7cb-36bc808c1aa0"
+storage_version_token = "1798114716713599"
+content_type = "application/octet-stream"
