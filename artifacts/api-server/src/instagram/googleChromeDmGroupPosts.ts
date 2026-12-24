@@ -550,6 +550,57 @@ export function inspectGoogleChromeDmGroupPostsPage(
     } catch {}
     return { scrolled: Number(element.scrollTop) > before + 2, top: Math.round(Number(element.scrollTop)), maxTop: Math.round(maxTop) };
   };
+  const scrollCommentView = () => {
+    const articles = allElements(postRoot, "[role='article']").filter(article =>
+      profileLinksInCommentArticle(article, false).some(anchor => !!candidateFromAnchor(anchor)),
+    );
+    const rendered = (element: any) => {
+      const rect = element?.getBoundingClientRect?.();
+      if (!rect?.width || !rect?.height) return false;
+      const style = getStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" &&
+        Number(style.opacity ?? 1) !== 0;
+    };
+    const viewportHeight = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
+    const nextOffscreenArticle = articles.find(article => {
+      if (!rendered(article)) return false;
+      const rect = article.getBoundingClientRect();
+      return rect.top >= viewportHeight || rect.bottom > viewportHeight + 2;
+    });
+    if (nextOffscreenArticle && typeof nextOffscreenArticle.scrollIntoView === "function") {
+      const before = nextOffscreenArticle.getBoundingClientRect();
+      nextOffscreenArticle.scrollIntoView({
+        block: "end",
+        inline: "nearest",
+        behavior: "instant",
+      });
+      const after = nextOffscreenArticle.getBoundingClientRect();
+      if (Math.abs(Number(after.top) - Number(before.top)) > 2 ||
+          Math.abs(Number(after.bottom) - Number(before.bottom)) > 2) {
+        return { scrolled: true, top: Math.round(Number(after.top)), maxTop: viewportHeight };
+      }
+    }
+
+    const lastVisibleArticle = [...articles].reverse().find(visible) ?? articles[0];
+    let ancestor = lastVisibleArticle?.parentElement;
+    while (ancestor) {
+      const before = Number(ancestor.scrollTop || 0);
+      const maxTop = Math.max(0, Number(ancestor.scrollHeight) - Number(ancestor.clientHeight));
+      if (maxTop > 2 && before < maxTop - 2) {
+        const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(ancestor.clientHeight) * 0.72)));
+        ancestor.scrollTop = next;
+        try {
+          ancestor.dispatchEvent(new Event("scroll", { bubbles: true }));
+        } catch {}
+        if (Number(ancestor.scrollTop) > before + 2) {
+          return { scrolled: true, top: Math.round(Number(ancestor.scrollTop)), maxTop: Math.round(maxTop) };
+        }
+      }
+      if (ancestor === postRoot) break;
+      ancestor = ancestor.parentElement;
+    }
+    return scrollWithin(postRoot);
+  };
 
   if (action === "inspect-post") {
     return {
@@ -653,6 +704,9 @@ export function inspectGoogleChromeDmGroupPostsPage(
       candidates: collectVisibleCommentParticipants(),
       commentParticipants: collectVisibleCommentParticipants(),
     };
+  }
+  if (action === "scroll-comments") {
+    return { pageUrl, postFound: true, candidates: [], ...scrollCommentView() };
   }
   if (action === "inspect-comment-thread") {
     const thread = commentArticles().filter(article =>

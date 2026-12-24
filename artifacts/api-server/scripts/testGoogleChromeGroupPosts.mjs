@@ -177,6 +177,10 @@ const link = (parent, id, name) => add(
   parent,
   new ElementFixture("a", { href: `/groups/123/user/${id}/` }, name),
 );
+const linkAt = (parent, id, name, rect) => add(
+  parent,
+  new ElementFixture("a", { href: `/groups/123/user/${id}/` }, name, { rect }),
+);
 const button = (parent, label, onClick, attrs = {}) => {
   const { rect, ...attributes } = attrs;
   return add(
@@ -224,7 +228,9 @@ button(postDialog, "Like: 2 people", () => {
   reactionsDialog.display = "block";
 }, { rect: { x: 10, y: 200, width: 100, height: 30 } });
 const commentRows = new ElementFixture("div", {}, "", { scrollHeight: 1200, clientHeight: 300 });
-const firstComment = new ElementFixture("div", { role: "article" });
+const firstComment = new ElementFixture("div", { role: "article" }, "", {
+  rect: { x: 10, y: 120, width: 500, height: 160 },
+});
 link(firstComment, "30", "Commenter One");
 let repliesLoaded = false;
 let moreCommentsLoaded = false;
@@ -238,9 +244,17 @@ const viewReplies = button(firstComment, "View 2 replies", () => {
   replyActionClicked = true;
 }, { text: "View 2 replies" });
 const replyOne = new ElementFixture("div", { role: "article" });
-const replyTwo = new ElementFixture("div", { role: "article" });
+let replyTwoLink;
+const replyTwo = new ElementFixture("div", { role: "article" }, "", {
+  rect: { x: 10, y: 900, width: 500, height: 80 },
+  onScrollIntoView: () => {
+    replyTwoLink.rect.y = 760;
+  },
+});
 link(replyOne, "31", "Reply Author One");
-link(replyTwo, "32", "Reply Author Two");
+replyTwoLink = linkAt(replyTwo, "32", "Reply Author Two", {
+  x: 10, y: 910, width: 220, height: 30,
+});
 firstComment.append(replyOne, replyTwo);
 repliesLoaded = true;
 commentRows.append(firstComment);
@@ -343,12 +357,14 @@ const firstBatch = await recipientStream.next();
 assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), [
   "Commenter One",
   "Reply Author One",
-  "Reply Author Two",
 ]);
 assert.equal(eventOrder.includes("open-likers"), false, "never opens the post engagement list");
 assert.ok(eventOrder.includes("open-comments"), "opens the post's comment view");
 assert.equal(replyActionClicked, false, "does not click View replies when the comment icon already exposes replies");
 let nextBatch = await recipientStream.next();
+assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), ["Reply Author Two"], "scrolls an offscreen reply row into view and yields its author");
+orderedBatches.push(...(nextBatch.value?.recipients ?? []));
+nextBatch = await recipientStream.next();
 while (!nextBatch.done) {
   orderedBatches.push(...(nextBatch.value?.recipients ?? []));
   nextBatch = await recipientStream.next();
