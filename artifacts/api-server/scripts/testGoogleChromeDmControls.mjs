@@ -597,37 +597,64 @@ class Node {
 {
   const oldStyle = globalThis.getComputedStyle;
   globalThis.getComputedStyle = node => node.style;
-  const messageLink = new Node("link", "Message");
+  const messageButton = new Node("button", "Message");
+  messageButton.innerText = "Message";
+  messageButton.textContent = "Message";
   const followControl = new Node("button", "Follow");
   const addFriendControl = new Node("button", "Add friend");
-  const profileMain = new Node("container", "", [messageLink, followControl, addFriendControl]);
+  const pageComposer = new Node("editor");
+  const profileMain = new Node("container", "", [messageButton, followControl, addFriendControl, pageComposer]);
   globalThis.document = {
     querySelector: () => profileMain,
     querySelectorAll: selector => profileMain.querySelectorAll(selector),
   };
   assert.equal(
     findMessageButton(),
-    messageLink,
-    "select the exact Message link rather than the blue Follow or Add friend controls",
+    messageButton,
+    "select the exact Message button even when a nearby post/comment composer shares its page container",
   );
   profileMain.children = [new Node("button", "Message"), new Node("button", "Message")];
+  for (const child of profileMain.children) {
+    child.innerText = "Message";
+    child.textContent = "Message";
+  }
   for (const child of profileMain.children) child.parentElement = profileMain;
   assert.equal(findMessageButton(), false, "do not click when multiple exact Message buttons make the target ambiguous");
   profileMain.children = [new Node("button", "Follow this page")];
+  profileMain.children[0].innerText = "Follow this page";
+  profileMain.children[0].textContent = "Follow this page";
   profileMain.children[0].parentElement = profileMain;
   assert.equal(findMessageButton(), false, "a control containing the word Message in a longer label is not a match");
 
-  const noMainMessageLink = new Node("link", "Message");
+  const noMainMessageButton = new Node("button", "Message");
+  noMainMessageButton.innerText = "Message";
+  noMainMessageButton.textContent = "Message";
   globalThis.document = {
     querySelector: () => null,
-    querySelectorAll: selector => selector.includes("a[href]") ? [noMainMessageLink] : [],
+    querySelectorAll: selector => selector.includes("button") ? [noMainMessageButton] : [],
   };
-  assert.equal(findMessageButton(), noMainMessageLink,
-    "find one exact visible Message link when Facebook exposes no main landmark");
+  assert.equal(findMessageButton(), noMainMessageButton,
+    "find the exact visible Message button when Facebook exposes no main landmark");
   globalThis.document.querySelectorAll = selector =>
-    selector.includes("a[href]") ? [noMainMessageLink, new Node("link", "Message")] : [];
+    selector.includes("button") ? [
+      noMainMessageButton,
+      Object.assign(new Node("button", "Message"), { innerText: "Message", textContent: "Message" }),
+    ] : [];
   assert.equal(findMessageButton(), false,
-    "do not click when multiple exact Message links make the target ambiguous");
+    "do not click when multiple exact Message buttons make the target ambiguous");
+  globalThis.document = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes("button")
+      ? [Object.assign(new Node("button", "Message"), { innerText: "Message", textContent: "Message" })]
+      : [],
+  };
+  const ariaOnlyMessage = new Node("button", "Message");
+  ariaOnlyMessage.innerText = "Contact";
+  ariaOnlyMessage.textContent = "Contact";
+  ariaOnlyMessage.parentElement = null;
+  globalThis.document.querySelectorAll = selector => selector.includes("button") ? [ariaOnlyMessage] : [];
+  assert.equal(findMessageButton(), false,
+    "ignore buttons whose accessible label says Message but whose visible text is different");
   delete globalThis.document;
 
   const sendControl = new Node("button", "Send");
@@ -909,7 +936,7 @@ globalThis.getComputedStyle = node => node.style;
   assert.equal(findMessageButton(), false, "blue Follow/Add friend actions are never treated as Message");
   globalThis.getComputedStyle = oldGetComputedStyle;
   globalThis.document = oldDocument;
-  console.log("PASS: Facebook profile actions require one exact visible Message control, including link-based layouts.");
+  console.log("PASS: Facebook profile actions require one exact visible Message button.");
 }
 {
   const labelled = text => ({ innerText: text, textContent: text, getAttribute: () => null });
@@ -1336,6 +1363,7 @@ const page = {
         readyState: "complete", hasMain: true, visibleControls: 3, blueControls: 1,
         blueLabels: signupControlVisibleFor() ? ["Sign up"] : whatsappControlVisibleFor() ? ["WhatsApp"] : ["Message"], blueInMain: false,
         messageControlVisible: !signupControlVisibleFor() && !whatsappControlVisibleFor(),
+        exactMessageButtons: !signupControlVisibleFor() && !whatsappControlVisibleFor() ? 1 : 0,
         whatsappControlVisible: whatsappControlVisibleFor(), signupControlVisible: signupControlVisibleFor(),
       };
     }

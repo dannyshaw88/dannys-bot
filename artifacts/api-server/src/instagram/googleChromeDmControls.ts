@@ -119,13 +119,12 @@ export function inspectGoogleChromeDmSentVideo(expectedFileName: string): boolea
     .some(visible);
 }
 
-/** Find one exact, live Message control; colour and position are not identifiers. */
+/** Find one live profile button whose visible text is exactly Message. */
 export function findGoogleChromeDmMessageButton(): any {
   const doc = (globalThis as any).document;
   const getStyle = (globalThis as any).getComputedStyle as (element: any) => any;
   if (!doc || typeof doc.querySelectorAll !== "function") return false;
-  const controls = "button,[role='button'],a[href]";
-  const editors = "[contenteditable='true'][role='textbox'],textarea";
+  const controls = "button,[role='button']";
   const visible = (node: any) => {
     const rect = node.getBoundingClientRect();
     const style = getStyle(node);
@@ -135,31 +134,16 @@ export function findGoogleChromeDmMessageButton(): any {
   const enabled = (node: any) => !node.disabled &&
     node.getAttribute?.("aria-disabled") !== "true" &&
     node.getAttribute?.("aria-disabled") !== "mixed";
-  const isExactMessage = (node: any) => [
-    node.getAttribute?.("aria-label"), node.getAttribute?.("title"),
-    node.getAttribute?.("data-tooltip-content"), node.innerText, node.textContent,
-  ].filter(Boolean).some((value: unknown) => /^message$/i.test(String(value).replace(/\s+/g, " ").trim()));
-  // A control inside an already-open chat belongs to that chat, not to the profile
-  // whose page is being read.
-  const insideOpenChat = (node: any) => {
-    let container = node?.parentElement;
-    for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
-      if (typeof container.querySelectorAll !== "function") continue;
-      if ((Array.from(container.querySelectorAll(editors)) as any[]).some(editor =>
-        typeof editor.getBoundingClientRect === "function" && visible(editor))) return true;
-    }
-    return false;
-  };
+  const isExactMessageButton = (node: any) =>
+    /^message$/i.test(String(node.innerText || node.textContent || "").replace(/\s+/g, " ").trim());
   const main = typeof doc?.querySelector === "function" ? doc.querySelector("main,[role='main']") : null;
   const messageControls = (Array.from(doc.querySelectorAll(controls)) as any[])
     .filter(node => typeof node.getBoundingClientRect === "function" && visible(node) &&
-      enabled(node) && !insideOpenChat(node) && isExactMessage(node));
-  const inProfile = main?.contains
+      enabled(node) && isExactMessageButton(node));
+  const profileButtons = main?.contains
     ? messageControls.filter(node => main.contains(node))
-    : [];
-  if (inProfile.length === 1) return inProfile[0];
-  if (inProfile.length > 1) return false;
-  return messageControls.length === 1 ? messageControls[0] : false;
+    : messageControls;
+  return profileButtons.length === 1 ? profileButtons[0] : false;
 }
 
 /**
@@ -318,6 +302,11 @@ export function diagnoseGoogleChromeDmMessageTarget(): Record<string, unknown> {
     blueLabels: blue.slice(0, 6).map(node => labelsOf(node)[0] ?? ""),
     blueInMain: main?.contains ? blue.some(node => main.contains(node)) : false,
     messageControlVisible: nodes.some(node => labelsOf(node).some(value => /^message$/i.test(value))),
+    exactMessageButtons: nodes.filter(node =>
+      /^button$/i.test(String(node.tagName ?? "")) || node.getAttribute?.("role") === "button",
+    ).filter(node =>
+      /^message$/i.test(String(node.innerText || node.textContent || "").replace(/\s+/g, " ").trim()),
+    ).length,
     whatsappControlVisible: blue.some(node => labelsOf(node).some(value =>
       /^(?:send\s+|message\s+(?:on|via)\s+|chat\s+(?:on|via)\s+)?whats\s?app(?:\s+message)?$/i.test(value))),
     signupControlVisible: blue.some(node => labelsOf(node).some(value =>
