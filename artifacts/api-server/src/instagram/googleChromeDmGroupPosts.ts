@@ -111,9 +111,26 @@ export function inspectGoogleChromeDmGroupPostsPage(
     const height = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
     if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 ||
       (width > 0 && rect.left >= width) || (height > 0 && rect.top >= height)) return false;
-    const style = getStyle(element);
-    return style.display !== "none" && style.visibility !== "hidden" &&
-      Number(style.opacity ?? 1) !== 0;
+    let ancestor = element;
+    while (ancestor) {
+      const style = getStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          Number(style.opacity ?? 1) === 0) return false;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  };
+  const rendered = (element: any) => {
+    const rect = element?.getBoundingClientRect?.();
+    if (!rect?.width || !rect?.height) return false;
+    let ancestor = element;
+    while (ancestor) {
+      const style = getStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          Number(style.opacity ?? 1) === 0) return false;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
   };
   const textOf = (element: any) => String(
     element?.getAttribute?.("aria-label") ||
@@ -747,9 +764,9 @@ export function inspectGoogleChromeDmGroupPostsPage(
       .find((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate));
     const replyArticles = allElements(thread, "[role='article']");
     const replyAuthors = replyArticles.flatMap(article =>
-      profileLinksInCommentArticle(article, false)
+      rendered(article) ? profileLinksInCommentArticle(article, false)
         .map(candidateFromAnchor)
-        .filter((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate)),
+        .filter((candidate): candidate is GoogleChromeDmGroupPostRecipient => Boolean(candidate)) : [],
     );
     return { pageUrl, postFound: true, candidates: [], commenter, replyAuthors };
   }
@@ -760,8 +777,16 @@ export function inspectGoogleChromeDmGroupPostsPage(
     if (!thread || typeof thread.scrollIntoView !== "function") {
       return { pageUrl, postFound: true, candidates: [], scrolled: false };
     }
+    const before = thread.getBoundingClientRect();
     thread.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    return { pageUrl, postFound: true, candidates: [], scrolled: true };
+    const after = thread.getBoundingClientRect();
+    return {
+      pageUrl,
+      postFound: true,
+      candidates: [],
+      scrolled: Math.abs(Number(after.top) - Number(before.top)) > 2 ||
+        Math.abs(Number(after.bottom) - Number(before.bottom)) > 2,
+    };
   }
   if (action === "collect-comments") {
     return { pageUrl, postFound: true, candidates: collectFrom(postRoot), dialogFound: true };
@@ -771,6 +796,10 @@ export function inspectGoogleChromeDmGroupPostsPage(
       profileLinksInCommentArticle(article, false).some(anchor => !!candidateFromAnchor(anchor)),
     )[commentIndex];
     const replyButton = thread ? replyExpansionForThread(thread) : null;
+    if (replyButton && !visible(replyButton) && typeof replyButton.scrollIntoView === "function") {
+      replyButton.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      return { pageUrl, postFound: true, candidates: [], scrolled: true, label: labelOf(replyButton) };
+    }
     if (replyButton) replyButton.setAttribute("data-aura-group-post-expanded", "true");
     return { pageUrl, postFound: true, candidates: [], ...click(replyButton, labelOf(replyButton)) };
   }
@@ -986,21 +1015,55 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
       } catch {}
     }
     let scrolls = 0;
+    let threadIndex = 0;
     while (!stopped() && scrolls < 5000) {
-      const visibleParticipants = await evaluate("collect-visible-commenters");
-      const freshRecipients = append(visibleParticipants.commentParticipants ?? visibleParticipants.candidates);
-      if (freshRecipients.length) {
-        log(
-          `Group Posts: messaging ${freshRecipients.length} visible comment/reply author(s) ` +
-          `from ${sourcePostUrl || "the current post"} in screen order.`,
-        );
-        yield { recipients: freshRecipients, sourcePostUrl };
+      const threadState = await evaluate("inspect-comment-threads");
+      while (!stopped() && threadIndex < (threadState.commentThreadCount ?? 0)) {
+        const threadPosition = await evaluate("scroll-comment-thread", threadIndex);
+        if (threadPosition.scrolled) await waitBriefly();
+
+        const thread = await evaluate("inspect-comment-thread", threadIndex);
+        const freshCommenter = append(thread.commenter ? [thread.commenter] : []);
+        if (freshCommenter.length) {
+          log(
+            `Group Posts: messaging comment author ${freshCommenter[0].name} ` +
+            `from ${sourcePostUrl || "the current post"}.`,
+          );
+          yield { recipients: freshCommenter, sourcePostUrl };
+        }
+        if (stopped()) break;
+
+        let expansion = await evaluate("expand-replies", threadIndex);
+        if (expansion.scrolled) {
+          await waitBriefly();
+          expansion = await evaluate("expand-replies", threadIndex);
+        }
+        if (expansion.clicked) {
+          log(
+            `Group Posts: expanded ${expansion.label || "this comment's replies"} ` +
+            `under ${thread.commenter?.name || "the current comment"}.`,
+          );
+          await waitBriefly();
+        }
+
+        const expandedThread = await evaluate("inspect-comment-thread", threadIndex);
+        const freshReplyAuthors = append(expandedThread.replyAuthors ?? []);
+        if (freshReplyAuthors.length) {
+          log(
+            `Group Posts: messaging ${freshReplyAuthors.length} reply author(s) ` +
+            `under ${thread.commenter?.name || "the current comment"}.`,
+          );
+          yield { recipients: freshReplyAuthors, sourcePostUrl };
+        }
+        threadIndex++;
       }
+      if (stopped()) break;
+
       const movement = await evaluate("scroll-comments");
       if (!movement.scrolled) break;
       scrolls++;
       log(
-        `Group Posts: scrolled the open comment view to expose more authors ` +
+        `Group Posts: scrolled the open comment view to expose more comments ` +
         `(pass ${scrolls}, position ${movement.top}/${movement.maxTop}).`,
       );
       await waitBriefly();

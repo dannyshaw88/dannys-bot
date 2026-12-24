@@ -176,4 +176,4 @@
 - [Covered phones overnight](covered-phones-overnight.md) — darkness itself is not the cause; compare uncovered operation because a physical cover may block sensors, touch the screen, or trap heat
 - [Snapchat Discover grid workflow](snapchat-discover-grid.md) — view random large Discover tiles from Stories, back out once per tile, scroll 1–10 times between tiles, and verify the viewer by media-layer id with a bounded wait
 - [Per-device UI hierarchy capture](per-device-ui-hierarchy-capture.md) — coalesce overlapping accessibility dumps per phone because captures share fixed remote and host paths
-- [Facebook Group Posts recipient scan](google-chrome-group-posts.md) — collect reactors from counted reaction controls, never the post's reaction action
+- [Facebook Group Posts scan and restore point](google-chrome-group-posts.md) — message each commenter, expand only that comment's reply control, and keep the user-confirmed pre-expansion source snapshot for rollback

@@ -3,10 +3,12 @@ name: Facebook Group Posts recipient scan
 description: Process comment authors and visible reply authors in order, scrolling the comment view before advancing posts.
 ---
 
-For Group Posts, open the post's comment view and collect visible comment and reply authors in DOM order. Do not click “View more comments/answers” or “View X replies” text controls; the comment icon opens the list needed for this source. Message each author once, scroll the comment view to expose more, then close the post, scroll the group feed, and continue to the next post.
+For Group Posts, open the post's comment view and process each top-level comment in order: message its author, expand that comment's exact “View X replies” control when present, then message the exposed reply authors before advancing. Never click “View more comments/answers”; post discovery uses the comment icon and permalink, and scrolling exposes off-screen rows.
 
-**Why:** Facebook's comment view already shows the target commenters and replies; targeting text expanders caused wrong clicks, while failing to close the post caused the same post to reopen.
+**Why:** The comments view can show only the top-level commenter until that comment's replies are expanded. Clicking an exact reply control scoped to its owning comment exposes additional intended recipients; generic comment expanders previously caused wrong clicks.
 
-**How to apply:** Derive the post ID from the permalink route when the feed card did not expose it, track completed post IDs in scanner memory across DOM rerenders, and close the active post dialog before finding the next feed item.
+**How to apply:** Keep reply controls scoped to a unique top-level comment article, message the top-level author before expanding, and process replies before moving to the next comment. Derive the post ID from its permalink when needed, track completed post IDs across DOM rerenders, and close the active post dialog before finding the next feed item.
 
 Only collect profile links inside comment/reply article rows. Never include the post author or reactors, and never open the engagement list or select its All tab.
+
+The user-confirmed working baseline from before per-comment reply expansion is preserved exactly at `google-chrome-group-posts-known-good-before-reply-expansion.ts` (SHA-256 `aa0ec3d10ecda146848d7f5fffd66e8bc5f625e1f7c651ec76946a72d25b70b6`). To restore that scanner, copy the snapshot over `artifacts/api-server/src/instagram/googleChromeDmGroupPosts.ts` and rebuild the API hot patch; the shared message sender was not part of that baseline change.

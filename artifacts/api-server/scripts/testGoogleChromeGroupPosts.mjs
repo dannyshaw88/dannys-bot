@@ -232,18 +232,21 @@ const firstComment = new ElementFixture("div", { role: "article" }, "", {
   rect: { x: 10, y: 120, width: 500, height: 160 },
 });
 link(firstComment, "30", "Commenter One");
-let repliesLoaded = false;
 let moreCommentsLoaded = false;
 let finalCommentLoaded = false;
 let moreAnswersClicked = false;
 let replyActionClicked = false;
+let replyExpandClickCount = 0;
 button(firstComment, "View 1 reply", () => {
-  replyActionClicked = true;
 }, { text: "Reply" });
 const viewReplies = button(firstComment, "View 2 replies", () => {
   replyActionClicked = true;
+  replyExpandClickCount++;
+  replyOne.display = "block";
+  replyTwo.display = "block";
 }, { text: "View 2 replies" });
 const replyOne = new ElementFixture("div", { role: "article" });
+replyOne.display = "none";
 let replyTwoLink;
 const replyTwo = new ElementFixture("div", { role: "article" }, "", {
   rect: { x: 10, y: 900, width: 500, height: 80 },
@@ -251,13 +254,27 @@ const replyTwo = new ElementFixture("div", { role: "article" }, "", {
     replyTwoLink.rect.y = 760;
   },
 });
+replyTwo.display = "none";
 link(replyOne, "31", "Reply Author One");
 replyTwoLink = linkAt(replyTwo, "32", "Reply Author Two", {
   x: 10, y: 910, width: 220, height: 30,
 });
 firstComment.append(replyOne, replyTwo);
-repliesLoaded = true;
 commentRows.append(firstComment);
+const secondComment = new ElementFixture("div", { role: "article" }, "", {
+  rect: { x: 10, y: 900, width: 500, height: 160 },
+});
+link(secondComment, "35", "Commenter Two");
+const secondReply = new ElementFixture("div", { role: "article" });
+secondReply.display = "none";
+link(secondReply, "36", "Reply Author Three");
+secondComment.append(secondReply);
+button(secondComment, "View 1 reply", () => {
+  replyActionClicked = true;
+  replyExpandClickCount++;
+  secondReply.display = "block";
+}, { text: "View 1 reply" });
+commentRows.append(secondComment);
 const viewMore = button(commentRows, "View more answers", () => {
   if (moreCommentsLoaded) return;
   moreCommentsLoaded = true;
@@ -354,15 +371,23 @@ const recipientStream = streamGoogleChromeDmGroupPostRecipients(page, {
 });
 const orderedBatches = [];
 const firstBatch = await recipientStream.next();
-assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), [
-  "Commenter One",
-  "Reply Author One",
-]);
+assert.deepEqual(firstBatch.value?.recipients.map(candidate => candidate.name), ["Commenter One"]);
 assert.equal(eventOrder.includes("open-likers"), false, "never opens the post engagement list");
 assert.ok(eventOrder.includes("open-comments"), "opens the post's comment view");
-assert.equal(replyActionClicked, false, "does not click View replies when the comment icon already exposes replies");
+assert.equal(eventOrder.includes("expand-replies"), false, "does not expand replies until the commenter has been yielded for messaging");
+assert.equal(replyActionClicked, false, "waits until after messaging the commenter before expanding replies");
 let nextBatch = await recipientStream.next();
-assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), ["Reply Author Two"], "scrolls an offscreen reply row into view and yields its author");
+assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), [
+  "Reply Author One",
+  "Reply Author Two",
+], "expands this comment's replies and yields their authors before advancing");
+assert.equal(replyActionClicked, true, "clicks the View replies control scoped to this comment");
+orderedBatches.push(...(nextBatch.value?.recipients ?? []));
+nextBatch = await recipientStream.next();
+assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), ["Commenter Two"], "moves to the next comment only after the first comment's replies");
+orderedBatches.push(...(nextBatch.value?.recipients ?? []));
+nextBatch = await recipientStream.next();
+assert.deepEqual(nextBatch.value?.recipients.map(candidate => candidate.name), ["Reply Author Three"], "expands the second comment's own reply control");
 orderedBatches.push(...(nextBatch.value?.recipients ?? []));
 nextBatch = await recipientStream.next();
 while (!nextBatch.done) {
@@ -380,7 +405,8 @@ const result = {
 assert.equal(reactionsVisible, false, "never opens the engagement dialog");
 assert.equal(moreAnswersClicked, false, "does not target View more answers text controls");
 assert.equal(allTab.getAttribute("aria-selected"), "false", "never selects the reactions All tab");
-assert.equal(replyActionClicked, false, "does not click a Reply action whose accessible label resembles a reply-expansion control");
+assert.equal(replyActionClicked, true, "expands the exact View replies control after messaging its comment author");
+assert.equal(replyExpandClickCount, 2, "clicks one reply expander per comment with replies");
 assert.equal(postDialog.display, "none", "closes the comments post view before finishing the selected post");
 assert.equal(
   result.sourcePostUrl,
@@ -391,17 +417,20 @@ assert.deepEqual(result.recipients.map(candidate => candidate.name), [
   "Commenter One",
   "Reply Author One",
   "Reply Author Two",
+  "Commenter Two",
+  "Reply Author Three",
   "Commenter Three",
 ]);
 assert.equal(new Set(result.recipients.map(candidate => candidate.url)).size, result.recipients.length);
 assert.ok(eventOrder.indexOf("open-comments") < eventOrder.indexOf("inspect-comments-ready"));
-assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("collect-visible-commenters"));
-assert.ok(eventOrder.indexOf("collect-visible-commenters") < eventOrder.indexOf("scroll-comments"));
+assert.ok(eventOrder.indexOf("inspect-comments-ready") < eventOrder.indexOf("inspect-comment-thread"));
+assert.ok(eventOrder.indexOf("inspect-comment-thread") < eventOrder.indexOf("expand-replies"));
+assert.ok(eventOrder.includes("scroll-comments"));
 assert.equal(eventOrder.includes("load-more-comments"), false);
-assert.equal(eventOrder.includes("expand-replies"), false);
+assert.equal(eventOrder.includes("collect-visible-commenters"), false);
 assert.equal(eventOrder.filter(action => action === "open-comments").length, 2, "scrolls to comments, then performs a fresh live lookup");
 assert.equal(sawLoadingCommentsView, true, "the test exercised a Facebook post route while it was still loading");
-assert.ok(logs.some(message => message.includes("scrolled the open comment view to expose more authors")));
+assert.ok(logs.some(message => message.includes("scrolled the open comment view to expose more comments")));
 assert.ok(!result.recipients.some(candidate => candidate.name === "Ladenise M Johnson"));
 console.log("PASS: Group Posts messages visible commenter/reply authors in order, scrolls comments, and never targets the author or reactions.");
 
