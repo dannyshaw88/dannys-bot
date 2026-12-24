@@ -286,15 +286,10 @@ export function inspectGoogleChromeDmGroupPostsPage(
   });
   const rootHasPostControls = (root: any) => {
     const buttons = buttonsIn(root).filter(visible);
-    const hasStrictPostControls = buttons.some(isCommentButton) &&
-      (buttons.some(isPostReactionButton) || buttons.some(isReactionPeopleButton));
-    if (hasStrictPostControls) return true;
+    if (buttons.some(isCommentButton)) return true;
     if (target.postId) return false;
     const hasProfileLink = allElements(root, "a[href]").some(anchor => !!candidateFromAnchor(anchor));
-    const hasGenericReaction = buttons.some(button =>
-      /^(?:like|love|care|haha|wow|sad|angry)$/i.test(labelOf(button)),
-    );
-    return hasProfileLink && hasGenericReaction && buttons.some(isCommentButton);
+    return hasProfileLink && buttons.some(isCommentButton);
   };
   const findHomepagePostContainer = (mainRoot: any) => {
     const actionButtons = buttonsIn(mainRoot).filter(button =>
@@ -418,7 +413,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
     const maxTop = Math.max(0, Number(scrollElement?.scrollHeight || 0) - Number(scrollElement?.clientHeight || viewportHeight));
     const beforeRect = post?.card?.getBoundingClientRect?.();
     const existingPostControl = post?.card && buttonsIn(post.card).find(button =>
-      isCommentButton(button) || isReactionPeopleButton(button),
+      isCommentButton(button),
     );
     const scrollTarget = existingPostControl ?? post?.card;
     if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {

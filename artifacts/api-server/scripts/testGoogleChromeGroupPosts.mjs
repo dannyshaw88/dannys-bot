@@ -391,6 +391,21 @@ console.log("PASS: Group Posts messages visible commenter/reply authors in order
 
 {
   globalThis.document.location.href = "https://www.facebook.com/groups/123/";
+  globalThis.document.readyState = "complete";
+  const commentOnlyPost = new ElementFixture("article", { role: "article" });
+  add(commentOnlyPost, new ElementFixture("a", { href: "/groups/123/permalink/1001/" }, "2h"));
+  const commentOnlyButton = button(commentOnlyPost, "Comment on Text-only Author's post, 3 comments", () => {});
+  globalThis.document.querySelectorAll = selector =>
+    selector === "[role='dialog']" ? [] :
+      selector === "[role='dialog'],[role='article'],article,main,[role='main']" ? [commentOnlyPost] : [];
+  assert.equal(detachedPageFunction("inspect-post").postFound, true, "a comment icon alone identifies a post even without reaction controls");
+  assert.equal(detachedPageFunction("open-comments").clicked, true, "opens that post using only its comment icon");
+  assert.ok(commentOnlyButton);
+  console.log("PASS: Group Posts does not skip commentable posts that lack reaction controls.");
+}
+
+{
+  globalThis.document.location.href = "https://www.facebook.com/groups/123/";
   const groupPost = new ElementFixture("div");
   link(groupPost, "40", "Sabina Dahal");
   link(groupPost, "41", "Visible commenter");
