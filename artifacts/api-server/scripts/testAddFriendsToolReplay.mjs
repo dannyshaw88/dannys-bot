@@ -328,13 +328,20 @@ try {
   );
   assert(firstTapIndex >= 0);
   assert.equal(
+    incomingSectionAdds.events.slice(0, firstTapIndex).filter(event =>
+      event.type === "frame" && event.kind === "swipe",
+    ).length,
+    0,
+    "Opening an already-visible Find friends section must not require a startup swipe before the first Add.",
+  );
+  assert.equal(
     incomingSectionAdds.events.slice(firstTapIndex + 1).filter(event =>
       event.type === "log" && event.message.includes("positioning first Find friends contact"),
     ).length,
     0,
-    "The section-level reveal must not run again after a contact action.",
+    "The Added Me section must not trigger section-level reveal swipes during the Add session.",
   );
-  console.log("PASS: an Added Me section is revealed once; the following Add stays on the exact next contact.");
+  console.log("PASS: the first visible Find friends contact can be acted on without a startup section swipe.");
 
   const slow = await execute(mixed, "azou", "add", { movementScale: 0.55, requestedCount: 2 });
   assert.equal(slow.done.completedStep.friendName, "azou");

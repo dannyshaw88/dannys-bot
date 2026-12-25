@@ -1373,3 +1373,17 @@ mtime_ms = 1798119326161
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/66bcefa2-c1bc-4c98-a3b6-87dff591e096/b06f9e90-a853-433f-a8f4-765e1f711b3b"
 storage_version_token = "1798119345173160"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-dBlx0IpYPEOenjjst_iV"
+uri = "file://generated-artifacts/snapchat-add-friends-startup-refusal-hotpatch.zip"
+type = "unspecified"
+title = "Add Friends startup hot-patch"
+description = "API-only patch containing the rebuilt index.mjs. Replace the installed dist/server/index.mjs after fully exiting Aura Farming, then restart the app."
+logical_id = "b99fd769-44a0-43fa-be73-36d91a03c00c"
+content_hash = "sha256:1a337ab0cc84607fbdc3262dcc5d8b998bbec8e3c9621ccbbf069878bf25a0a4"
+size = 2092309
+mtime_ms = 1798241668604
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b99fd769-44a0-43fa-be73-36d91a03c00c/8cfe3352-283e-48f7-8e20-58f8b5806be3"
+storage_version_token = "1798241672414958"
+content_type = "application/octet-stream"

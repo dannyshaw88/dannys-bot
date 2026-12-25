@@ -55,11 +55,11 @@ Dismiss must replace the recommendation with Snapchat's feedback card (including
 
 ## Position the selected contact before acting
 
-Incoming “Added Me” requests must never be processed by Add Friends. Restrict recommendation candidates to the Find friends section. If Added Me is above it, position the first named recommendation using its live row bounds; do not trust the section heading alone because it can stick while rows continue moving.
+Incoming “Added Me” requests must never be processed by Add Friends. Restrict recommendation candidates to the Find friends section. When the Add Friends list has just opened, act on the first visible recommendation's fresh live Add control in place; do not require an initial swipe or align the section beneath Added Me. After an action, use the exact next recommendation and measured row movement.
 
-**Why:** Incoming requests can push recommendations down the page, but a heading can remain pinned while rows move. Heading-only success checks allowed large scrolls to pass multiple contacts.
+**Why:** The user clarified that a live Add Friends run can open the list with recommendations already visible and should not be refused before any swipe. Startup section alignment introduced an unnecessary refusal when no safe swipe lane was found. Incoming requests still must not be mistaken for recommendations.
 
-**How to apply:** Use the live heading and first recommendation row as an anchor, preserve the row's offset below its heading, and verify that same named row reaches its target after each forward swipe. Calibrate finger travel from observed row movement; refuse the action if the anchor disappears or overshoots. Keep Accept Friends separate.
+**How to apply:** Select only rows inside the live Find friends section. On entry, confirm the same visible row and Add control from a fresh tree and act in place; do not perform section-level positioning. After each action, preserve the exact next row identity, measure its movement, and use verified forward scrolling only when needed. Keep Accept Friends separate.
 
 For every Add, Skip, or Dismiss decision, first move that exact contact to the first visible contact position. Re-dump the UI and reselect the same contact and its live action control before tapping. After the action, measure that contact's live card and move the next contact to the same first position.
 

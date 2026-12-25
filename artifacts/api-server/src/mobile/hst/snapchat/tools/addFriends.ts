@@ -5,12 +5,10 @@ import type { SnapchatAddFriendsCycleState, SnapchatContext, UiNode, UiState } f
 import { hasSnapchatChatComposer, openAddFriendsForSuggestions } from "../navigation/openAddFriends";
 import { handleFriendRequestLimit } from "../navigation/handleFriendRequestCooldown";
 import {
-  alignAddFriendsContactToTop,
   scrollAddFriendsListOneSlot,
   findFriendsRows,
   findFriendListHeading,
   contactNameInRow,
-  revealAddFriendsSuggestions,
 } from "../navigation/scrollAddFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
 import { dailyAddFriendsState } from "./addFriendsDailyLimit";
@@ -291,7 +289,6 @@ async function runAddFriendsFromList(
   let noMoreAvailable = false;
   let resumeBlocked = false;
   let positioningBlocked = false;
-  let needsSuggestionSectionReveal = true;
   const attemptedFriends = new Set<string>(cycleState?.processedFriendKeys ?? []);
   const markAttempted = (friendKey: string) => {
     attemptedFriends.add(friendKey);
@@ -697,15 +694,6 @@ async function runAddFriendsFromList(
       logAction(context, `${added} of ${requested} friends added; paused by Snapchat's friend-request limit`);
       return cooldownResult;
     }
-    // Reveal the section only on entry. After a processed contact, the exact
-    // next-row measurement owns the scroll; re-anchoring to a prior pending row
-    // and a moved section heading can scroll past the next candidates.
-    if (needsSuggestionSectionReveal) {
-      state = { ...state, nodes: await revealAddFriendsSuggestions(
-        context, state.nodes, screenWidth, screenHeight,
-      ) };
-      needsSuggestionSectionReveal = false;
-    }
     if (
       cycleState &&
       cycleState.processedFriendKeys.size > 0 &&
@@ -872,7 +860,6 @@ async function runAddFriendsFromList(
         context.onLog("Add Friends: could not recover from the chat; ending this tool.");
         break;
       }
-      needsSuggestionSectionReveal = true;
       if (recoveries >= 3) {
         markAttempted(friendKey);
         setNextFriend(expectedNextName);
