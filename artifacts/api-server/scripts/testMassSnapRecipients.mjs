@@ -92,7 +92,12 @@ try {
                   durationMs,
                   xChanged: x1 !== x2,
                 });
-                if (dispatchedY1 !== dispatchedY2) test.onSwipe?.();
+                if (dispatchedY1 !== dispatchedY2) {
+                  test.onSwipe?.({
+                    pixels: Math.abs(y2 - y1),
+                    dispatchedPixels: Math.abs(dispatchedY2 - dispatchedY1),
+                  });
+                }
               };
               export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
               export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push("keyevent-" + key);
@@ -313,6 +318,7 @@ try {
         desc: "New Group",
         className: "android.widget.ImageView",
       }),
+      rowNode("Recents and Suggested", [50, 270, 500, 310], { className: "android.widget.TextView" }),
       rowNode("", [0, 100, 1080, 2300], { scrollable: true }),
       rowNode("", [22, 104, 1058, 260]),
       rowNode("Back arrow", [400, 160, 680, 200]),
@@ -361,20 +367,22 @@ try {
   const selectedAlice = boundaryState.nodes.find(node => node.text === "Alice");
   selectedAlice.selected = true;
   globalThis.__massSnapRecipientTest.state = boundaryState;
-  globalThis.__massSnapRecipientTest.states = [topState, boundaryState];
+  globalThis.__massSnapRecipientTest.states = [];
   globalThis.__massSnapRecipientTest.events.length = 0;
+  globalThis.__massSnapRecipientTest.logs.length = 0;
   const boundaryResult = await selectMassSnapRecipients({
     serial: "test-device",
-    onLog: () => {},
+    onLog: message => globalThis.__massSnapRecipientTest.logs.push(message),
     sleep: async () => {},
     isAborted: () => false,
   });
-  assert.equal(boundaryResult.success, true, "after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send");
+  assert.equal(boundaryResult.success, true,
+    `after recipient selection reaches self/My AI, Mass Snap dispatches calibrated Send\n${globalThis.__massSnapRecipientTest.logs.slice(-40).join("\n")}`);
   assert.equal(boundaryResult.terminalLabelReached, true, "the verified self/My AI label selects the normal final exit");
   assert.deepEqual(
     globalThis.__massSnapRecipientTest.events,
     [...Array(10).fill("recipient-tap"), "send-tap"],
-    "all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome",
+    `all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome\n${globalThis.__massSnapRecipientTest.logs.slice(-40).join("\n")}`,
   );
 
   const pagedNames = Array.from({ length: 205 }, (_, index) => `Contact ${String(index + 1).padStart(3, "0")}`);
@@ -424,7 +432,7 @@ try {
   batchTest.massSnapPages = true;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
-  batchTest.onSwipe = () => {
+  batchTest.onSwipe = ({ pixels }) => {
     if (batchTest.holdPostBatchSwipePending) {
       batchTest.holdPostBatchSwipePending = false;
       batchTest.state = {
@@ -436,7 +444,10 @@ try {
       };
       return;
     }
-    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 1), batchTest.pageIndex + 1);
+    batchTest.pageIndex = Math.min(
+      Math.max(0, batchTest.pageNames.length - 1),
+      batchTest.pageIndex + Math.max(1, Math.round(pixels / 88)),
+    );
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -475,10 +486,11 @@ try {
     target.selectedName === target.topName && target.selectedY === target.topY,
   ), "the initial recipient and the first recipient after reopening are tapped only from the top row");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
-    scroll.pixels === 88 && scroll.dispatchedPixels === 88 &&
+    scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
+    scroll.dispatchedPixels === scroll.pixels &&
     scroll.startY <= 1360 && scroll.endY >= 192 &&
-    scroll.durationMs === 300 && !scroll.xChanged,
-  ), "rows near the screen bottom scroll by one exact row without both endpoints being clamped together");
+    scroll.durationMs >= 300 && scroll.durationMs <= 700 && !scroll.xChanged,
+  ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
   assert.equal(batchTest.holdPostBatchSwipePending, false,
     "the first pixel scroll may move row bounds without changing names and is still accepted");
 
@@ -494,8 +506,11 @@ try {
   batchTest.pageNames = offsetNames;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
-  batchTest.onSwipe = () => {
-    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 1), batchTest.pageIndex + 1);
+  batchTest.onSwipe = ({ pixels }) => {
+    batchTest.pageIndex = Math.min(
+      Math.max(0, batchTest.pageNames.length - 1),
+      batchTest.pageIndex + Math.max(1, Math.round(pixels / 88)),
+    );
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -532,14 +547,53 @@ try {
   assert.equal(batchTest.events.filter(event => event === "keyevent-4").length, 2,
     "each continuation uses one Android Back press");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
-    scroll.pixels === 88 && scroll.dispatchedPixels === 88 &&
+    scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
+    scroll.dispatchedPixels === scroll.pixels &&
     scroll.startY <= 1360 && scroll.endY >= 192 &&
-    scroll.durationMs === 300 && !scroll.xChanged,
-  ), "the 210/420/630 offsets also use exact row scrolls inside the phone's safe input range");
+    scroll.durationMs >= 300 && scroll.durationMs <= 700 && !scroll.xChanged,
+  ), "the 210/420/630 offsets use bounded exact-row catch-up scrolling");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 420")),
     "the second batch advances the cumulative target to 420");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 630")),
     "the third batch advances the cumulative target to 630");
+
+  const dynamicNames = Array.from({ length: 8 }, (_, index) => `Dynamic Contact ${index + 1}`);
+  batchTest.state = null;
+  batchTest.states = [];
+  batchTest.events.length = 0;
+  batchTest.rowScrolls.length = 0;
+  batchTest.targetRowTaps.length = 0;
+  batchTest.logs.length = 0;
+  batchTest.selectedNames = new Set();
+  batchTest.pageIndex = 0;
+  batchTest.pageNames = dynamicNames;
+  batchTest.massSnapPages = true;
+  batchTest.renderPage = () => pageFor(
+    0,
+    batchTest.pageNames.filter(name => !batchTest.selectedNames.has(name)),
+  );
+  batchTest.state = batchTest.renderPage();
+  batchTest.onSwipe = null;
+  batchTest.onReopen = null;
+  const dynamicResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => batchTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+    tools: { massSnap: { ignoreRowsEnabled: false, ignoreRowsPerBatch: 210 } },
+  });
+  assert.equal(dynamicResult.success, true,
+    `the list can remove each selected row without skipping its successor\n${batchTest.logs.slice(-40).join("\n")}`);
+  assert.equal(dynamicResult.terminalLabelReached, true, "the changing list still reaches its terminal label");
+  assert.equal(batchTest.selectedNames.size, dynamicNames.length,
+    "all recipients are selected once even when each selected row leaves the list");
+  assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, dynamicNames.length,
+    "the selector does not skip every other row after Snapchat removes selected recipients");
+  assert.equal(
+    batchTest.logs.filter(message => message.includes("selected row left the recipient list")).length,
+    dynamicNames.length,
+    "each selected-row removal keeps the next live row in the vacated position",
+  );
 
   batchTest.holdFirstPostBatchSwipe = false;
   batchTest.massSnapPages = false;

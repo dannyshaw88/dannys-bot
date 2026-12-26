@@ -1471,3 +1471,17 @@ mtime_ms = 1798313436525
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6c4ea9c8-dfc6-4e48-9d80-52ed6e11eb4f/1b303213-a348-4693-822d-7fd92cd1ca05"
 storage_version_token = "1798313443773125"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "nw_BkMyvwncpYiCYWOmrK"
+uri = "file://generated-artifacts/mass-snap-row-reconciliation-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap row-selection hot patch"
+description = "API-only patch: reconciles each tapped row against the fresh live list and speeds bounded offset catch-up. Phone testing is still required."
+logical_id = "359d467c-e926-439d-9969-bfe1c2906b68"
+content_hash = "sha256:449bd8ad190d8febf83a8dfea23d668f6f8e3a0cc6ee6cbf894e24504433c350"
+size = 2094662
+mtime_ms = 1798314988996
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/359d467c-e926-439d-9969-bfe1c2906b68/b9533e9a-1914-4969-ba82-e90ddbcbfb8a"
+storage_version_token = "1798315075961212"
+content_type = "application/octet-stream"
