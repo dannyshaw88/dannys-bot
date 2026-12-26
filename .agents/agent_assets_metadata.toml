@@ -1457,3 +1457,17 @@ mtime_ms = 1798312237341
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/21e7496c-9e66-4a17-ac5b-47b458357ba9/9e081494-e9ec-40c6-909b-bc6ad494eb88"
 storage_version_token = "1798312249240117"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lWj1ojcC7GHtzvHkCL3M_"
+uri = "file://generated-artifacts/mass-snap-target-top-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap target-to-top hotfix"
+description = "API-only patch that moves each batch's first target row to the top before tapping."
+logical_id = "6c4ea9c8-dfc6-4e48-9d80-52ed6e11eb4f"
+content_hash = "sha256:9a1e0164f53c9243a0e311e400ae82d155ddf0313da33d1d8bb3e43bb690e007"
+size = 2093513
+mtime_ms = 1798313436525
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6c4ea9c8-dfc6-4e48-9d80-52ed6e11eb4f/1b303213-a348-4693-822d-7fd92cd1ca05"
+storage_version_token = "1798313443773125"
+content_type = "application/octet-stream"

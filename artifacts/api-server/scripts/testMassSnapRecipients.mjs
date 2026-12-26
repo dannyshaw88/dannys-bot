@@ -14,6 +14,7 @@ globalThis.__massSnapRecipientTest = {
   states: [],
   events: [],
   rowScrolls: [],
+  targetRowTaps: [],
   limitAfterRecipientTap: null,
   limitDialogNodes: [],
   logs: [],
@@ -142,6 +143,19 @@ try {
                   .sort((a, b) => a.bounds[1] - b.bounds[1])[0];
                 const selectedName = selectedLabel?.text || selectedLabel?.desc || "";
                 if (test.massSnapPages && String(action).startsWith("select Mass Snap recipient row ")) {
+                  if (test.selectedNames.size % 200 === 0) {
+                    const visibleContactLabels = test.state.nodes
+                      .filter(node => test.pageNames.includes(node.text))
+                      .sort((a, b) => a.bounds[1] - b.bounds[1]);
+                    const topLabel = visibleContactLabels[0];
+                    test.targetRowTaps.push({
+                      alreadySelected: test.selectedNames.size,
+                      selectedName,
+                      selectedY: Math.round((selectedLabel.bounds[1] + selectedLabel.bounds[3]) / 2),
+                      topName: topLabel?.text ?? "",
+                      topY: topLabel ? Math.round((topLabel.bounds[1] + topLabel.bounds[3]) / 2) : -1,
+                    });
+                  }
                   test.selectedNames.add(selectedName);
                   test.state = test.renderPage();
                   test.events.push("recipient-tap");
@@ -402,6 +416,7 @@ try {
   batchTest.states = [];
   batchTest.events.length = 0;
   batchTest.rowScrolls.length = 0;
+  batchTest.targetRowTaps.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.pageIndex = 0;
@@ -421,7 +436,7 @@ try {
       };
       return;
     }
-    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 10), batchTest.pageIndex + 1);
+    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 1), batchTest.pageIndex + 1);
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -441,7 +456,7 @@ try {
     tools: { massSnap: { ignoreRowsEnabled: false, ignoreRowsPerBatch: 210 } },
   });
   assert.equal(pagedResult.success, true,
-    `the 205-recipient list completes across multiple submissions\n${batchTest.logs.join("\n")}`);
+    `the 205-recipient list completes across multiple submissions\n${batchTest.logs.slice(-80).join("\n")}`);
   assert.equal(pagedResult.terminalLabelReached, true, "the final list reaches the live (Me)/My AI boundary");
   assert.equal(batchTest.selectedNames.size, 205,
     `all 205 live contact rows are selected once, including rows under Contacts\n${batchTest.logs.join("\n")}`);
@@ -451,6 +466,14 @@ try {
     "continuing after the first batch uses exactly one Android Back press");
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 205,
     "the first 200 selected rows are skipped on reopening rather than tapped again");
+  assert.deepEqual(
+    batchTest.targetRowTaps.map(target => target.alreadySelected),
+    [0, 200],
+    "the zero-skip first target and first post-200 continuation target are each identified once",
+  );
+  assert(batchTest.targetRowTaps.every(target =>
+    target.selectedName === target.topName && target.selectedY === target.topY,
+  ), "the initial recipient and the first recipient after reopening are tapped only from the top row");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
     scroll.pixels === 88 && scroll.dispatchedPixels === 88 &&
     scroll.startY <= 1360 && scroll.endY >= 192 &&
@@ -464,6 +487,7 @@ try {
   batchTest.states = [];
   batchTest.events.length = 0;
   batchTest.rowScrolls.length = 0;
+  batchTest.targetRowTaps.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.pageIndex = 0;
@@ -471,7 +495,7 @@ try {
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
   batchTest.onSwipe = () => {
-    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 10), batchTest.pageIndex + 1);
+    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 1), batchTest.pageIndex + 1);
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -489,9 +513,17 @@ try {
     tools: { massSnap: { ignoreRowsEnabled: true, ignoreRowsPerBatch: 210 } },
   });
   assert.equal(offsetResult.success, true,
-    `the 210/420/630 row offsets complete against a reordered list\n${batchTest.logs.join("\n")}`);
+    `the 210/420/630 row offsets complete against a reordered list\n${batchTest.logs.slice(-80).join("\n")}`);
   assert.equal(offsetResult.terminalLabelReached, true, "the 210-row offset run reaches the live terminal label");
   assert.equal(batchTest.selectedNames.size, 405, "the three enabled offsets select 200, 200, and 5 unique rows");
+  assert.deepEqual(
+    batchTest.targetRowTaps.map(target => target.alreadySelected),
+    [0, 200, 400],
+    "the initial 211th-row target and the 421st/631st continuation targets are each reached once",
+  );
+  assert(batchTest.targetRowTaps.every(target =>
+    target.selectedName === target.topName && target.selectedY === target.topY,
+  ), "each 210/420/630 target is at the top visible row before its first tap");
   assert.equal(
     batchTest.events.filter(event => event === "send-tap").length,
     5,
@@ -543,6 +575,34 @@ try {
   globalThis.__massSnapRecipientTest.states = [];
   globalThis.__massSnapRecipientTest.events.length = 0;
   globalThis.__massSnapRecipientTest.logs.length = 0;
+  const limitReopenNodes = limitFixtureNodes.map(node => ({
+    ...node,
+    bounds: [...node.bounds],
+    selected: false,
+  }));
+  globalThis.__massSnapRecipientTest.onSwipe = () => {
+    const test = globalThis.__massSnapRecipientTest;
+    test.state = {
+      ...test.state,
+      nodes: test.state.nodes.map(node => {
+        const resource = node.resourceId.split("/").pop();
+        if (node.scrollable || resource === "send_to_confirmation_bar" ||
+          node.bounds[1] < 320 || node.bounds[1] >= 1900) {
+          return node;
+        }
+        return {
+          ...node,
+          bounds: [node.bounds[0], node.bounds[1] - 110, node.bounds[2], node.bounds[3] - 110],
+        };
+      }),
+    };
+  };
+  globalThis.__massSnapRecipientTest.onReopen = () => {
+    globalThis.__massSnapRecipientTest.state = {
+      nodes: limitReopenNodes.map(node => ({ ...node, bounds: [...node.bounds], selected: false })),
+      xml: "",
+    };
+  };
   globalThis.__massSnapRecipientTest.limitAfterRecipientTap = 6;
   globalThis.__massSnapRecipientTest.limitDialogNodes = [
     rowNode("Cannot add more Snapchatters!", [217, 1099, 862, 1172], { className: "android.widget.TextView" }),
@@ -570,6 +630,7 @@ try {
       "keyevent-4",
       "send-tap",
       "settle-Mass Snap recipient list after batch",
+      ...Array(5).fill("swipe"),
       "recipient-tap",
       "send-tap",
     ],
@@ -582,6 +643,8 @@ try {
     "the run logs the five confirmed recipients as the observed account limit",
   );
   globalThis.__massSnapRecipientTest.limitAfterRecipientTap = null;
+  globalThis.__massSnapRecipientTest.onSwipe = null;
+  globalThis.__massSnapRecipientTest.onReopen = null;
 
   const latest = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797972390577_1797972432018.txt"),

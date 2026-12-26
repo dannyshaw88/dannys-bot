@@ -523,6 +523,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let listFirstRowOrdinal = 0;
   let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
   let nextRowOrdinal = rowSkipTarget;
+  let targetRowAligned = rowSkipTarget === 0;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -564,6 +565,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return false;
     }
     listFirstRowOrdinal = 0;
+    targetRowAligned = false;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
       `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
@@ -614,6 +616,29 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     const pending = pendingRow
       ? { row: pendingRow, ordinal: nextRowOrdinal }
       : undefined;
+
+    if (pending && !targetRowAligned) {
+      if (pendingIndex > 0) {
+        if (scrollCount >= MASS_SNAP_MAX_ROW_SCROLLS) {
+          context.onLog("Mass Snap stopped: the target row could not be brought to the top within the row-scroll safety limit.");
+          return result(false);
+        }
+        context.onLog(
+          `Mass Snap: target row ${pending.ordinal + 1} is visible at position ${pendingIndex + 1}; ` +
+          `moving it to the top before tapping.`,
+        );
+        const progress = await scrollMassSnapListOneRow(context, state, scan);
+        if (!progress) return result(false);
+        scrollCount++;
+        listFirstRowOrdinal += progress.rowsAdvanced;
+        state = progress.state;
+        continue;
+      }
+      targetRowAligned = true;
+      context.onLog(
+        `Mass Snap: target row ${pending.ordinal + 1} is now the top visible recipient; tapping its freshly scanned row.`,
+      );
+    }
 
     if (batchSelected >= MASS_SNAP_RECIPIENT_BATCH_SIZE) {
       if (scan.selfOrMyAiReached && !pending) {
