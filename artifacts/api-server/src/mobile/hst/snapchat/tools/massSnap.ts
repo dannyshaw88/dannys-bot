@@ -315,22 +315,13 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
           break;
         }
         const recipients = await sendMassSnapToRecipients(context);
-        if (recipients.submittedAny) {
-          sentThisImage = true;
-          sent++;
-          const dailyState = dailyMassSnapState(context, true);
-          if (settings.maxMassSnapsEnabled) {
-            context.onLog(
-              `Mass Snap: daily sends now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`,
-            );
-          }
-          context.onMetric?.("snapchat_uploads");
-          context.onMetric?.("snapchat_mass_snaps");
-          context.onLog(`Mass Snap: submitted "${fileName}" to the confirmed recipient batch(es).`);
-        }
-        if (!recipients.success) {
+        if (!recipients.success || !recipients.terminalLabelReached) {
           if (recipients.submittedAny) {
-            context.onLog("Mass Snap stopped after a partial recipient run; the submitted batch was counted.");
+            context.onLog(
+              "Mass Snap stopped before the live (Me)/My AI label; submitted batches remain partial and do not consume the daily maximum.",
+            );
+          } else {
+            context.onLog("Mass Snap stopped before the live (Me)/My AI label; no complete recipient run was submitted.");
           }
           failed = true;
           break;
@@ -340,8 +331,19 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
           failed = true;
           break;
         }
+        sentThisImage = true;
+        sent++;
+        const dailyState = dailyMassSnapState(context, true);
+        if (settings.maxMassSnapsEnabled) {
+          context.onLog(
+            `Mass Snap: completed the recipient list through (Me)/My AI; daily sends now ${dailyState.count}/${dailyState.limit ?? "unlimited"} for ${dailyState.date}.`,
+          );
+        }
+        context.onMetric?.("snapchat_uploads");
+        context.onMetric?.("snapchat_mass_snaps");
+        context.onLog(`Mass Snap: completed "${fileName}" through the live (Me)/My AI label.`);
         await waitForSnapchatPageSettle(context, "Mass Snap sent");
-        await returnFromSentMassSnap(context, recipients.terminalLabelReached);
+        await returnFromSentMassSnap(context, true);
       } catch (error) {
         context.onLog(`Mass Snap stopped: ${error instanceof Error ? error.message : "image staging or sending failed"}.`);
         failed = true;

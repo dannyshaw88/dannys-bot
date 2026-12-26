@@ -1401,3 +1401,17 @@ mtime_ms = 1798307615162
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/82fa14ef-655a-4544-8d03-bb7f30d1ab68/71527322-b3ac-4bb4-b583-2c0ad9f77ae9"
 storage_version_token = "1798307626676596"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "0UVch1KtuMobKpFRa4_zB"
+uri = "file://generated-artifacts/mass-snap-batch-continuation-daily-count-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap batch continuation hot-patch"
+description = "API-only patch containing the rebuilt index.mjs. It recognizes movement when the same names remain visible and records one daily Mass Snap only after reaching (Me)/My AI."
+logical_id = "de5d66ee-93a5-49e9-ac43-ac9127e84725"
+content_hash = "sha256:2f538387cb8b9411d1e727cf9cb2aa927e0891629bba5177d13c1dfb02b7ebe6"
+size = 2092359
+mtime_ms = 1798308451550
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/de5d66ee-93a5-49e9-ac43-ac9127e84725/414a3ede-5907-478e-9f53-7f446c49c17c"
+storage_version_token = "1798308464406161"
+content_type = "application/octet-stream"

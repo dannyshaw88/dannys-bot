@@ -17,6 +17,8 @@ globalThis.__massSnapRecipientTest = {
   limitDialogNodes: [],
   logs: [],
   suppressSelectionMarker: false,
+  holdFirstPostBatchSwipe: false,
+  holdPostBatchSwipePending: false,
 };
 
 function parseInspectDump(source) {
@@ -380,20 +382,34 @@ try {
   batchTest.renderPage = () => pageFor(batchTest.pageIndex);
   batchTest.state = batchTest.renderPage();
   batchTest.onSwipe = () => {
+    if (batchTest.holdPostBatchSwipePending) {
+      batchTest.holdPostBatchSwipePending = false;
+      batchTest.state = {
+        ...batchTest.state,
+        nodes: batchTest.state.nodes.map(node => ({
+          ...node,
+          bounds: [node.bounds[0], node.bounds[1] - 20, node.bounds[2], node.bounds[3] - 20],
+        })),
+      };
+      return;
+    }
     batchTest.pageIndex = Math.min(20, batchTest.pageIndex + 1);
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
     batchTest.pageIndex = 0;
+    if (batchTest.holdFirstPostBatchSwipe) batchTest.holdPostBatchSwipePending = true;
     batchTest.state = batchTest.renderPage();
   };
+  batchTest.holdFirstPostBatchSwipe = true;
   const pagedResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => batchTest.logs.push(message),
     sleep: async () => {},
     isAborted: () => false,
   });
-  assert.equal(pagedResult.success, true, "the 205-recipient list completes across multiple submissions");
+  assert.equal(pagedResult.success, true,
+    `the 205-recipient list completes across multiple submissions\n${batchTest.logs.join("\n")}`);
   assert.equal(pagedResult.terminalLabelReached, true, "the final list reaches the live (Me)/My AI boundary");
   assert.equal(batchTest.selectedNames.size, 205, "all 205 live contact rows are selected once, including rows under Contacts");
   assert.equal(batchTest.events.filter(event => event === "send-tap").length, 3,
@@ -402,6 +418,9 @@ try {
     "continuing after the first batch uses exactly one Android Back press");
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 205,
     "the first 200 selected rows are skipped on reopening rather than tapped again");
+  assert.equal(batchTest.holdPostBatchSwipePending, false,
+    "the post-batch swipe that shifts row positions without changing visible names is recognized as movement");
+  batchTest.holdFirstPostBatchSwipe = false;
   batchTest.massSnapPages = false;
   batchTest.onSwipe = null;
   batchTest.onReopen = null;

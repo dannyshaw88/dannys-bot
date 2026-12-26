@@ -98,8 +98,12 @@ try {
   );
   assert(toolSource.includes("Math.min(planned, day.limit - day.count)"),
     "the planned amount is bounded by the remaining daily allowance");
-  assert(toolSource.includes("dailyMassSnapState(context, true)"),
-    "every submitted Mass Snap increments its independent daily ledger");
+  const terminalBoundaryAt = toolSource.indexOf(
+    "if (!recipients.success || !recipients.terminalLabelReached)",
+  );
+  const dailyIncrementAt = toolSource.indexOf("dailyMassSnapState(context, true)");
+  assert(terminalBoundaryAt >= 0 && dailyIncrementAt > terminalBoundaryAt,
+    "the daily ledger increments only after the full recipient list reaches (Me)/My AI");
   const componentSource = await fs.readFile(
     path.join(workspaceRoot, "artifacts/dannys-bot/src/components/tools/snapchat/settings/MassSnapSetting.tsx"),
     "utf8",

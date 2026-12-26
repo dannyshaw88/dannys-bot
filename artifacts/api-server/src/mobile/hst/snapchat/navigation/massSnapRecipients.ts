@@ -201,8 +201,8 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
   const selfOrMyAiReached = selfOrMyAiNodes.some(node =>
     !recentsHeading || center(node).y > center(recentsHeading).y,
   );
-  const visibleNames = rows.map(row => normalizeName(row.name));
-  const listSignature = `${sectionVisible ? "R" : "-"}:${visibleNames.join("|")}:` +
+  const visibleRows = rows.map(row => `${normalizeName(row.name)}@${row.bounds.join(",")}`);
+  const listSignature = `${sectionVisible ? "R" : "-"}:${visibleRows.join("|")}:` +
     `${stopReached ? "STOP" : ""}:${selfOrMyAiReached ? "SELF" : ""}`;
   return { rows, scrollNode, stopReached, selfOrMyAiReached, sectionVisible, listSignature };
 }
