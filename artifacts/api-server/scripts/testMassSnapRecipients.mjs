@@ -19,11 +19,9 @@ globalThis.__massSnapRecipientTest = {
   limitDialogNodes: [],
   logs: [],
   suppressSelectionMarker: false,
-  holdFirstPostBatchSwipe: false,
-  holdPostBatchSwipePending: false,
-  afterRecipientTap: null,
   expectedInitialSkip: 0,
   expectedPadding: 0,
+  removeTappedRow: false,
 };
 
 function parseInspectDump(source) {
@@ -169,6 +167,8 @@ try {
                     });
                   }
                   test.selectedNames.add(selectedName);
+                  test.pageNames = test.pageNames.filter(name => name !== selectedName);
+                  test.pageIndex = Math.min(test.pageIndex, test.pageNames.length);
                   test.state = test.renderPage();
                   test.events.push("recipient-tap");
                   return true;
@@ -201,7 +201,28 @@ try {
                   if (rowContainer) rowContainer.selected = true;
                   else selectedNode.selected = true;
                 }
-                test.afterRecipientTap?.(test, selectedName);
+                if (test.removeTappedRow) {
+                  const selectedNode = test.state.nodes.find(node => node.text === selectedName);
+                  const selectedCenter = selectedNode
+                    ? {
+                        x: Math.round((selectedNode.bounds[0] + selectedNode.bounds[2]) / 2),
+                        y: Math.round((selectedNode.bounds[1] + selectedNode.bounds[3]) / 2),
+                      }
+                    : null;
+                  const rowContainer = selectedCenter
+                    ? test.state.nodes.find(node =>
+                        node !== selectedNode &&
+                        node.bounds[0] <= selectedCenter.x && node.bounds[2] >= selectedCenter.x &&
+                        node.bounds[1] <= selectedCenter.y && node.bounds[3] >= selectedCenter.y &&
+                        node.bounds[2] - node.bounds[0] >= 600 &&
+                        node.bounds[3] - node.bounds[1] >= 50 &&
+                        node.bounds[3] - node.bounds[1] <= 240,
+                      )
+                    : null;
+                  test.state.nodes = test.state.nodes.filter(node =>
+                    node !== selectedNode && node !== rowContainer,
+                  );
+                }
                 return true;
               };
             `,
@@ -295,6 +316,7 @@ try {
   markerTest.events.length = 0;
   markerTest.logs.length = 0;
   markerTest.suppressSelectionMarker = true;
+  markerTest.removeTappedRow = true;
   const noSelectionMarkerResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => markerTest.logs.push(message),
@@ -310,88 +332,11 @@ try {
   assert.deepEqual(markerTest.events, ["recipient-tap", "send-tap"],
     "the recipient receives one selection tap and the Snap is submitted without a second tap");
   assert(markerTest.logs.some(message =>
-    message.includes("did not expose a selected marker for \"Alice\"") &&
-    message.includes("counting that one tap without retrying"),
-  ), "log the missing indicator as diagnostic only, not as a stop guard");
+    message.includes("ignoring selection markers and name-order feedback"),
+  ), "the recipient loop advances without consulting post-tap selection markers");
   markerTest.suppressSelectionMarker = false;
+  markerTest.removeTappedRow = false;
   console.log("PASS: a missing selected marker no longer blocks a dispatched one-tap selection or final Send.");
-
-  const shiftedSelectionState = {
-    nodes: [
-      ...noSelectionMarkerState.nodes.slice(0, 5),
-      rowNode("", [22, 510, 1058, 610]),
-      rowNode("Bob", [80, 530, 400, 570]),
-      rowNode("", [22, 620, 1058, 720]),
-      rowNode("(Me)", [80, 640, 250, 680]),
-      rowNode("", [22, 730, 1058, 830]),
-      rowNode("My AI", [80, 750, 250, 790]),
-      rowNode("", [22, 850, 1058, 1000], {
-        resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
-      }),
-    ],
-    xml: "",
-  };
-  markerTest.state = shiftedSelectionState;
-  markerTest.states = [];
-  markerTest.events.length = 0;
-  markerTest.logs.length = 0;
-  markerTest.afterRecipientTap = (test, selectedName) => {
-    const selectedLabel = test.state.nodes.find(node => node.text === selectedName);
-    const selectedCenter = selectedLabel
-      ? {
-          x: Math.round((selectedLabel.bounds[0] + selectedLabel.bounds[2]) / 2),
-          y: Math.round((selectedLabel.bounds[1] + selectedLabel.bounds[3]) / 2),
-        }
-      : null;
-    const selectedRow = selectedCenter
-      ? test.state.nodes.find(node =>
-          node !== selectedLabel &&
-          node.bounds[0] <= selectedCenter.x && node.bounds[2] >= selectedCenter.x &&
-          node.bounds[1] <= selectedCenter.y && node.bounds[3] >= selectedCenter.y &&
-          node.bounds[2] - node.bounds[0] >= 600 &&
-          node.bounds[3] - node.bounds[1] >= 50 &&
-          node.bounds[3] - node.bounds[1] <= 240,
-        )
-      : null;
-    test.state.nodes = test.state.nodes.filter(node =>
-      node !== selectedLabel && node !== selectedRow,
-    );
-    const bobLabel = test.state.nodes.find(node => node.text === "Bob");
-    const bobRow = test.state.nodes.find(node =>
-      node !== bobLabel &&
-      node.bounds[0] <= 240 && node.bounds[2] >= 240 &&
-      node.bounds[1] <= 550 && node.bounds[3] >= 550 &&
-      node.bounds[2] - node.bounds[0] >= 600,
-    );
-    if (bobRow) bobRow.selected = true;
-    test.state.nodes.push(rowNode(selectedName, [40, 870, 500, 910], {
-      className: "android.widget.TextView",
-    }));
-    test.state.nodes.push(rowNode("Bob", [510, 870, 700, 910], {
-      className: "android.widget.TextView",
-    }));
-    test.afterRecipientTap = null;
-  };
-  const shiftedSelectionResult = await selectMassSnapRecipients({
-    serial: "test-device",
-    onLog: message => markerTest.logs.push(message),
-    sleep: async () => {},
-    isAborted: () => false,
-  });
-  assert.equal(shiftedSelectionResult.success, true,
-    `an exact selected-recipient footer label overrides a conflicting row marker\n${markerTest.logs.join("\n")}`);
-  assert.equal(shiftedSelectionResult.terminalLabelReached, true,
-    "the live self/My AI boundary still controls completion after a shifted selection marker");
-  assert.deepEqual(markerTest.events, ["recipient-tap", "recipient-tap", "send-tap"],
-    "the confirmed target and next row each receive exactly one tap before Send");
-  assert(markerTest.logs.some(message =>
-    message.includes('footer exactly confirms "Alice"') &&
-    message.includes('ignoring conflicting visible-row marker(s) "bob"'),
-  ), `the log identifies the exact footer confirmation and conflicting visible row marker\n${markerTest.logs.join("\n")}`);
-  assert(markerTest.logs.some(message =>
-    message.includes('exact selected-recipient footer confirms "Alice"') &&
-    message.includes("continuing from its vacated row position without comparing sibling names"),
-  ), "a confirmed recipient leaving the list resumes numerically at the vacated position");
 
   const boundaryState = {
     nodes: [
@@ -455,6 +400,7 @@ try {
   globalThis.__massSnapRecipientTest.states = [];
   globalThis.__massSnapRecipientTest.events.length = 0;
   globalThis.__massSnapRecipientTest.logs.length = 0;
+  globalThis.__massSnapRecipientTest.removeTappedRow = true;
   const boundaryResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => globalThis.__massSnapRecipientTest.logs.push(message),
@@ -469,6 +415,7 @@ try {
     [...Array(10).fill("recipient-tap"), "send-tap"],
     `all ten eligible recipients are selected before Send, skipping header controls and Back-arrow chrome\n${globalThis.__massSnapRecipientTest.logs.slice(-40).join("\n")}`,
   );
+  globalThis.__massSnapRecipientTest.removeTappedRow = false;
 
   const pagedNames = Array.from({ length: 205 }, (_, index) => `Contact ${String(index + 1).padStart(3, "0")}`);
   const pageFor = (pageIndex, names) => {
@@ -524,21 +471,11 @@ try {
   batchTest.expectedPadding = 0;
   batchTest.pageIndex = 0;
   batchTest.pageNames = pagedNames;
+  batchTest.allPageNames = pagedNames;
   batchTest.massSnapPages = true;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
   batchTest.onSwipe = ({ pixels }) => {
-    if (batchTest.holdPostBatchSwipePending) {
-      batchTest.holdPostBatchSwipePending = false;
-      batchTest.state = {
-        ...batchTest.state,
-        nodes: batchTest.state.nodes.map(node => ({
-          ...node,
-          bounds: [node.bounds[0], node.bounds[1] - 20, node.bounds[2], node.bounds[3] - 20],
-        })),
-      };
-      return;
-    }
     batchTest.pageIndex = Math.min(
       Math.max(0, batchTest.pageNames.length - 1),
       batchTest.pageIndex + Math.max(1, Math.round(pixels / 88)),
@@ -547,14 +484,12 @@ try {
   };
   batchTest.onReopen = () => {
     batchTest.pageIndex = 0;
-    const sent = batchTest.pageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
-    const remaining = batchTest.pageNames.filter(name => !batchTest.selectedNames.has(name));
+    const sent = batchTest.allPageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
+    const remaining = batchTest.allPageNames.filter(name => !batchTest.selectedNames.has(name));
     batchTest.pageNames = [...sent, ...remaining];
     batchTest.tightListBottom = 650;
-    if (batchTest.holdFirstPostBatchSwipe) batchTest.holdPostBatchSwipePending = true;
     batchTest.state = batchTest.renderPage();
   };
-  batchTest.holdFirstPostBatchSwipe = true;
   const pagedResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => batchTest.logs.push(message),
@@ -581,24 +516,19 @@ try {
   assert(batchTest.targetRowTaps.every(target =>
     target.selectedName === target.expectedName &&
     target.selectedY >= 360 &&
-    target.selectedY < target.viewportBottom,
+    target.selectedY < target.viewportBottom &&
+    target.selectedY === target.topY,
   ), `the numeric row targets are tapped from their fresh live recipient rows: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert(batchTest.logs.some(message =>
-    message.includes("is the second visible recipient; skipping a one-row scroll") &&
-    message.includes("selecting its freshly scanned live row"),
-  ), "the final one-row alignment no longer aborts when Snapchat ignores the short scroll");
-  assert(batchTest.logs.some(message =>
-    message.includes("offset target row 201 is at live position 4") &&
-    message.includes("upward by 2 measured row(s)"),
-  ), `a target first found near the viewport bottom is moved upward before its tap\n${batchTest.logs.slice(-80).join("\n")}`);
+    message.includes("row-count target 201 is live at visible position") &&
+    message.includes("bringing it to the top by measured row count"),
+  ), "the numeric target is moved to the top before its one selection tap");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
     scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
     scroll.dispatchedPixels === scroll.pixels &&
     scroll.startY <= 1360 && scroll.endY >= 192 &&
     scroll.durationMs >= 300 && scroll.durationMs <= 700 && !scroll.xChanged,
   ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
-  assert.equal(batchTest.holdPostBatchSwipePending, false,
-    "the first pixel scroll may move row bounds without changing names and is still accepted");
   assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 3 row(s)")),
     "a five-row catch-up uses the three measured rows that fit the live list viewport");
 
@@ -615,6 +545,7 @@ try {
   batchTest.expectedPadding = 10;
   batchTest.pageIndex = 0;
   batchTest.pageNames = offsetNames;
+  batchTest.allPageNames = offsetNames;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
   batchTest.onSwipe = ({ pixels }) => {
@@ -626,8 +557,8 @@ try {
   };
   batchTest.onReopen = () => {
     batchTest.pageIndex = 0;
-    const sent = batchTest.pageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
-    const remaining = batchTest.pageNames.filter(name => !batchTest.selectedNames.has(name));
+    const sent = batchTest.allPageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
+    const remaining = batchTest.allPageNames.filter(name => !batchTest.selectedNames.has(name));
     batchTest.pageNames = [...sent, ...remaining];
     batchTest.state = batchTest.renderPage();
   };
@@ -650,7 +581,8 @@ try {
   assert(batchTest.targetRowTaps.every(target =>
     target.selectedName === target.expectedName &&
     target.selectedY >= 360 &&
-    target.selectedY < target.viewportBottom,
+    target.selectedY < target.viewportBottom &&
+    target.selectedY === target.topY,
   ), `each 210/420/630 target is tapped from its freshly scanned live row: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert.equal(
     batchTest.events.filter(event => event === "send-tap").length,
@@ -703,12 +635,11 @@ try {
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, dynamicNames.length,
     "the selector does not skip every other row after Snapchat removes selected recipients");
   assert.equal(
-    batchTest.logs.filter(message => message.includes("selected row left the recipient list")).length,
+    batchTest.logs.filter(message => message.includes("ignoring selection markers and name-order feedback")).length,
     dynamicNames.length,
-    "each selected-row removal keeps the next live row in the vacated position",
+    "every tap advances without consulting selected-row feedback",
   );
 
-  batchTest.holdFirstPostBatchSwipe = false;
   batchTest.massSnapPages = false;
   batchTest.onSwipe = null;
   batchTest.onReopen = null;
@@ -742,6 +673,7 @@ try {
   globalThis.__massSnapRecipientTest.states = [];
   globalThis.__massSnapRecipientTest.events.length = 0;
   globalThis.__massSnapRecipientTest.logs.length = 0;
+  globalThis.__massSnapRecipientTest.removeTappedRow = true;
   const limitReopenNodes = limitFixtureNodes.map(node => ({
     ...node,
     bounds: [...node.bounds],
@@ -797,12 +729,13 @@ try {
       "keyevent-4",
       "send-tap",
       "settle-Mass Snap recipient list after batch",
-      ...Array(4).fill("swipe"),
-      "recipient-tap",
+      ...Array(3).fill("swipe"),
+      ...Array(3).fill("recipient-tap"),
       "send-tap",
     ],
     "after a recipient-limit partial batch, Mass Snap resumes after one Back and submits the remaining recipient",
   );
+  globalThis.__massSnapRecipientTest.removeTappedRow = false;
   assert(
     globalThis.__massSnapRecipientTest.logs.some(message =>
       /limit appeared with 5 recipient\(s\) selected/.test(message),

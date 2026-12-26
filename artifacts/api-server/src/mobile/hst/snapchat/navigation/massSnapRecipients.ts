@@ -19,7 +19,6 @@ type RecipientListScan = {
   stopReached: boolean;
   selfOrMyAiReached: boolean;
   sectionVisible: boolean;
-  listSignature: string;
 };
 
 export const MASS_SNAP_RECIPIENT_BATCH_SIZE = 200;
@@ -190,6 +189,8 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       if (bounds[1] < sendToHeaderBottom) continue;
       if (bounds[1] >= stopY) continue;
       if (bounds[3] <= visibleListTop || bounds[1] >= visibleListBottom) continue;
+      const rowCenterY = Math.round((bounds[1] + bounds[3]) / 2);
+      if (rowCenterY <= visibleListTop || rowCenterY >= visibleListBottom) continue;
       if (lastSnapRowBounds.has(bounds.join(","))) continue;
       const key = bounds.join(",");
       const entry = grouped.get(key) ?? { bounds, labels: [], row: row ?? label };
@@ -218,10 +219,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
   const selfOrMyAiReached = selfOrMyAiNodes.some(node =>
     !recentsHeading || center(node).y > center(recentsHeading).y,
   );
-  const visibleRows = rows.map(row => `${normalizeName(row.name)}@${row.bounds.join(",")}`);
-  const listSignature = `${sectionVisible ? "R" : "-"}:${visibleRows.join("|")}:` +
-    `${stopReached ? "STOP" : ""}:${selfOrMyAiReached ? "SELF" : ""}`;
-  return { rows, scrollNode, stopReached, selfOrMyAiReached, sectionVisible, listSignature };
+  return { rows, scrollNode, stopReached, selfOrMyAiReached, sectionVisible };
 }
 
 function selectedRecipientNames(state: UiState): string[] {
@@ -240,48 +238,6 @@ function selectedRecipientNames(state: UiState): string[] {
     })
     .map(node => normalizeName(node.text || node.desc))
     .filter(Boolean);
-}
-
-function selectedRecipientConfirmed(state: UiState, row: RecipientRow): boolean {
-  const key = normalizeName(row.name);
-  if (!key) return false;
-  const currentRow = scanMassSnapRecipientList(state, true).rows.find(
-    candidate => normalizeName(candidate.name) === key,
-  );
-  // Match the selected container to the same live row label. Bounds alone can
-  // point at a different contact if Snapchat changes the list after a tap.
-  if (state.nodes.some(node =>
-    isSnapchatNode(node) &&
-    node.selected &&
-    currentRow &&
-    node.bounds.every((value, index) => value === currentRow.bounds[index]),
-  )) {
-    return true;
-  }
-  if (selectedRecipientNames(state).some(name => name === key || name.includes(key) || key.includes(name))) {
-    return true;
-  }
-  return state.nodes.some(node => isSnapchatNode(node) && node.selected &&
-    normalizeName(node.text || node.desc) === key);
-}
-
-function selectedRecipientKeys(state: UiState): Set<string> {
-  const keys = new Set(selectedRecipientNames(state));
-  const scan = scanMassSnapRecipientList(state, true);
-  for (const row of scan.rows) {
-    const key = normalizeName(row.name);
-    if (!key) continue;
-    if (state.nodes.some(node =>
-      isSnapchatNode(node) &&
-      node.selected &&
-      (node.bounds.every((value, index) => value === row.bounds[index]) ||
-        isSamePointInside(row.node, center(node)) ||
-        normalizeName(node.text || node.desc) === key),
-    )) {
-      keys.add(key);
-    }
-  }
-  return keys;
 }
 
 function listStateLooksLikeSendTo(state: UiState): boolean {
@@ -394,37 +350,6 @@ async function dismissRecipientLimitIfPresent(
   return { status: "dismissed", state: afterCancel, selectedCount };
 }
 
-function scanSignature(scan: RecipientListScan): string {
-  return scan.rows
-    .map(row => `${normalizeName(row.name)}@${row.bounds.join(",")}`)
-    .join("|");
-}
-
-function rowsAdvancedInForwardScroll(
-  previous: RecipientListScan,
-  current: RecipientListScan,
-): number {
-  const rowKey = (row: RecipientRow) =>
-    normalizeName(row.name) || row.name.normalize("NFKC").trim().toLocaleLowerCase();
-  const before = previous.rows.map(rowKey);
-  const after = current.rows.map(rowKey);
-  const maximumOverlap = Math.min(before.length, after.length);
-  for (let overlap = maximumOverlap; overlap > 0; overlap--) {
-    let matches = true;
-    for (let index = 0; index < overlap; index++) {
-      if (before[before.length - overlap + index] !== after[index]) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) return before.length - overlap;
-  }
-  // Names are used only to count overlap between adjacent screens in this one
-  // unchanged list traversal. The overlap cursor is discarded after each send,
-  // so a last-sent reorder never depends on matching names from the prior batch.
-  return before.length;
-}
-
 function measuredRecipientRowPitch(rows: RecipientRow[]): number | null {
   const centers = rows
     .map(row => center(row.node).y)
@@ -479,6 +404,8 @@ async function scrollMassSnapListByRows(
     row.bounds[3] > row.bounds[1] &&
     center(row.node).x >= scrollNode.bounds[0] &&
     center(row.node).x <= scrollNode.bounds[2] &&
+    center(row.node).y > viewportTop &&
+    center(row.node).y < viewportBottom &&
     row.bounds[3] > viewportTop &&
     row.bounds[1] < viewportBottom,
   );
@@ -541,7 +468,6 @@ async function scrollMassSnapListByRows(
     return null;
   }
   const x = Math.round((scrollNode.bounds[0] + scrollNode.bounds[2]) / 2);
-  const before = scanSignature(scan);
   const durationMs = Math.min(700, 250 + rowsToScroll * 55);
   context.onLog(
     `Mass Snap: scrolling ${rowsToScroll} measured row(s) (${scrollPixels}px) at x=${x}, ` +
@@ -551,48 +477,11 @@ async function scrollMassSnapListByRows(
   await context.sleep(120, "exact");
   if (context.isAborted()) return null;
   const afterState = await dump(context.serial);
-  const after = scanMassSnapRecipientList(afterState, true);
-  if (scanSignature(after) === before && !after.stopReached) {
-    context.onLog("Mass Snap stopped: the one-row pixel scroll did not move the live recipient list.");
-    return null;
-  }
-  const rowsAdvanced = rowsAdvancedInForwardScroll(scan, after);
-  if (rowsAdvanced > rowsToScroll) {
-    context.onLog(
-      `Mass Snap stopped: the ${rowsToScroll}-row scroll moved ${rowsAdvanced} rows, so the numeric cursor cannot safely continue.`,
-    );
-    return null;
-  }
   context.onLog(
-    `Mass Snap: row-count cursor advanced by ${rowsAdvanced} row(s) after requesting ${rowsToScroll}.`,
+    `Mass Snap: numeric row-count cursor advanced by ${rowsToScroll} requested row(s); ` +
+    `continuing without checking contact-name order or scroll feedback.`,
   );
-  return { state: afterState, rowsAdvanced };
-}
-
-function rowWasRemovedAtPosition(
-  before: RecipientListScan,
-  after: RecipientListScan,
-  index: number,
-  selectedConfirmed: boolean,
-): boolean {
-  if (index < 0 || index >= before.rows.length) return false;
-  const sameRow = (left: RecipientRow | undefined, right: RecipientRow | undefined) =>
-    Boolean(left && right && normalizeName(left.name) === normalizeName(right.name));
-  for (let beforeIndex = 0; beforeIndex < index; beforeIndex++) {
-    if (!sameRow(before.rows[beforeIndex], after.rows[beforeIndex])) return false;
-  }
-  const followers = before.rows.slice(index + 1);
-  if (!followers.length) {
-    const replacement = after.rows[index];
-    if (sameRow(before.rows[index], replacement)) return false;
-    return after.selfOrMyAiReached || after.stopReached || selectedConfirmed;
-  }
-  const comparable = Math.min(followers.length, Math.max(0, after.rows.length - index));
-  if (!comparable) return false;
-  for (let offset = 0; offset < comparable; offset++) {
-    if (!sameRow(followers[offset], after.rows[index + offset])) return false;
-  }
-  return true;
+  return { state: afterState, rowsAdvanced: rowsToScroll };
 }
 
 async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
@@ -636,8 +525,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let listFirstRowOrdinal = 0;
   let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
   let nextRowOrdinal = rowSkipTarget;
-  let targetRowAligned = rowSkipTarget === 0;
-  let alignmentTargetKey: string | null = null;
+  let rowTargetLogged = rowSkipTarget === 0;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -679,8 +567,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return false;
     }
     listFirstRowOrdinal = 0;
-    targetRowAligned = false;
-    alignmentTargetKey = null;
+    rowTargetLogged = false;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
       `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
@@ -703,9 +590,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       context.onLog("Mass Snap stopped: Snapchat's Send To list and Recents and Suggested section were not both confirmed.");
       return result(false);
     }
-    if (selectedRecipientNames(state).length) {
-      context.onLog("Mass Snap stopped: the Send To page already had selected recipients; refusing to add or toggle uncertain selections.");
-      return result(false);
+    const preselectedCount = selectedRecipientNames(state).length;
+    if (preselectedCount) {
+      batchSelected = Math.min(MASS_SNAP_RECIPIENT_BATCH_SIZE, preselectedCount);
+      totalSelectedRows = batchSelected;
+      context.onLog(
+        `Mass Snap: found ${batchSelected} already selected recipient(s); continuing the numeric row loop without aborting.`,
+      );
     }
   }
 
@@ -732,83 +623,11 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       ? { row: pendingRow, ordinal: nextRowOrdinal }
       : undefined;
 
-    if (pending && !targetRowAligned) {
-      alignmentTargetKey ??= normalizeName(pending.row.name);
-      const targetMatches = scan.rows
-        .map((row, index) => ({ row, index }))
-        .filter(({ row }) => normalizeName(row.name) === alignmentTargetKey);
-      if (!alignmentTargetKey || targetMatches.length !== 1) {
-        context.onLog(
-          `Mass Snap stopped: the offset target could not be identified as one unique live row; ` +
-          `it will not be tapped from an uncertain list position.`,
-        );
-        return result(false);
-      }
-      const targetIndex = targetMatches[0].index;
-      if (targetIndex > 0) {
-        if (targetIndex === 1) {
-          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
-          targetRowAligned = true;
-          context.onLog(
-            `Mass Snap: offset target row ${pending.ordinal + 1} is the second visible recipient; ` +
-            `skipping a one-row scroll and selecting its freshly scanned live row.`,
-          );
-          continue;
-        }
-        if (scrollCount >= MASS_SNAP_MAX_ROW_SCROLLS) {
-          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
-          targetRowAligned = true;
-          context.onLog(
-            `Mass Snap: target alignment reached the scroll limit; selecting its uniquely scanned live row ` +
-            `at position ${targetIndex + 1} instead of aborting.`,
-          );
-          continue;
-        }
-        const rowsToAlign = Math.min(MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS, targetIndex);
-        context.onLog(
-          `Mass Snap: offset target row ${pending.ordinal + 1} is at live position ${targetIndex + 1} ` +
-          `(center y=${center(targetMatches[0].row.node).y}); moving that same row upward by ` +
-          `${rowsToAlign} measured row(s) without scrolling past it.`,
-        );
-        const progress = await scrollMassSnapListByRows(context, state, scan, rowsToAlign);
-        if (context.isAborted()) return result(false);
-        if (!progress) {
-          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
-          targetRowAligned = true;
-          context.onLog(
-            `Mass Snap: target alignment could not scroll; selecting its uniquely scanned live row ` +
-            `at position ${targetIndex + 1} instead of aborting.`,
-          );
-          continue;
-        }
-        const afterAlignmentScan = scanMassSnapRecipientList(progress.state, true);
-        const afterMatches = afterAlignmentScan.rows
-          .map((row, index) => ({ row, index }))
-          .filter(({ row }) => normalizeName(row.name) === alignmentTargetKey);
-        if (afterMatches.length !== 1) {
-          context.onLog(
-            `Mass Snap stopped: target alignment made the offset target ambiguous; ` +
-            `it will not tap an uncertain live row.`,
-          );
-          return result(false);
-        }
-        scrollCount++;
-        listFirstRowOrdinal = nextRowOrdinal - afterMatches[0].index;
-        state = progress.state;
-        if (afterMatches[0].index >= targetIndex) {
-          targetRowAligned = true;
-          context.onLog(
-            `Mass Snap: target alignment made no upward progress; selecting the same uniquely scanned live row ` +
-            `at position ${afterMatches[0].index + 1} instead of aborting.`,
-          );
-        }
-        continue;
-      }
-      listFirstRowOrdinal = nextRowOrdinal;
-      targetRowAligned = true;
+    if (pending && !rowTargetLogged) {
+      rowTargetLogged = true;
       context.onLog(
-        `Mass Snap: offset target row ${pending.ordinal + 1} is confirmed at the top visible recipient ` +
-        `(center y=${center(targetMatches[0].row.node).y}); tapping its freshly scanned row.`,
+        `Mass Snap: row-count target ${pending.ordinal + 1} is live at visible position ${pendingIndex + 1}; ` +
+        `bringing it to the top by measured row count before tapping.`,
       );
     }
 
@@ -856,15 +675,27 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
 
     if (pending) {
+      if (pendingIndex > 0) {
+        const rowsToAlign = Math.min(MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS, pendingIndex);
+        context.onLog(
+          `Mass Snap: moving target row ${pending.ordinal + 1} upward by ${rowsToAlign} measured row(s) ` +
+          `before selection.`,
+        );
+        const alignment = await scrollMassSnapListByRows(context, state, scan, rowsToAlign);
+        if (alignment) {
+          scrollCount++;
+          listFirstRowOrdinal += alignment.rowsAdvanced;
+          state = alignment.state;
+          continue;
+        }
+        context.onLog(
+          `Mass Snap: target could not be moved farther up; continuing with its current live row bounds without aborting.`,
+        );
+      }
       context.onLog(
         `Mass Snap: selecting row ${pending.ordinal + 1} of the current list from its live row center ` +
         `(${center(pending.row.node).x},${center(pending.row.node).y}), bounds=[${pending.row.bounds.join(",")}].`,
       );
-      const selectedBeforeTap = selectedRecipientKeys(state);
-      // Recipient selection leaves Send To open. Dispatch one tap and use the
-      // fresh tree for limit/list progression, but do not require Snapchat to
-      // expose a selected marker: some live rows omit that state after a valid
-      // selection tap.
       if (!await tapNode(context, pending.row.node, `select Mass Snap recipient row ${pending.ordinal + 1}`, 0, true)) {
         return result(false);
       }
@@ -886,82 +717,11 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         if (!await reopenRecipientList()) return result(false);
         continue;
       }
-      const afterTapScan = scanMassSnapRecipientList(state, true);
-      const selectedAfterTap = selectedRecipientKeys(state);
-      const tappedKey = normalizeName(pending.row.name);
-      const exactFooterConfirmation = selectedRecipientNames(state).includes(tappedKey);
-      const newlySelectedOtherRows = [...selectedAfterTap].filter(key =>
-        !selectedBeforeTap.has(key) && key !== tappedKey,
+      context.onLog(
+        `Mass Snap: dispatched one tap for numeric row ${pending.ordinal + 1}; ` +
+        `ignoring selection markers and name-order feedback, then continuing from the same live row slot.`,
       );
-      if (newlySelectedOtherRows.length && !exactFooterConfirmation) {
-        context.onLog(
-          `Mass Snap stopped: tapping row ${pending.ordinal + 1} changed selection state on another visible row; ` +
-          `the tapped recipient is not confirmed in the selected-recipient footer, and the other row(s) were ` +
-          `${newlySelectedOtherRows.map(key => JSON.stringify(key)).join(", ")}.`,
-        );
-        return result(false);
-      }
-      if (newlySelectedOtherRows.length && exactFooterConfirmation) {
-        context.onLog(
-          `Mass Snap: Snapchat's selected-recipient footer exactly confirms ${JSON.stringify(pending.row.name)}; ` +
-          `ignoring conflicting visible-row marker(s) ${newlySelectedOtherRows.map(key => JSON.stringify(key)).join(", ")}.`,
-        );
-      }
-      const selectionConfirmed = exactFooterConfirmation || selectedRecipientConfirmed(state, pending.row);
-      if (!selectionConfirmed) {
-        context.onLog(
-          `Mass Snap: Snapchat did not expose a selected marker for ${JSON.stringify(pending.row.name)} ` +
-          `(row ${pending.ordinal + 1}) after the dispatched tap; counting that one tap without retrying.`,
-        );
-      }
-      const matchingTapRows = afterTapScan.rows
-        .map((row, index) => ({ row, index }))
-        .filter(({ row }) => normalizeName(row.name) === tappedKey);
-      if (matchingTapRows.length === 1) {
-        const currentIndex = matchingTapRows[0].index;
-        listFirstRowOrdinal = pending.ordinal - currentIndex;
-        nextRowOrdinal = pending.ordinal + 1;
-        if (currentIndex !== pendingIndex) {
-          context.onLog(
-            `Mass Snap: the tapped row moved from visible index ${pendingIndex + 1} to ${currentIndex + 1}; ` +
-            `continuing after that same row in the current list.`,
-          );
-        }
-      } else if (matchingTapRows.length > 1) {
-        context.onLog(
-          `Mass Snap stopped: the tapped row label became ambiguous after selection; ` +
-          `refusing to choose between matching live rows.`,
-        );
-        return result(false);
-      } else if (exactFooterConfirmation) {
-        nextRowOrdinal = pending.ordinal;
-        context.onLog(
-          `Mass Snap: the exact selected-recipient footer confirms ${JSON.stringify(pending.row.name)}, ` +
-          `and that row left the live list; continuing from its vacated row position without comparing sibling names.`,
-        );
-      } else if (rowWasRemovedAtPosition(scan, afterTapScan, pendingIndex, selectionConfirmed)) {
-        nextRowOrdinal = pending.ordinal;
-        context.onLog(
-          `Mass Snap: the selected row left the recipient list; continuing from its vacated visible position ` +
-          `so the following row is not skipped.`,
-        );
-      } else {
-        const rowsMovedByTap = rowsAdvancedInForwardScroll(scan, afterTapScan);
-        if (rowsMovedByTap > 0 && rowsMovedByTap < scan.rows.length) {
-          listFirstRowOrdinal += rowsMovedByTap;
-          nextRowOrdinal = pending.ordinal + 1;
-          context.onLog(
-            `Mass Snap: the live list shifted ${rowsMovedByTap} row(s) during selection; ` +
-            `the numeric cursor now follows the fresh visible rows.`,
-          );
-        } else {
-          context.onLog(
-            `Mass Snap stopped: the recipient list changed unpredictably after row ${pending.ordinal + 1}; ` +
-            `stopping rather than risk skipping or toggling another contact.`,
-          );
-          return result(false);
-        }
-      }
+      nextRowOrdinal = pending.ordinal;
       batchSelected++;
       totalSelectedRows++;
       continue;
@@ -985,12 +745,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     scrollCount++;
     listFirstRowOrdinal += progress.rowsAdvanced;
     state = progress.state;
-    if (progress.rowsAdvanced === 0) {
-      context.onLog(
-        `Mass Snap: the list moved within the same visible rows; keeping row ${listFirstRowOrdinal + 1} ` +
-        `as the count cursor until a new row enters.`,
-      );
-    }
   }
 
   if (context.isAborted()) return result(false);

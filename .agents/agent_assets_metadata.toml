@@ -1583,3 +1583,17 @@ mtime_ms = 1798320311556
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/49d3d5ce-0954-4c14-b3d4-d1030bc14f95/abe2b114-3306-4ac2-bf4e-8ee49c6107bf"
 storage_version_token = "1798320317219363"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "2yGY4kRkY-ggbc_ttYS8L"
+uri = "file://generated-artifacts/mass-snap-ignore-selection-feedback-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap API hotfix"
+description = "API-only replacement bundle. Tests and API build pass; not verified on a physical phone."
+logical_id = "cf2b9ced-9a8f-45cc-9304-fab4abc407bf"
+content_hash = "sha256:cc9209431dce50c7211943745405ad2179e2450a1941764f05855634289eb951"
+size = 2093564
+mtime_ms = 1798321507786
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cf2b9ced-9a8f-45cc-9304-fab4abc407bf/79e6d566-9e98-42ac-b633-fdf04cec46e0"
+storage_version_token = "1798321522574732"
+content_type = "application/octet-stream"
