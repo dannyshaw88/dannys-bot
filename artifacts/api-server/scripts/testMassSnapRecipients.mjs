@@ -311,8 +311,15 @@ try {
     ],
     xml: "",
   };
+  const freshNoSelectionMarkerState = {
+    ...noSelectionMarkerState,
+    nodes: noSelectionMarkerState.nodes.map(node => ({ ...node, bounds: [...node.bounds] })),
+  };
   const markerTest = globalThis.__massSnapRecipientTest;
-  markerTest.state = noSelectionMarkerState;
+  markerTest.state = {
+    ...freshNoSelectionMarkerState,
+    nodes: freshNoSelectionMarkerState.nodes.map(node => ({ ...node, bounds: [...node.bounds] })),
+  };
   markerTest.states = [];
   markerTest.events.length = 0;
   markerTest.logs.length = 0;
@@ -336,8 +343,28 @@ try {
   assert(markerTest.logs.some(message => message.includes("tap feedback was unavailable; continuing")),
     "a false tap result does not stop the row-by-row selection loop");
   assert(markerTest.logs.some(message =>
-    message.includes("ignoring selection markers and name-order feedback"),
-  ), "the recipient loop advances without consulting post-tap selection markers");
+    message.includes("the one tap selected or removed"),
+  ), "the recipient loop advances after live row removal despite missing selection feedback");
+  markerTest.suppressSelectionMarker = true;
+  markerTest.removeTappedRow = false;
+  markerTest.returnFalseForRecipientTap = false;
+  markerTest.state = {
+    ...freshNoSelectionMarkerState,
+    nodes: freshNoSelectionMarkerState.nodes.map(node => ({ ...node, bounds: [...node.bounds] })),
+  };
+  markerTest.events.length = 0;
+  markerTest.logs.length = 0;
+  const unconfirmedTapResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => markerTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+  });
+  assert.equal(unconfirmedTapResult.success, false,
+    "a tap that leaves the row unselected and present stops the run safely");
+  assert.deepEqual(markerTest.events, ["recipient-tap"],
+    `an unconfirmed tap is never repeated on the same recipient: ${markerTest.logs.join("\n")}`);
+  assert(markerTest.logs.some(message => message.includes("will not repeat the tap")));
   markerTest.suppressSelectionMarker = false;
   markerTest.removeTappedRow = false;
   markerTest.returnFalseForRecipientTap = false;
@@ -534,8 +561,42 @@ try {
     scroll.startY <= 1360 && scroll.endY >= 192 &&
     scroll.durationMs >= 300 && scroll.durationMs <= 700 && !scroll.xChanged,
   ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
-  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 3 row(s)")),
-    "a five-row catch-up uses the three measured rows that fit the live list viewport");
+  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 2 row(s)")),
+    "a five-row catch-up shrinks to retain a live row for movement verification");
+
+  batchTest.state = null;
+  batchTest.states = [];
+  batchTest.events.length = 0;
+  batchTest.logs.length = 0;
+  batchTest.selectedNames = new Set();
+  batchTest.pageIndex = 0;
+  batchTest.pageNames = pagedNames;
+  batchTest.allPageNames = pagedNames;
+  batchTest.tightListBottom = null;
+  batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
+  batchTest.state = batchTest.renderPage();
+  batchTest.onSwipe = null;
+  batchTest.onReopen = () => {
+    batchTest.pageIndex = 0;
+    const sent = batchTest.allPageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
+    const remaining = batchTest.allPageNames.filter(name => !batchTest.selectedNames.has(name));
+    batchTest.pageNames = [...sent, ...remaining];
+    batchTest.tightListBottom = 650;
+    batchTest.state = batchTest.renderPage();
+  };
+  const noScrollProgressResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => batchTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+    tools: { massSnap: { ignoreRowsEnabled: false, ignoreRowsPerBatch: 210 } },
+  });
+  assert.equal(noScrollProgressResult.success, false,
+    "a requested scroll with no live list movement fails promptly instead of guessing the target");
+  assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 200,
+    "the unresolved offset is not tapped after the no-movement swipe");
+  assert(batchTest.logs.some(message => message.includes("did not move the live recipient rows")),
+    "the run logs the actual scroll failure rather than a guessed row count");
 
   const offsetNames = Array.from({ length: 635 }, (_, index) => `Offset Contact ${String(index + 1).padStart(3, "0")}`);
   batchTest.state = null;
@@ -640,9 +701,9 @@ try {
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, dynamicNames.length,
     "the selector does not skip every other row after Snapchat removes selected recipients");
   assert.equal(
-    batchTest.logs.filter(message => message.includes("ignoring selection markers and name-order feedback")).length,
+    batchTest.logs.filter(message => message.includes("the one tap selected or removed")).length,
     dynamicNames.length,
-    "every tap advances without consulting selected-row feedback",
+    "every row advances only after the live target is selected or removed",
   );
 
   batchTest.massSnapPages = false;
@@ -734,8 +795,8 @@ try {
       "keyevent-4",
       "send-tap",
       "settle-Mass Snap recipient list after batch",
-      ...Array(3).fill("swipe"),
-      ...Array(3).fill("recipient-tap"),
+      ...Array(5).fill("swipe"),
+      "recipient-tap",
       "send-tap",
     ],
     "after a recipient-limit partial batch, Mass Snap resumes after one Back and submits the remaining recipient",

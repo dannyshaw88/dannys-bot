@@ -366,27 +366,24 @@ function measuredRecipientRowPitch(rows: RecipientRow[]): number | null {
 function measuredRowsAdvanced(
   beforeRows: RecipientRow[],
   afterRows: RecipientRow[],
-  rowPitch: number,
 ): number {
-  const afterByName = new Map<string, RecipientRow[]>();
-  for (const row of afterRows) {
+  const afterByName = new Map<string, number[]>();
+  for (const [index, row] of afterRows.entries()) {
     const key = normalizeName(row.name);
-    const rows = afterByName.get(key) ?? [];
-    rows.push(row);
-    afterByName.set(key, rows);
+    const positions = afterByName.get(key) ?? [];
+    positions.push(index);
+    afterByName.set(key, positions);
   }
   const deltas: number[] = [];
-  for (const row of beforeRows) {
-    const matches = afterByName.get(normalizeName(row.name));
-    if (!matches?.length) continue;
-    const match = matches.shift()!;
-    deltas.push(center(row.node).y - center(match.node).y);
+  for (const [index, row] of beforeRows.entries()) {
+    const positions = afterByName.get(normalizeName(row.name));
+    if (!positions?.length) continue;
+    deltas.push(index - positions.shift()!);
   }
   if (!deltas.length) return 0;
   deltas.sort((a, b) => a - b);
-  const medianDelta = deltas[Math.floor(deltas.length / 2)];
-  if (medianDelta < rowPitch * 0.5) return 0;
-  return Math.max(1, Math.round(medianDelta / rowPitch));
+  const medianRows = deltas[Math.floor(deltas.length / 2)];
+  return Math.max(0, medianRows);
 }
 
 async function scrollMassSnapListByRows(
@@ -470,7 +467,8 @@ async function scrollMassSnapListByRows(
   );
   const availablePixels = Math.floor(start - top - 1);
   const rowsThatFit = Math.floor(availablePixels / rowPitch);
-  const rowsToScroll = Math.min(requestedRowCount, rowsThatFit);
+  const rowsThatKeepOverlap = Math.max(1, visibleRows.length - 1);
+  const rowsToScroll = Math.min(requestedRowCount, rowsThatFit, rowsThatKeepOverlap);
   if (rowsToScroll < 1) {
     context.onLog(
       `Mass Snap stopped: even a one-row (${rowPitch}-pixel) scroll did not fit between the live list bounds ` +
@@ -481,7 +479,7 @@ async function scrollMassSnapListByRows(
   if (rowsToScroll < requestedRowCount) {
     context.onLog(
       `Mass Snap: reducing the catch-up scroll from ${requestedRowCount} to ${rowsToScroll} row(s) ` +
-      `to fit the live list bounds.`,
+      `to fit the live bounds and retain a row for movement verification.`,
     );
   }
   const scrollPixels = rowPitch * rowsToScroll;
@@ -504,7 +502,7 @@ async function scrollMassSnapListByRows(
   if (context.isAborted()) return null;
   const afterState = await dump(context.serial);
   const afterScan = scanMassSnapRecipientList(afterState, true);
-  const rowsAdvanced = measuredRowsAdvanced(visibleRows, afterScan.rows, rowPitch);
+  const rowsAdvanced = measuredRowsAdvanced(visibleRows, afterScan.rows);
   if (rowsAdvanced < 1) {
     context.onLog(
       `Mass Snap stopped: the ${rowsToScroll}-row scroll did not move the live recipient rows; ` +

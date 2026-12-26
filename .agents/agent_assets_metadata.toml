@@ -1597,3 +1597,17 @@ mtime_ms = 1798322126291
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/cf2b9ced-9a8f-45cc-9304-fab4abc407bf/a884db6a-14d4-49f5-9b6a-312707368475"
 storage_version_token = "1798322133706633"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "w5Y6DJJpyTZBR2Kk3H1nz"
+uri = "file://generated-artifacts/mass-snap-verified-row-selection-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap verified-row hotfix"
+description = "Replaces blind cursor advancement with observed scroll progress, confirmed one-tap selection, and a bounded no-row wait."
+logical_id = "9ffc5dc0-2ada-4143-a0b5-1fa6b93cf601"
+content_hash = "sha256:d811fabfd7d71ebddc6686e1c4e33fb4cc466b6d05c48722142f536af317adae"
+size = 2094361
+mtime_ms = 1798323011707
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9ffc5dc0-2ada-4143-a0b5-1fa6b93cf601/3031d1b2-ec74-4627-af65-bf764620f124"
+storage_version_token = "1798323019626190"
+content_type = "application/octet-stream"
