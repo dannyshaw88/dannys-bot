@@ -57,7 +57,7 @@ function parseInspectDump(source) {
 
 try {
   await build({
-    entryPoints: [path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipients.ts")],
+    entryPoints: [path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapRecipientSelection.ts")],
     outfile,
     bundle: true,
     platform: "node",
@@ -149,7 +149,10 @@ try {
                   })
                   .sort((a, b) => a.bounds[1] - b.bounds[1])[0];
                 const selectedName = selectedLabel?.text || selectedLabel?.desc || "";
-                if (test.massSnapPages && String(action).startsWith("select Mass Snap recipient row ")) {
+                if (test.massSnapPages && (
+                  String(action).startsWith("select Mass Snap recipient row ") ||
+                  String(action).startsWith("select Mass Snap recipient ")
+                )) {
                   if (test.selectedNames.size % 200 === 0) {
                     const visibleContactLabels = test.state.nodes
                       .filter(node => test.pageNames.includes(node.text))
@@ -550,7 +553,7 @@ try {
     const sent = batchTest.allPageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
     const remaining = batchTest.allPageNames.filter(name => !batchTest.selectedNames.has(name));
     batchTest.pageNames = [...sent, ...remaining];
-    batchTest.tightListBottom = 650;
+    batchTest.tightListBottom = 800;
     batchTest.state = batchTest.renderPage();
   };
   const pagedResult = await selectMassSnapRecipients({
@@ -589,20 +592,15 @@ try {
     target.selectedName === target.expectedName &&
     target.selectedY >= 360 &&
     target.selectedY < target.viewportBottom &&
-    target.selectedY === target.topY,
-  ), `the numeric row targets are tapped from their fresh live recipient rows: ${JSON.stringify(batchTest.targetRowTaps)}`);
+    (batchTest.expectedInitialSkip === 0 || target.selectedY === target.topY),
+  ), `the original flow selects the first unprocessed live recipient after the submitted batch: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert(batchTest.logs.some(message =>
-    message.includes("row-count target 201 is live at visible position") &&
-    message.includes("bringing it to the top by measured row count"),
-  ), "the numeric target is moved to the top before its one selection tap");
+    message.includes("reopened the reordered list; continuing from the first live recipient not already selected"),
+  ), "the original non-skip flow resumes by excluding recipients already processed, not by applying the optional row offset");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
-    scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
     scroll.dispatchedPixels === scroll.pixels &&
-    scroll.startY <= 1360 && scroll.endY >= 192 &&
-    scroll.durationMs >= 300 && scroll.durationMs <= 700 && !scroll.xChanged,
-  ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
-  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 2 row(s)")),
-    "a five-row catch-up shrinks to retain a live row for movement verification");
+    scroll.durationMs === 130 && !scroll.xChanged,
+  ), "the original no-skip flow retains its fast live-list swipe");
 
   batchTest.state = null;
   batchTest.states = [];
@@ -635,7 +633,7 @@ try {
     "a requested scroll with no live list movement fails promptly instead of guessing the target");
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 200,
     "the unresolved offset is not tapped after the no-movement swipe");
-  assert(batchTest.logs.some(message => message.includes("did not move the live recipient rows")),
+  assert(batchTest.logs.some(message => message.includes("fast swipe did not expose a new recipient-list position")),
     "the run logs the actual scroll failure rather than a guessed row count");
 
   const offsetNames = Array.from({ length: 635 }, (_, index) => `Offset Contact ${String(index + 1).padStart(3, "0")}`);

@@ -3,9 +3,9 @@ import type { SnapchatContext, UiNode, UiState } from "../context";
 import { applyMassSnapCrop, prepareMassSnapEditor } from "../navigation/massSnapSnapEditor";
 import {
   MASS_SNAP_MAX_RECIPIENTS,
-  selectMassSnapRecipients,
   type MassSnapRecipientsResult,
 } from "../navigation/massSnapRecipients";
+import { selectMassSnapRecipients } from "../navigation/massSnapRecipientSelection";
 import { dailyMassSnapState } from "./massSnapDailyLimit";
 import {
   center,

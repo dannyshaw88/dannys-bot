@@ -1,11 +1,12 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { center, dump, shortResourceId, tapNode, waitForSnapchatPageSettle } from "../runtime";
+import { createMassSnapRecipientSkipRowsPlan } from "./massSnapRecipientSkipRows";
 
-const normalizeName = (value: string) =>
+export const normalizeName = (value: string) =>
   value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-const isSnapchatNode = (node: UiNode) => node.packageName === "com.snapchat.android";
+export const isSnapchatNode = (node: UiNode) => node.packageName === "com.snapchat.android";
 
 type RecipientRow = {
   name: string;
@@ -33,7 +34,7 @@ export type MassSnapRecipientsResult = {
   terminalLabelReached: boolean;
 };
 
-function isSamePointInside(outer: UiNode, point: { x: number; y: number }): boolean {
+export function isSamePointInside(outer: UiNode, point: { x: number; y: number }): boolean {
   return point.x >= outer.bounds[0] && point.x <= outer.bounds[2] &&
     point.y >= outer.bounds[1] && point.y <= outer.bounds[3];
 }
@@ -242,7 +243,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
   return { rows, scrollNode, stopReached, selfOrMyAiReached, sectionVisible };
 }
 
-function selectedRecipientNames(state: UiState): string[] {
+export function selectedRecipientNames(state: UiState): string[] {
   const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
   if (!footer) return [];
   return state.nodes
@@ -260,7 +261,7 @@ function selectedRecipientNames(state: UiState): string[] {
     .filter(Boolean);
 }
 
-function listStateLooksLikeSendTo(state: UiState): boolean {
+export function listStateLooksLikeSendTo(state: UiState): boolean {
   return state.nodes.some(node =>
     isSnapchatNode(node) &&
     /^send to\b/i.test(node.text.trim() || node.desc.trim()),
@@ -277,7 +278,7 @@ function hasRecipientLimitDialog(state: UiState): boolean {
   );
 }
 
-function selectedRecipientRowCount(state: UiState): number {
+export function selectedRecipientRowCount(state: UiState): number {
   const scan = scanMassSnapRecipientList(state, true);
   const listWidth = scan.scrollNode
     ? scan.scrollNode.bounds[2] - scan.scrollNode.bounds[0]
@@ -322,7 +323,7 @@ type RecipientLimitResult =
   | { status: "failed" }
   | { status: "dismissed"; state: UiState; selectedCount: number };
 
-async function dismissRecipientLimitIfPresent(
+export async function dismissRecipientLimitIfPresent(
   context: SnapchatContext,
   state: UiState,
   confirmedRecipientCount: number,
@@ -406,7 +407,7 @@ function measuredRowsAdvanced(
   return Math.max(0, medianRows);
 }
 
-async function scrollMassSnapListByRows(
+export async function scrollMassSnapListByRows(
   context: SnapchatContext,
   state: UiState,
   scan: RecipientListScan,
@@ -537,7 +538,7 @@ async function scrollMassSnapListByRows(
   return { state: afterState, rowsAdvanced };
 }
 
-async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
+export async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
   context.onLog("Mass Snap: tapping the saved Mass Snap Send calibration now.");
   try {
     const point = await android.tapCalibratedNavigationControl(
@@ -556,19 +557,18 @@ async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
   }
 }
 
-export async function selectMassSnapRecipients(context: SnapchatContext): Promise<MassSnapRecipientsResult> {
-  const massSnapSettings = context.tools?.massSnap;
-  const ignoreRowsEnabled = massSnapSettings?.ignoreRowsEnabled === true;
-  const configuredRowsPerBatch = Math.max(
-    MASS_SNAP_RECIPIENT_BATCH_SIZE,
-    Math.min(6_000, Math.trunc(massSnapSettings?.ignoreRowsPerBatch ?? 210)),
-  );
-  const rowSkipStep = ignoreRowsEnabled
-    ? configuredRowsPerBatch
-    : MASS_SNAP_RECIPIENT_BATCH_SIZE;
-  const partialBatchPadding = ignoreRowsEnabled
-    ? configuredRowsPerBatch - MASS_SNAP_RECIPIENT_BATCH_SIZE
-    : 0;
+export async function selectMassSnapRecipientsWithRowSkip(context: SnapchatContext): Promise<MassSnapRecipientsResult> {
+  const skipRowsPlan = createMassSnapRecipientSkipRowsPlan(context.tools?.massSnap);
+  if (!skipRowsPlan.enabled) {
+    context.onLog("Mass Snap stopped: the row-skip selector requires Skip recipient rows to be enabled.");
+    return { success: false, submittedAny: false, terminalLabelReached: false };
+  }
+  const {
+    initialTargetOrdinal,
+    rowsPerBatch: rowSkipStep,
+    extraRowsAfterFullBatch: partialBatchPadding,
+  } = skipRowsPlan;
+  const configuredRowsPerBatch = rowSkipStep;
   let recentsSeen = false;
   let scrollCount = 0;
   let batchSelected = 0;
@@ -576,17 +576,15 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let batchesSent = 0;
   let submittedAny = false;
   let listFirstRowOrdinal = 0;
-  let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
+  let rowSkipTarget = initialTargetOrdinal;
   let nextRowOrdinal = rowSkipTarget;
   let rowTargetLogged = rowSkipTarget === 0;
   let activeVisibleRowIndex: number | null = null;
   let emptyActiveRowScans = 0;
   context.onLog(
-    `Mass Snap: Skip recipient rows is ${ignoreRowsEnabled ? "ON" : "OFF"} for this slot; ` +
+    `Mass Snap: Skip recipient rows is ON for this slot; ` +
     `initial target is row ${rowSkipTarget + 1}. ` +
-    (ignoreRowsEnabled
-      ? `The optional setting adds ${configuredRowsPerBatch} initial skipped row(s) and ${partialBatchPadding} extra row(s) after each full batch.`
-      : "The optional skip is off; it starts at row 1 and only advances past recipients already submitted in prior batches."),
+    `The setting adds ${configuredRowsPerBatch} initial skipped row(s) and ${partialBatchPadding} extra row(s) after each full batch.`,
   );
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
