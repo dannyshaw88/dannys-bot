@@ -356,7 +356,9 @@ async function dismissRecipientLimitIfPresent(
 }
 
 function scanSignature(scan: RecipientListScan): string {
-  return scan.rows.map(row => normalizeName(row.name)).join("|");
+  return scan.rows
+    .map(row => `${normalizeName(row.name)}@${row.bounds.join(",")}`)
+    .join("|");
 }
 
 async function swipeMassSnapList(
