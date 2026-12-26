@@ -1429,3 +1429,17 @@ mtime_ms = 1798309661694
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/afd43004-21af-4ac4-a6b2-272f3440180b/a93f0d6f-a8fc-4749-b66d-3d36a79a35ae"
 storage_version_token = "1798309688838932"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "PLCNGa9HhQJatLmGkkLXN"
+uri = "file://generated-artifacts/mass-snap-one-row-scroll-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap one-row scroll hotfix"
+description = "API-only Windows hot patch with measured one-row pixel scrolling."
+logical_id = "42113b69-98a8-4044-be05-4c61ffba2732"
+content_hash = "sha256:ddfcdb105a52a7abe1f789c36cc28c09fa984c63cedeac57a74b722873d32408"
+size = 2093199
+mtime_ms = 1798311586865
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/42113b69-98a8-4044-be05-4c61ffba2732/b20ae0eb-f265-42cf-84d7-5c506298ba61"
+storage_version_token = "1798311619243811"
+content_type = "application/octet-stream"

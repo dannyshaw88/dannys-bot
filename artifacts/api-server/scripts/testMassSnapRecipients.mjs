@@ -13,6 +13,7 @@ globalThis.__massSnapRecipientTest = {
   state: null,
   states: [],
   events: [],
+  rowScrolls: [],
   limitAfterRecipientTap: null,
   limitDialogNodes: [],
   logs: [],
@@ -74,9 +75,15 @@ try {
           loader: "js",
           contents: importPath === "android"
             ? `
-              export const swipe = async () => {
-                globalThis.__massSnapRecipientTest.events.push("swipe");
-                globalThis.__massSnapRecipientTest.onSwipe?.();
+              export const swipe = async (_serial, x1, y1, x2, y2, durationMs) => {
+                const test = globalThis.__massSnapRecipientTest;
+                test.events.push("swipe");
+                test.rowScrolls.push({
+                  pixels: Math.abs(y2 - y1),
+                  durationMs,
+                  xChanged: x1 !== x2,
+                });
+                test.onSwipe?.();
               };
               export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
               export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push("keyevent-" + key);
@@ -362,7 +369,7 @@ try {
         resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
       }),
     ];
-    const firstIndex = pageIndex * 4;
+    const firstIndex = pageIndex;
     for (let index = firstIndex; index < Math.min(firstIndex + 10, names.length); index++) {
       const top = 360 + (index - firstIndex) * 100;
       nodes.push(
@@ -386,6 +393,7 @@ try {
   batchTest.state = null;
   batchTest.states = [];
   batchTest.events.length = 0;
+  batchTest.rowScrolls.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.pageIndex = 0;
@@ -405,7 +413,7 @@ try {
       };
       return;
     }
-    batchTest.pageIndex = Math.min(Math.max(0, Math.ceil((batchTest.pageNames.length - 10) / 4)), batchTest.pageIndex + 1);
+    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 10), batchTest.pageIndex + 1);
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -435,13 +443,17 @@ try {
     "continuing after the first batch uses exactly one Android Back press");
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 205,
     "the first 200 selected rows are skipped on reopening rather than tapped again");
+  assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
+    scroll.pixels === 100 && scroll.durationMs === 300 && !scroll.xChanged,
+  ), "the reordered list advances with exact one-row pixel scrolls, not long flings");
   assert.equal(batchTest.holdPostBatchSwipePending, false,
-    "the post-batch swipe that shifts row positions without changing visible names is recognized as movement");
+    "the first pixel scroll may move row bounds without changing names and is still accepted");
 
   const offsetNames = Array.from({ length: 635 }, (_, index) => `Offset Contact ${String(index + 1).padStart(3, "0")}`);
   batchTest.state = null;
   batchTest.states = [];
   batchTest.events.length = 0;
+  batchTest.rowScrolls.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.pageIndex = 0;
@@ -449,7 +461,7 @@ try {
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
   batchTest.state = batchTest.renderPage();
   batchTest.onSwipe = () => {
-    batchTest.pageIndex = Math.min(Math.max(0, Math.ceil((batchTest.pageNames.length - 10) / 4)), batchTest.pageIndex + 1);
+    batchTest.pageIndex = Math.min(Math.max(0, batchTest.pageNames.length - 10), batchTest.pageIndex + 1);
     batchTest.state = batchTest.renderPage();
   };
   batchTest.onReopen = () => {
@@ -477,6 +489,9 @@ try {
   );
   assert.equal(batchTest.events.filter(event => event === "keyevent-4").length, 2,
     "each continuation uses one Android Back press");
+  assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
+    scroll.pixels === 100 && scroll.durationMs === 300 && !scroll.xChanged,
+  ), "the 210/420/630 offsets also use exact one-row pixel scrolls");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 420")),
     "the second batch advances the cumulative target to 420");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 630")),

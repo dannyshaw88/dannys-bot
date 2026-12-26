@@ -140,7 +140,9 @@ Mass Snap must resume by numeric row offset, never by remembering names or expec
 
 **Why:** Snapchat moves recently messaged users in its contact list, and the user prefers skipping a small extra row buffer over sending duplicate Snaps when rows are missed during scrolling.
 
-**How to apply:** Reset positional tracking whenever the Send To list reopens. Use a numeric per-list row cursor and a per-batch skip setting; do not persist or compare recipient-name sets between submissions. Preserve the 200-recipient batch cap, terminal `(Me)`/`My AI` check, and one daily count for the complete traversal.
+**Why:** The user reported that broad fast swipes lose Mass Snap's row position and explicitly requested the previous one-row pixel-scrolling behavior.
+
+**How to apply:** Reset positional tracking whenever the Send To list reopens. Use a numeric per-list row cursor and a per-batch skip setting; do not persist or compare recipient-name sets between submissions. Scroll by one live measured row pitch at a time, and stop if the device advances more than one row. Preserve the 200-recipient batch cap, terminal `(Me)`/`My AI` check, and one daily count for the complete traversal.
 
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 

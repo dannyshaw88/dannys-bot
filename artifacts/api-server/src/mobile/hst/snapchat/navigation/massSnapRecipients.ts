@@ -24,6 +24,7 @@ type RecipientListScan = {
 
 export const MASS_SNAP_RECIPIENT_BATCH_SIZE = 200;
 export const MASS_SNAP_MAX_RECIPIENTS = 6000;
+const MASS_SNAP_MAX_ROW_SCROLLS = 120_000;
 
 export type MassSnapRecipientsResult = {
   success: boolean;
@@ -386,7 +387,20 @@ function rowsAdvancedInForwardScroll(
   return before.length;
 }
 
-async function swipeMassSnapList(
+function measuredRecipientRowPitch(rows: RecipientRow[]): number | null {
+  const centers = rows
+    .map(row => center(row.node).y)
+    .sort((a, b) => a - b);
+  const pitches = centers
+    .slice(1)
+    .map((value, index) => value - centers[index])
+    .filter(pitch => pitch >= 35 && pitch <= 240)
+    .sort((a, b) => a - b);
+  if (!pitches.length) return null;
+  return Math.round(pitches[Math.floor(pitches.length / 2)]);
+}
+
+async function scrollMassSnapListOneRow(
   context: SnapchatContext,
   state: UiState,
   scan: RecipientListScan,
@@ -407,6 +421,11 @@ async function swipeMassSnapList(
   }
   const first = visibleRows[0];
   const last = visibleRows[visibleRows.length - 1];
+  const scrollPixels = measuredRecipientRowPitch(visibleRows);
+  if (scrollPixels === null) {
+    context.onLog("Mass Snap stopped: the live recipient rows did not provide a safe one-row pixel distance.");
+    return null;
+  }
   const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
   const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
   const bottom = Math.min(
@@ -415,37 +434,39 @@ async function swipeMassSnapList(
     navBar?.bounds[1] ?? Number.POSITIVE_INFINITY,
   );
   const start = Math.min(center(last.node).y, bottom - 24);
-  const top = Math.max(center(first.node).y, first.bounds[1] + 12);
-  const visibleSpan = start - top;
-  if (visibleSpan < 180) {
-    context.onLog("Mass Snap stopped: the live recipient rows did not leave enough space for a safe scroll gesture.");
-    return null;
-  }
-  const travel = Math.min(480, Math.max(180, Math.round(visibleSpan * 0.48)));
-  const end = Math.max(top, start - travel);
-  if (end >= start) {
-    context.onLog("Mass Snap stopped: the measured recipient-list swipe had no safe travel distance.");
+  const top = Math.max(scrollNode.bounds[1] + 20, first.bounds[1] + 12);
+  const end = start - scrollPixels;
+  if (end <= top || end >= start) {
+    context.onLog(
+      `Mass Snap stopped: a ${scrollPixels}-pixel one-row scroll did not fit inside the live recipient list.`,
+    );
     return null;
   }
   const x = Math.round((scrollNode.bounds[0] + scrollNode.bounds[2]) / 2);
   const before = scanSignature(scan);
   context.onLog(
-    `Mass Snap: fast-scrolling the live Recents and Suggested list ${Math.round(start - end)}px ` +
-    `at x=${x} (${first.name} through ${last.name}); using a 130ms swipe and 120ms settle.`,
+    `Mass Snap: scrolling the live recipient list by exactly ${scrollPixels}px ` +
+    `(one measured row) at x=${x}, from y=${start} to y=${end}.`,
   );
-  await android.swipe(context.serial, x, Math.round(start), x, Math.round(end), 130, false);
+  await android.swipe(context.serial, x, Math.round(start), x, Math.round(end), 300, false);
   await context.sleep(120, "exact");
   if (context.isAborted()) return null;
   const afterState = await dump(context.serial);
   const after = scanMassSnapRecipientList(afterState, true);
   if (scanSignature(after) === before && !after.stopReached) {
-    context.onLog("Mass Snap stopped: the fast swipe did not expose a new recipient-list position.");
+    context.onLog("Mass Snap stopped: the one-row pixel scroll did not move the live recipient list.");
     return null;
   }
   const rowsAdvanced = rowsAdvancedInForwardScroll(scan, after);
+  if (rowsAdvanced > 1) {
+    context.onLog(
+      `Mass Snap stopped: the ${scrollPixels}-pixel scroll moved ${rowsAdvanced} rows, so the numeric cursor cannot safely continue.`,
+    );
+    return null;
+  }
   context.onLog(
     `Mass Snap: row-count cursor advanced by ${rowsAdvanced} row(s); ` +
-    `the same-list overlap is discarded when the next batch reopens.`,
+    `the scroll amount was measured from the live row spacing.`,
   );
   return { state: afterState, rowsAdvanced };
 }
@@ -668,11 +689,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       continue;
     }
 
-    if (scrollCount >= 2_000) {
-      context.onLog("Mass Snap stopped: the row-count skip reached its 2,000-scroll safety limit.");
+    if (scrollCount >= MASS_SNAP_MAX_ROW_SCROLLS) {
+      context.onLog(
+        `Mass Snap stopped: the row-count cursor reached its ${MASS_SNAP_MAX_ROW_SCROLLS}-scroll safety limit.`,
+      );
       return result(false);
     }
-    const progress = await swipeMassSnapList(context, state, scan);
+    const progress = await scrollMassSnapListOneRow(context, state, scan);
     if (!progress) return result(false);
     scrollCount++;
     listFirstRowOrdinal += progress.rowsAdvanced;
