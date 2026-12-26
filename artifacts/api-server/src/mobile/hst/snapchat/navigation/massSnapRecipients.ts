@@ -363,6 +363,32 @@ function measuredRecipientRowPitch(rows: RecipientRow[]): number | null {
   return Math.round(pitches[Math.floor(pitches.length / 2)]);
 }
 
+function measuredRowsAdvanced(
+  beforeRows: RecipientRow[],
+  afterRows: RecipientRow[],
+  rowPitch: number,
+): number {
+  const afterByName = new Map<string, RecipientRow[]>();
+  for (const row of afterRows) {
+    const key = normalizeName(row.name);
+    const rows = afterByName.get(key) ?? [];
+    rows.push(row);
+    afterByName.set(key, rows);
+  }
+  const deltas: number[] = [];
+  for (const row of beforeRows) {
+    const matches = afterByName.get(normalizeName(row.name));
+    if (!matches?.length) continue;
+    const match = matches.shift()!;
+    deltas.push(center(row.node).y - center(match.node).y);
+  }
+  if (!deltas.length) return 0;
+  deltas.sort((a, b) => a - b);
+  const medianDelta = deltas[Math.floor(deltas.length / 2)];
+  if (medianDelta < rowPitch * 0.5) return 0;
+  return Math.max(1, Math.round(medianDelta / rowPitch));
+}
+
 async function scrollMassSnapListByRows(
   context: SnapchatContext,
   state: UiState,
@@ -477,11 +503,20 @@ async function scrollMassSnapListByRows(
   await context.sleep(120, "exact");
   if (context.isAborted()) return null;
   const afterState = await dump(context.serial);
+  const afterScan = scanMassSnapRecipientList(afterState, true);
+  const rowsAdvanced = measuredRowsAdvanced(visibleRows, afterScan.rows, rowPitch);
+  if (rowsAdvanced < 1) {
+    context.onLog(
+      `Mass Snap stopped: the ${rowsToScroll}-row scroll did not move the live recipient rows; ` +
+      `the row target will not be guessed or tapped.`,
+    );
+    return null;
+  }
   context.onLog(
-    `Mass Snap: numeric row-count cursor advanced by ${rowsToScroll} requested row(s); ` +
-    `continuing without checking contact-name order or scroll feedback.`,
+    `Mass Snap: live recipient rows moved by ${rowsAdvanced} measured row(s); ` +
+    `the numeric cursor advances by the observed movement.`,
   );
-  return { state: afterState, rowsAdvanced: rowsToScroll };
+  return { state: afterState, rowsAdvanced };
 }
 
 async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
@@ -527,6 +562,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let nextRowOrdinal = rowSkipTarget;
   let rowTargetLogged = rowSkipTarget === 0;
   let activeVisibleRowIndex: number | null = null;
+  let emptyActiveRowScans = 0;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -570,6 +606,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     listFirstRowOrdinal = 0;
     rowTargetLogged = false;
     activeVisibleRowIndex = null;
+    emptyActiveRowScans = 0;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
       `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
@@ -690,10 +727,8 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           state = alignment.state;
           continue;
         }
-        context.onLog(
-          `Mass Snap: target could not be moved farther up; continuing at its current live row slot.`,
-        );
-        activeVisibleRowIndex = pendingIndex;
+        context.onLog("Mass Snap stopped: the target did not reach the top of the live recipient list.");
+        return result(false);
       }
       context.onLog(
         `Mass Snap: selecting row ${pending.ordinal + 1} of the current list from its live row center ` +
@@ -719,6 +754,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       await context.sleep(150, "exact");
       if (context.isAborted()) return result(false);
       state = await dump(context.serial);
+      const afterTapScan = scanMassSnapRecipientList(state, true);
       const limitResult = await dismissRecipientLimitIfPresent(context, state, totalSelectedRows);
       if (limitResult.status === "failed") return result(false);
       if (limitResult.status === "dismissed") {
@@ -734,11 +770,37 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         if (!await reopenRecipientList()) return result(false);
         continue;
       }
-      context.onLog(
-        `Mass Snap: completed one tap attempt for numeric row ${pending.ordinal + 1}; ` +
-        `ignoring selection markers and name-order feedback, then continuing from the same live row slot.`,
+      if (!state.nodes.some(isSnapchatNode)) {
+        context.onLog(
+          `Mass Snap stopped: the screen returned no Snapchat recipient rows after tapping ${pending.row.name}.`,
+        );
+        return result(false);
+      }
+      const targetName = normalizeName(pending.row.name);
+      const targetStillVisibleAt = afterTapScan.rows.findIndex(
+        row => normalizeName(row.name) === targetName,
       );
-      if (activeVisibleRowIndex === null) activeVisibleRowIndex = 0;
+      const footerNames = new Set(selectedRecipientNames(state));
+      const targetSelectedMarker = state.nodes.some(node =>
+        isSnapchatNode(node) &&
+        node.selected &&
+        isSamePointInside(pending.row.node, center(node)),
+      );
+      if (targetStillVisibleAt >= 0 && !footerNames.has(targetName) && !targetSelectedMarker) {
+        context.onLog(
+          `Mass Snap stopped: the one tap did not select or remove ${pending.row.name}; ` +
+          `it will not repeat the tap or count that recipient.`,
+        );
+        return result(false);
+      }
+      context.onLog(
+        `Mass Snap: the one tap selected or removed ${pending.row.name}; ` +
+        `continuing from the next live recipient row without repeating the tap.`,
+      );
+      activeVisibleRowIndex = targetStillVisibleAt >= 0
+        ? targetStillVisibleAt + 1
+        : Math.max(0, pendingIndex);
+      emptyActiveRowScans = 0;
       nextRowOrdinal = pending.ordinal;
       batchSelected++;
       totalSelectedRows++;
@@ -748,13 +810,23 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     if (activeVisibleRowIndex !== null) {
       if (scan.rows.length > 0) {
         activeVisibleRowIndex = Math.min(activeVisibleRowIndex, scan.rows.length - 1);
+        emptyActiveRowScans = 0;
         context.onLog(
-          `Mass Snap: keeping the row-by-row tap loop active at visible row ${activeVisibleRowIndex + 1}; ` +
-          `selection feedback is not required.`,
+          `Mass Snap: continuing the confirmed row sequence at visible row ${activeVisibleRowIndex + 1}.`,
         );
         continue;
       }
-      context.onLog("Mass Snap: waiting for the next live recipient row without aborting the row-by-row loop.");
+      emptyActiveRowScans++;
+      if (emptyActiveRowScans >= 3) {
+        context.onLog(
+          "Mass Snap stopped: no live recipient row appeared after three fresh screen reads; " +
+          "the row-by-row loop will not run forever.",
+        );
+        return result(false);
+      }
+      context.onLog(
+        `Mass Snap: waiting for a live recipient row (${emptyActiveRowScans}/3) before continuing.`,
+      );
       await context.sleep(250, "exact");
       if (context.isAborted()) return result(false);
       state = await dump(context.serial);
