@@ -68,11 +68,31 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     node.bounds[3] > node.bounds[1],
   );
   const scrollNode = candidateScrollNodes
-    .filter(node => !recentsHeading || isSamePointInside(node, center(recentsHeading)))
+    .map(node => {
+      const contentTop = Math.max(listContentTop, sendToHeaderBottom, node.bounds[1]);
+      const recipientLabelCount = state.nodes.filter(label => {
+        if (!isSnapchatNode(label) || label.visibleToUser === false) return false;
+        const text = (label.text || label.desc).trim();
+        if (!text ||
+          /^(?:recents and suggested|contacts|last snap|back(?:\s+arrow)?|new group|my ai|.*\(\s*me\s*\))$/i.test(text) ||
+          /^we will send your contact this link\b/i.test(text) ||
+          /(?:TextView|EditText)/i.test(label.className)) {
+          return false;
+        }
+        const point = center(label);
+        return point.x >= node.bounds[0] &&
+          point.x <= node.bounds[2] &&
+          point.y > contentTop &&
+          point.y < node.bounds[3];
+      }).length;
+      const area = (node.bounds[2] - node.bounds[0]) * (node.bounds[3] - node.bounds[1]);
+      return { node, recipientLabelCount, area };
+    })
+    .filter(candidate => candidate.recipientLabelCount > 0)
     .sort((a, b) =>
-      ((a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])) -
-      ((b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])),
-    )[0];
+      b.recipientLabelCount - a.recipientLabelCount ||
+      a.area - b.area,
+    )[0]?.node;
 
   const sentinelNodes = state.nodes.filter(node =>
     isSnapchatNode(node) &&

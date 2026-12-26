@@ -243,6 +243,37 @@ try {
   assert(firstScan.rows.some(row => /mr edison/i.test(row.name)));
   assert(!firstScan.rows.some(row => /my story|friends only|public/i.test(row.name)));
   assert(firstScan.rows.every(row => row.bounds[2] - row.bounds[0] >= 600));
+  const separatedNode = (text, bounds, extra = {}) => ({
+    text,
+    desc: "",
+    resourceId: "",
+    className: "android.view.ViewGroup",
+    packageName: "com.snapchat.android",
+    bounds,
+    clickable: true,
+    focusable: false,
+    scrollable: false,
+    visibleToUser: true,
+    selected: false,
+    ...extra,
+  });
+  const separatedSectionAndList = {
+    nodes: [
+      separatedNode("Send To...", [300, 20, 780, 70], { className: "android.widget.TextView" }),
+      separatedNode("Recents and Suggested", [50, 200, 500, 250], { className: "android.widget.TextView" }),
+      separatedNode("", [0, 300, 1080, 1500], { scrollable: true }),
+      separatedNode("", [22, 340, 1058, 440]),
+      separatedNode("Alice", [80, 360, 400, 400]),
+      separatedNode("", [22, 450, 1058, 550]),
+      separatedNode("Bob", [80, 470, 400, 510]),
+    ],
+    xml: "",
+  };
+  const separatedScan = scanMassSnapRecipientList(separatedSectionAndList);
+  assert.equal(separatedScan.scrollNode?.bounds[1], 300,
+    "the scrollable recipient list is found even when its bounds start below the section heading");
+  assert.deepEqual(separatedScan.rows.map(row => row.name), ["Alice", "Bob"],
+    "recipient rows remain available when the heading is outside the scrollable list");
 
   const second = parseInspectDump(await fs.readFile(
     path.join(workspaceRoot, "attached_assets/equinox-inspect-dump-1797966033607_1797966042942.txt"),
@@ -458,7 +489,7 @@ try {
       }),
       rowNode("Recents and Suggested", [22, 260, 502, 300], { className: "javaClass" }),
       rowNode("Contacts", [50, 320, 300, 350], { className: "android.widget.TextView" }),
-      rowNode("", [22, 280, 1058, globalThis.__massSnapRecipientTest.tightListBottom ?? 1900], { scrollable: true }),
+      rowNode("", [22, 310, 1058, globalThis.__massSnapRecipientTest.tightListBottom ?? 1900], { scrollable: true }),
       rowNode("", [0, 1989, 1080, 2330], {
         resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
       }),

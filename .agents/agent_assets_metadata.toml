@@ -1611,3 +1611,17 @@ mtime_ms = 1798323011707
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9ffc5dc0-2ada-4143-a0b5-1fa6b93cf601/3031d1b2-ec74-4627-af65-bf764620f124"
 storage_version_token = "1798323019626190"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Z1OE6okdjGwVQG-eurKN6"
+uri = "file://generated-artifacts/mass-snap-scroll-fix.zip"
+type = "unspecified"
+title = "Mass Snap scroll fix"
+description = "Windows hot patch containing the rebuilt API bundle."
+logical_id = "576e2634-cfaf-4e67-a6c9-73b992f0a58a"
+content_hash = "sha256:e81448e0a1c5457de2a216d9968e08b4ae89efaf12259b4b432781f283e4203f"
+size = 2094520
+mtime_ms = 1798325424129
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/576e2634-cfaf-4e67-a6c9-73b992f0a58a/69bd69fa-1ab4-42c2-a095-867bc2430836"
+storage_version_token = "1798325495108703"
+content_type = "application/octet-stream"
