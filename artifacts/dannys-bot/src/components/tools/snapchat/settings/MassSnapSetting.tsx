@@ -27,9 +27,6 @@ export function MassSnapSetting({
   const linkDragFieldId = `mass-snap-link-drag-${slotIdx ?? 0}`;
   const advancedOptionsId = useId();
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
-  const ignoreRowsDescription = value.ignoreRowsEnabled
-    ? `Skips ${value.ignoreRowsPerBatch} rows first, then ${value.ignoreRowsPerBatch * 2}, ${value.ignoreRowsPerBatch * 3}.`
-    : "Off: starts at the first row, then skips 200, 400, 600.";
 
   return (
     <ToolSettingFrame
@@ -39,39 +36,6 @@ export function MassSnapSetting({
       value={value}
       loading={loading}
       onUpdate={onUpdate}
-      childrenBelowChance={
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={value.ignoreRowsEnabled}
-              onChange={event => onUpdate({ ignoreRowsEnabled: event.target.checked })}
-              disabled={loading || !value.enabled}
-              className="h-4 w-4 accent-primary"
-              aria-label="Enable Mass Snap recipient row skip"
-              data-testid="checkbox-mass-snap-ignore-rows"
-            />
-            Skip recipient rows
-          </label>
-          <Input
-            type="number"
-            min={200}
-            max={6000}
-            aria-label="Mass Snap recipient rows to skip per full batch"
-            title="Skip this many rows initially and add this amount after each full 200-recipient batch."
-            className="box-content w-[5ch] h-7 px-1 text-center text-xs"
-            value={value.ignoreRowsPerBatch}
-            disabled={loading || !value.enabled || !value.ignoreRowsEnabled}
-            onChange={event => onUpdate({
-              ignoreRowsPerBatch: Math.max(200, Math.min(6000, Math.trunc(Number(event.target.value) || 200))),
-            })}
-            data-testid="input-mass-snap-ignore-rows"
-          />
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {ignoreRowsDescription}
-          </span>
-        </div>
-      }
       childrenBelow={
         <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-1">
