@@ -1,5 +1,7 @@
 export type AddFriendsSettings = {
   enabled: boolean;
+  daysOfWeek: number[];
+  randomizeDays: boolean;
   min: number;
   max: number;
   splitAdds: boolean;
@@ -22,6 +24,8 @@ export type AddFriendsSettings = {
 
 export const addFriendsSettingsDefault: AddFriendsSettings = {
   enabled: false,
+  daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+  randomizeDays: false,
   min: 1,
   max: 2,
   splitAdds: false,

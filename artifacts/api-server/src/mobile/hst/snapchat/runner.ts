@@ -13,6 +13,7 @@ import { runViewSnaps } from "./tools/viewSnaps";
 import { runViewSpotlights } from "./tools/viewSpotlights";
 import { runViewDiscover } from "./tools/viewDiscover";
 import { randomCount, withSnapchatContext } from "./runtime";
+import { getWeeklyScheduledDays, SNAPCHAT_WEEKDAYS, type SnapchatWeekday } from "./weeklySchedule";
 
 type SnapchatToolEntry = {
   kind: "tool";
@@ -23,6 +24,8 @@ type SnapchatToolEntry = {
     activatePctMin: number;
     activatePctMax: number;
     directoryPath?: string;
+    daysOfWeek?: number[];
+    randomizeDays?: boolean;
   };
   run: () => Promise<void | UploadSnapResult | UploadVideoResult | MassSnapResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked">;
 };
@@ -293,6 +296,34 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
           ? `Snapchat: ${tool.name} skipped because its setting was switched off before dispatch.`
           : `Snapchat: ${tool.name} skipped because its current setting could not be verified.`);
         continue;
+      }
+    }
+    if (tool.key === "addFriends" || tool.key === "massSnap") {
+      const now = new Date();
+      const slotIdentity = context.slotId?.trim() ||
+        `${context.serial}:${context.slotIdx ?? "default-slot"}`;
+      const scheduledDays = getWeeklyScheduledDays(
+        tool.settings,
+        tool.key,
+        slotIdentity,
+        now,
+      );
+      const today = now.getDay() as SnapchatWeekday;
+      const scheduledNames = scheduledDays.map(day => SNAPCHAT_WEEKDAYS[day]);
+      if (!scheduledDays.includes(today)) {
+        context.onLog(
+          `Snapchat: ${tool.name} skipped; ${SNAPCHAT_WEEKDAYS[today]} is not scheduled` +
+          `${tool.settings.randomizeDays
+            ? ` (this week's randomized days: ${scheduledNames.join(", ") || "none"})`
+            : ` (selected days: ${scheduledNames.join(", ") || "none"})`}.`,
+        );
+        continue;
+      }
+      if (tool.settings.randomizeDays) {
+        context.onLog(
+          `Snapchat: ${tool.name} randomized schedule for this PC-local week: ` +
+          `${scheduledNames.join(", ") || "no days"} (${scheduledDays.length} day(s)).`,
+        );
       }
     }
     if (tool.key === "addFriends") {

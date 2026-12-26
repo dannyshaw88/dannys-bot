@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useId, useRef, useState } from "react";
 import { ChevronDown, FileText, Upload } from "lucide-react";
+import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
 
 type AddFriendsSettingProps = {
   value: AddFriendsSettings;
@@ -140,8 +141,16 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
         </>
       }
       childrenBelow={
-        <div id={additionalOptionsId} hidden={!showAdditionalOptions} className="ml-[163px] min-w-0">
-          <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+        <>
+          <WeeklyDaySchedule
+            daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
+            disabled={loading || !value.enabled}
+            testId="add-friends"
+            onChange={onUpdate}
+          />
+          <div id={additionalOptionsId} hidden={!showAdditionalOptions} className="ml-[163px] min-w-0">
+            <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
             <label
               className="flex shrink-0 items-center gap-0.5 text-[9px] text-muted-foreground cursor-pointer select-none"
               title="Spread this execution's total Add count across multiple sessions between other Snapchat tools."
@@ -258,9 +267,10 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
                 {termCount.toLocaleString()} words
               </span>
             )}
+            </div>
+            {fileError && <span role="alert" className="mt-1 block text-xs text-destructive">{fileError}</span>}
           </div>
-          {fileError && <span role="alert" className="mt-1 block text-xs text-destructive">{fileError}</span>}
-        </div>
+        </>
       }
     />
   );

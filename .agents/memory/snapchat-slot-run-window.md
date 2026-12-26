@@ -8,3 +8,9 @@ Each Snapchat Human Session Tool slot may have its own 24-hour PC-local start/en
 **Why:** The user wants separate work batches per Snapchat account slot and no new cycle outside its window, but clarified on 2026-11-09 that an already-running cycle should finish and clean up after the window closes rather than abort mid-cycle.
 
 **How to apply:** Keep the UI timer, background recovery timer, persisted settings schema, and API start gate aligned. Never abort an in-flight cycle solely because the window closes; allow its cleanup path to run, then schedule the next cycle for the next opening. Treat the window as slot-owned in both TrustScore ownership maps and copy it only through Snapchat Step 1 settings.
+
+Add Friends and Mass Snap also have independent weekday schedules. Their optional weekly Randomiser chooses a stable set for the Monday-start PC-local week, with the number of checked weekday boxes setting the weekly run count. Check the schedule immediately before each tool dispatch, not only when building the cycle order.
+
+**Why:** The user requested seven day checkboxes and a Randomiser for each of these tools, using the local PC clock and the checked-day count.
+
+**How to apply:** Preserve all-seven-days defaults for older slots, evaluate Add Friends and Mass Snap independently using the active PC-local date, and derive randomized days from slot, tool, week, and checked count so restarts do not reshuffle the current week.

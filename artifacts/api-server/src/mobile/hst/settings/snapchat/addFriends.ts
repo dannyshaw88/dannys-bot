@@ -2,6 +2,8 @@ import { z } from "zod/v4";
 
 export const addFriendsSettingsDefault = {
   enabled: false,
+  daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+  randomizeDays: false,
   min: 1,
   max: 2,
   splitAdds: false,
@@ -24,6 +26,8 @@ export const addFriendsSettingsDefault = {
 
 export const addFriendsSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).default([0, 1, 2, 3, 4, 5, 6]),
+  randomizeDays: z.boolean().default(false),
   min: z.number().int().min(0).default(1),
   max: z.number().int().min(0).default(2),
   splitAdds: z.boolean().default(false),

@@ -187,13 +187,25 @@ try {
         return low + Math.floor(Math.random() * (high - low + 1));
       }
     `,
+    "./weeklySchedule": `
+      export const SNAPCHAT_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      export function getWeeklyScheduledDays(settings) {
+        return Array.isArray(settings.daysOfWeek) ? settings.daysOfWeek : [];
+      }
+    `,
   };
   await buildIsolated("src/mobile/hst/snapchat/runner.ts", path.join(directory, "runner.mjs"), runnerMocks);
   const runnerModule = await import(pathToFileURL(path.join(directory, "runner.mjs")).href);
   globalThis.__snapchatRunnerCalls = [];
   globalThis.__snapchatRestoreOkay = true;
   const runnerLogs = [];
-  const activeTool = { enabled: true, activatePctMin: 100, activatePctMax: 100 };
+  const activeTool = {
+    enabled: true,
+    activatePctMin: 100,
+    activatePctMax: 100,
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+    randomizeDays: false,
+  };
   const runnerContext = {
     serial: "TEST_ONLY",
     tools: {
@@ -233,6 +245,62 @@ try {
   ];
   await runnerModule.runSnapchatTools(runnerContext);
   assert.deepEqual(globalThis.__snapchatRunnerCalls, expectedToolSequence);
+
+  const initialScheduleTools = runnerContext.tools;
+  const today = new Date().getDay();
+  runnerContext.tools = {
+    ...initialScheduleTools,
+    uploadSnap: { ...activeTool, enabled: false, directoryPath: "/snap-images" },
+    uploadVideo: { ...activeTool, enabled: false, directoryPath: "/snap-videos" },
+    massSnap: { ...activeTool, enabled: false, directoryPath: "/mass-snap-images" },
+    addFriends: { ...activeTool, daysOfWeek: [(today + 1) % 7] },
+    acceptFriends: { ...activeTool, enabled: false },
+    replyUnreadChats: { ...activeTool, enabled: false },
+    viewStories: { ...activeTool, enabled: false },
+    viewDiscover: { ...activeTool, enabled: false },
+    viewSnaps: { ...activeTool, enabled: false },
+    shuffleToolOrder: false,
+  };
+  globalThis.__snapchatRunnerCalls = [];
+  runnerLogs.length = 0;
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert.deepEqual(globalThis.__snapchatRunnerCalls, ["account-check"],
+    "Add Friends is skipped on an unselected PC-local weekday while the account check still runs.");
+  assert(runnerLogs.some(message => message.includes("Add Friends skipped") && message.includes("is not scheduled")));
+
+  runnerContext.tools.addFriends = { ...activeTool, daysOfWeek: [today] };
+  globalThis.__snapchatRunnerCalls = [];
+  runnerLogs.length = 0;
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert(globalThis.__snapchatRunnerCalls.includes("addFriends"),
+    "Add Friends runs when the current PC-local weekday is selected.");
+
+  runnerContext.tools = {
+    ...runnerContext.tools,
+    addFriends: { ...activeTool, enabled: false },
+    massSnap: {
+      ...activeTool,
+      directoryPath: "/mass-snap-images",
+      daysOfWeek: [(today + 1) % 7],
+    },
+  };
+  globalThis.__snapchatRunnerCalls = [];
+  runnerLogs.length = 0;
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert.deepEqual(globalThis.__snapchatRunnerCalls, ["account-check"],
+    "Mass Snap is also skipped on an unselected PC-local weekday.");
+  assert(runnerLogs.some(message => message.includes("Mass Snap skipped") && message.includes("is not scheduled")));
+
+  runnerContext.tools.massSnap = {
+    ...activeTool,
+    directoryPath: "/mass-snap-images",
+    daysOfWeek: [today],
+  };
+  globalThis.__snapchatRunnerCalls = [];
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert(globalThis.__snapchatRunnerCalls.includes("massSnap"),
+    "Mass Snap runs when the current PC-local weekday is selected.");
+  runnerContext.tools = initialScheduleTools;
 
   globalThis.__snapchatRunnerCalls = [];
   globalThis.__snapchatPopupResult = "tapped";

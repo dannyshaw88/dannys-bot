@@ -6819,6 +6819,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "massSnap", label: "Mass Snap", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
@@ -6831,6 +6832,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "addFriends", label: "Add Friends", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Count", fields: ["min", "max"] },
     { key: "splitAdds", label: "Split Adds", fields: ["splitAdds"] },
