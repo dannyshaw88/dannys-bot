@@ -1527,3 +1527,17 @@ mtime_ms = 1798317794464
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e695f6c8-939e-4d95-b9a5-4069a65ae51d/832491ef-274a-4a46-951e-68cce9b7390c"
 storage_version_token = "1798317801145371"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "y0K5q5A4VCJK_SYU77Mo2"
+uri = "file://generated-artifacts/mass-snap-footer-confirmation-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap footer confirmation patch"
+description = "Uses the exact selected-recipient footer name to confirm the tapped contact when visible-row markers conflict after Snapchat shifts the list."
+logical_id = "687c4cd5-a02a-48f0-8bff-b8ae9e665d96"
+content_hash = "sha256:6fbb513f3e0ec7c36a0da8b514826b32c28fd326ef7e0920c20027ce3061af6f"
+size = 2095299
+mtime_ms = 1798318494732
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/687c4cd5-a02a-48f0-8bff-b8ae9e665d96/c62bb759-633e-404b-9a49-91f4d0072b81"
+storage_version_token = "1798318501254763"
+content_type = "application/octet-stream"

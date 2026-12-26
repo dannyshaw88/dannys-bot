@@ -21,6 +21,7 @@ globalThis.__massSnapRecipientTest = {
   suppressSelectionMarker: false,
   holdFirstPostBatchSwipe: false,
   holdPostBatchSwipePending: false,
+  afterRecipientTap: null,
 };
 
 function parseInspectDump(source) {
@@ -194,6 +195,7 @@ try {
                   if (rowContainer) rowContainer.selected = true;
                   else selectedNode.selected = true;
                 }
+                test.afterRecipientTap?.(test, selectedName);
                 return true;
               };
             `,
@@ -307,6 +309,59 @@ try {
   ), "log the missing indicator as diagnostic only, not as a stop guard");
   markerTest.suppressSelectionMarker = false;
   console.log("PASS: a missing selected marker no longer blocks a dispatched one-tap selection or final Send.");
+
+  const shiftedSelectionState = {
+    nodes: [
+      ...noSelectionMarkerState.nodes.slice(0, 5),
+      rowNode("", [22, 510, 1058, 610]),
+      rowNode("Bob", [80, 530, 400, 570]),
+      rowNode("", [22, 620, 1058, 720]),
+      rowNode("(Me)", [80, 640, 250, 680]),
+      rowNode("", [22, 730, 1058, 830]),
+      rowNode("My AI", [80, 750, 250, 790]),
+      rowNode("", [22, 850, 1058, 1000], {
+        resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
+      }),
+    ],
+    xml: "",
+  };
+  markerTest.state = shiftedSelectionState;
+  markerTest.states = [];
+  markerTest.events.length = 0;
+  markerTest.logs.length = 0;
+  markerTest.afterRecipientTap = (test, selectedName) => {
+    const bobLabel = test.state.nodes.find(node => node.text === "Bob");
+    const bobRow = test.state.nodes.find(node =>
+      node !== bobLabel &&
+      node.bounds[0] <= 240 && node.bounds[2] >= 240 &&
+      node.bounds[1] <= 550 && node.bounds[3] >= 550 &&
+      node.bounds[2] - node.bounds[0] >= 600,
+    );
+    if (bobRow) bobRow.selected = true;
+    test.state.nodes.push(rowNode(selectedName, [40, 870, 500, 910], {
+      className: "android.widget.TextView",
+    }));
+    test.state.nodes.push(rowNode("Bob", [510, 870, 700, 910], {
+      className: "android.widget.TextView",
+    }));
+    test.afterRecipientTap = null;
+  };
+  const shiftedSelectionResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => markerTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+  });
+  assert.equal(shiftedSelectionResult.success, true,
+    `an exact selected-recipient footer label overrides a conflicting row marker\n${markerTest.logs.join("\n")}`);
+  assert.equal(shiftedSelectionResult.terminalLabelReached, true,
+    "the live self/My AI boundary still controls completion after a shifted selection marker");
+  assert.deepEqual(markerTest.events, ["recipient-tap", "recipient-tap", "send-tap"],
+    "the confirmed target and next row each receive exactly one tap before Send");
+  assert(markerTest.logs.some(message =>
+    message.includes('footer exactly confirms "Alice"') &&
+    message.includes('ignoring conflicting visible-row marker(s) "bob"'),
+  ), `the log identifies the exact footer confirmation and conflicting visible row marker\n${markerTest.logs.join("\n")}`);
 
   const boundaryState = {
     nodes: [

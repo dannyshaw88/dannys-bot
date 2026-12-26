@@ -853,17 +853,25 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       const afterTapScan = scanMassSnapRecipientList(state, true);
       const selectedAfterTap = selectedRecipientKeys(state);
       const tappedKey = normalizeName(pending.row.name);
+      const exactFooterConfirmation = selectedRecipientNames(state).includes(tappedKey);
       const newlySelectedOtherRows = [...selectedAfterTap].filter(key =>
         !selectedBeforeTap.has(key) && key !== tappedKey,
       );
-      if (newlySelectedOtherRows.length) {
+      if (newlySelectedOtherRows.length && !exactFooterConfirmation) {
         context.onLog(
           `Mass Snap stopped: tapping row ${pending.ordinal + 1} changed selection state on another visible row; ` +
-          `refusing to continue with a potentially skipped recipient.`,
+          `the tapped recipient is not confirmed in the selected-recipient footer, and the other row(s) were ` +
+          `${newlySelectedOtherRows.map(key => JSON.stringify(key)).join(", ")}.`,
         );
         return result(false);
       }
-      const selectionConfirmed = selectedRecipientConfirmed(state, pending.row);
+      if (newlySelectedOtherRows.length && exactFooterConfirmation) {
+        context.onLog(
+          `Mass Snap: Snapchat's selected-recipient footer exactly confirms ${JSON.stringify(pending.row.name)}; ` +
+          `ignoring conflicting visible-row marker(s) ${newlySelectedOtherRows.map(key => JSON.stringify(key)).join(", ")}.`,
+        );
+      }
+      const selectionConfirmed = exactFooterConfirmation || selectedRecipientConfirmed(state, pending.row);
       if (!selectionConfirmed) {
         context.onLog(
           `Mass Snap: Snapchat did not expose a selected marker for ${JSON.stringify(pending.row.name)} ` +
