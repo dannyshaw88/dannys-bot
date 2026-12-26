@@ -1541,3 +1541,17 @@ mtime_ms = 1798318494732
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/687c4cd5-a02a-48f0-8bff-b8ae9e665d96/c62bb759-633e-404b-9a49-91f4d0072b81"
 storage_version_token = "1798318501254763"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "TG4AKXGTMuAqJURzAMkUL"
+uri = "file://generated-artifacts/mass-snap-vacated-row-cursor-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap vacated-row cursor patch"
+description = "Confirms the selected contact by exact footer name and continues from that row's vacated numeric position when Snapchat removes it, without requiring sibling names to keep their order."
+logical_id = "8d85e746-bb2f-438a-8891-09963204dcac"
+content_hash = "sha256:1f7e6e99991a77bcf971a97ecaca9aa08df102bd6ef6d6c85dd402399a8fbb69"
+size = 2095342
+mtime_ms = 1798318951480
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8d85e746-bb2f-438a-8891-09963204dcac/4fc37c44-d3e9-4d0f-9994-36f1dab4399c"
+storage_version_token = "1798318957073215"
+content_type = "application/octet-stream"

@@ -897,6 +897,12 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           `refusing to choose between matching live rows.`,
         );
         return result(false);
+      } else if (exactFooterConfirmation) {
+        nextRowOrdinal = pending.ordinal;
+        context.onLog(
+          `Mass Snap: the exact selected-recipient footer confirms ${JSON.stringify(pending.row.name)}, ` +
+          `and that row left the live list; continuing from its vacated row position without comparing sibling names.`,
+        );
       } else if (rowWasRemovedAtPosition(scan, afterTapScan, pendingIndex, selectionConfirmed)) {
         nextRowOrdinal = pending.ordinal;
         context.onLog(

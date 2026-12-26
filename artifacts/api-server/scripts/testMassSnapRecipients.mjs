@@ -330,6 +330,26 @@ try {
   markerTest.events.length = 0;
   markerTest.logs.length = 0;
   markerTest.afterRecipientTap = (test, selectedName) => {
+    const selectedLabel = test.state.nodes.find(node => node.text === selectedName);
+    const selectedCenter = selectedLabel
+      ? {
+          x: Math.round((selectedLabel.bounds[0] + selectedLabel.bounds[2]) / 2),
+          y: Math.round((selectedLabel.bounds[1] + selectedLabel.bounds[3]) / 2),
+        }
+      : null;
+    const selectedRow = selectedCenter
+      ? test.state.nodes.find(node =>
+          node !== selectedLabel &&
+          node.bounds[0] <= selectedCenter.x && node.bounds[2] >= selectedCenter.x &&
+          node.bounds[1] <= selectedCenter.y && node.bounds[3] >= selectedCenter.y &&
+          node.bounds[2] - node.bounds[0] >= 600 &&
+          node.bounds[3] - node.bounds[1] >= 50 &&
+          node.bounds[3] - node.bounds[1] <= 240,
+        )
+      : null;
+    test.state.nodes = test.state.nodes.filter(node =>
+      node !== selectedLabel && node !== selectedRow,
+    );
     const bobLabel = test.state.nodes.find(node => node.text === "Bob");
     const bobRow = test.state.nodes.find(node =>
       node !== bobLabel &&
@@ -362,6 +382,10 @@ try {
     message.includes('footer exactly confirms "Alice"') &&
     message.includes('ignoring conflicting visible-row marker(s) "bob"'),
   ), `the log identifies the exact footer confirmation and conflicting visible row marker\n${markerTest.logs.join("\n")}`);
+  assert(markerTest.logs.some(message =>
+    message.includes('exact selected-recipient footer confirms "Alice"') &&
+    message.includes("continuing from its vacated row position without comparing sibling names"),
+  ), "a confirmed recipient leaving the list resumes numerically at the vacated position");
 
   const boundaryState = {
     nodes: [
