@@ -394,7 +394,7 @@ try {
       }),
       rowNode("Recents and Suggested", [22, 260, 502, 300], { className: "javaClass" }),
       rowNode("Contacts", [50, 320, 300, 350], { className: "android.widget.TextView" }),
-      rowNode("", [0, 280, 1080, 1900], { scrollable: true }),
+      rowNode("", [0, 280, 1080, globalThis.__massSnapRecipientTest.tightListBottom ?? 1900], { scrollable: true }),
       rowNode("", [0, 1989, 1080, 2330], {
         resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
       }),
@@ -427,6 +427,7 @@ try {
   batchTest.targetRowTaps.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
+  batchTest.tightListBottom = null;
   batchTest.pageIndex = 0;
   batchTest.pageNames = pagedNames;
   batchTest.massSnapPages = true;
@@ -455,6 +456,7 @@ try {
     const sent = batchTest.pageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
     const remaining = batchTest.pageNames.filter(name => !batchTest.selectedNames.has(name));
     batchTest.pageNames = [...sent, ...remaining];
+    batchTest.tightListBottom = 920;
     if (batchTest.holdFirstPostBatchSwipe) batchTest.holdPostBatchSwipePending = true;
     batchTest.state = batchTest.renderPage();
   };
@@ -493,6 +495,8 @@ try {
   ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
   assert.equal(batchTest.holdPostBatchSwipePending, false,
     "the first pixel scroll may move row bounds without changing names and is still accepted");
+  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 2 row(s)")),
+    "a five-row catch-up is reduced to two rows when the live list bounds cannot fit the full distance");
 
   const offsetNames = Array.from({ length: 635 }, (_, index) => `Offset Contact ${String(index + 1).padStart(3, "0")}`);
   batchTest.state = null;
@@ -502,6 +506,7 @@ try {
   batchTest.targetRowTaps.length = 0;
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
+  batchTest.tightListBottom = null;
   batchTest.pageIndex = 0;
   batchTest.pageNames = offsetNames;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);

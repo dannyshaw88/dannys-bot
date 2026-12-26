@@ -450,8 +450,7 @@ async function scrollMassSnapListByRows(
     context.onLog("Mass Snap stopped: the live recipient rows did not provide a safe pixel distance.");
     return null;
   }
-  const rowsToScroll = Math.max(1, Math.min(MASS_SNAP_RESTORE_SCROLL_ROWS, Math.trunc(requestedRows)));
-  const scrollPixels = rowPitch * rowsToScroll;
+  const requestedRowCount = Math.max(1, Math.min(MASS_SNAP_RESTORE_SCROLL_ROWS, Math.trunc(requestedRows)));
   const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
   const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
   const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
@@ -471,6 +470,23 @@ async function scrollMassSnapListByRows(
   );
   const start = Math.min(center(last.node).y, bottom - 24, safeBottom);
   const top = Math.max(scrollNode.bounds[1] + 20, first.bounds[1] + 12, safeTop);
+  const availablePixels = Math.floor(start - top - 1);
+  const rowsThatFit = Math.floor(availablePixels / rowPitch);
+  const rowsToScroll = Math.min(requestedRowCount, rowsThatFit);
+  if (rowsToScroll < 1) {
+    context.onLog(
+      `Mass Snap stopped: even a one-row (${rowPitch}-pixel) scroll did not fit between the live list bounds ` +
+      `and safe screen range ${safeTop}-${safeBottom}.`,
+    );
+    return null;
+  }
+  if (rowsToScroll < requestedRowCount) {
+    context.onLog(
+      `Mass Snap: reducing the catch-up scroll from ${requestedRowCount} to ${rowsToScroll} row(s) ` +
+      `to fit the live list bounds.`,
+    );
+  }
+  const scrollPixels = rowPitch * rowsToScroll;
   const end = start - scrollPixels;
   if (end <= top || end >= start) {
     context.onLog(

@@ -1485,3 +1485,17 @@ mtime_ms = 1798314988996
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/359d467c-e926-439d-9969-bfe1c2906b68/b9533e9a-1914-4969-ba82-e90ddbcbfb8a"
 storage_version_token = "1798315075961212"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "yEiXjbbU2C7Q03aNE7ovl"
+uri = "file://generated-artifacts/mass-snap-scroll-fit-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap safe-scroll hot patch"
+description = "Fixes the abort shown in your screenshot: reduces a requested catch-up scroll to the number of measured rows that fit inside the live list and Android safe bounds."
+logical_id = "852cb33c-09e6-4fe9-9298-b55690e00d30"
+content_hash = "sha256:1d6d7db3bd9276c15ac1157f831498e1fcef7e448e54875a7714f55596ad681b"
+size = 2094767
+mtime_ms = 1798315877937
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/852cb33c-09e6-4fe9-9298-b55690e00d30/7bdfb971-7c72-4591-85fb-c3d4c1412828"
+storage_version_token = "1798315885837690"
+content_type = "application/octet-stream"
