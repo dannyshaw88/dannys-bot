@@ -361,15 +361,41 @@ function scanSignature(scan: RecipientListScan): string {
     .join("|");
 }
 
+function rowsNewlyExposedInForwardScroll(
+  previous: RecipientListScan | null,
+  current: RecipientListScan,
+): number {
+  if (!previous) return 0;
+  const rowKey = (row: RecipientRow) =>
+    normalizeName(row.name) || row.name.normalize("NFKC").trim().toLocaleLowerCase();
+  const before = previous.rows.map(rowKey);
+  const after = current.rows.map(rowKey);
+  const maximumOverlap = Math.min(before.length, after.length);
+  for (let overlap = maximumOverlap; overlap > 0; overlap--) {
+    let matches = true;
+    for (let index = 0; index < overlap; index++) {
+      if (before[before.length - overlap + index] !== after[index]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return after.length - overlap;
+  }
+  // Names are used only to count overlap between adjacent screens in this one
+  // unchanged list traversal. The overlap cursor is discarded after each send,
+  // so a last-sent reorder never depends on matching names from the prior batch.
+  return after.length;
+}
+
 async function swipeMassSnapList(
   context: SnapchatContext,
   state: UiState,
   scan: RecipientListScan,
-): Promise<boolean> {
+): Promise<{ state: UiState; scan: RecipientListScan; rowsAdvanced: number } | null> {
   const scrollNode = scan.scrollNode;
   if (!scrollNode) {
     context.onLog("Mass Snap stopped: the live Send To hierarchy did not expose a scrollable recipient list.");
-    return false;
+    return null;
   }
   const visibleRows = scan.rows.filter(row =>
     row.bounds[3] > row.bounds[1] &&
@@ -378,7 +404,7 @@ async function swipeMassSnapList(
   );
   if (visibleRows.length < 2) {
     context.onLog("Mass Snap stopped: no safe live scroll area with at least two visible recipient rows was available.");
-    return false;
+    return null;
   }
   const first = visibleRows[0];
   const last = visibleRows[visibleRows.length - 1];
@@ -394,13 +420,13 @@ async function swipeMassSnapList(
   const visibleSpan = start - top;
   if (visibleSpan < 180) {
     context.onLog("Mass Snap stopped: the live recipient rows did not leave enough space for a safe scroll gesture.");
-    return false;
+    return null;
   }
   const travel = Math.min(480, Math.max(180, Math.round(visibleSpan * 0.48)));
   const end = Math.max(top, start - travel);
   if (end >= start) {
     context.onLog("Mass Snap stopped: the measured recipient-list swipe had no safe travel distance.");
-    return false;
+    return null;
   }
   const x = Math.round((scrollNode.bounds[0] + scrollNode.bounds[2]) / 2);
   const before = scanSignature(scan);
@@ -410,14 +436,19 @@ async function swipeMassSnapList(
   );
   await android.swipe(context.serial, x, Math.round(start), x, Math.round(end), 130, false);
   await context.sleep(120, "exact");
-  if (context.isAborted()) return false;
+  if (context.isAborted()) return null;
   const afterState = await dump(context.serial);
   const after = scanMassSnapRecipientList(afterState, true);
   if (scanSignature(after) === before && !after.stopReached) {
     context.onLog("Mass Snap stopped: the fast swipe did not expose a new recipient-list position.");
-    return false;
+    return null;
   }
-  return true;
+  const rowsAdvanced = rowsNewlyExposedInForwardScroll(scan, after);
+  context.onLog(
+    `Mass Snap: row-count cursor advanced by ${rowsAdvanced} newly exposed row(s); ` +
+    `the same-list overlap is discarded when the next batch reopens.`,
+  );
+  return { state: afterState, scan: after, rowsAdvanced };
 }
 
 async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
@@ -440,12 +471,25 @@ async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
 }
 
 export async function selectMassSnapRecipients(context: SnapchatContext): Promise<MassSnapRecipientsResult> {
-  const processed = new Set<string>();
+  const massSnapSettings = context.tools?.massSnap;
+  const ignoreRowsEnabled = massSnapSettings?.ignoreRowsEnabled === true;
+  const configuredRowsPerBatch = Math.max(
+    MASS_SNAP_RECIPIENT_BATCH_SIZE,
+    Math.min(6_000, Math.trunc(massSnapSettings?.ignoreRowsPerBatch ?? 210)),
+  );
+  const rowSkipStep = ignoreRowsEnabled
+    ? configuredRowsPerBatch
+    : MASS_SNAP_RECIPIENT_BATCH_SIZE;
   let recentsSeen = false;
   let scrollCount = 0;
   let batchSelected = 0;
+  let totalSelectedRows = 0;
   let batchesSent = 0;
   let submittedAny = false;
+  let listFirstRowOrdinal = 0;
+  let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
+  let nextRowOrdinal = rowSkipTarget;
+  let previousScan: RecipientListScan | null = null;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -462,6 +506,8 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     batchesSent++;
     submittedAny = true;
     batchSelected = 0;
+    rowSkipTarget += rowSkipStep;
+    nextRowOrdinal = rowSkipTarget;
     return true;
   };
 
@@ -483,14 +529,12 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       context.onLog("Mass Snap stopped: the calibrated Send tap did not return to a verified recipient list.");
       return false;
     }
-    const unknownSelections = selectedRecipientNames(state)
-      .filter(name => !processed.has(name));
-    if (unknownSelections.length) {
-      context.onLog(
-        `Mass Snap stopped: reopened recipient list contains an unrecognized selected recipient (${unknownSelections[0]}); no selection was toggled.`,
-      );
-      return false;
-    }
+    listFirstRowOrdinal = 0;
+    previousScan = null;
+    context.onLog(
+      `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
+      `(advance ${rowSkipStep} rows per batch).`,
+    );
     return true;
   };
 
@@ -502,6 +546,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return result(false);
     }
     batchSelected = initialLimit.selectedCount;
+    totalSelectedRows = batchSelected;
     state = initialLimit.state;
   } else {
     if (!listStateLooksLikeSendTo(state)) {
@@ -522,7 +567,21 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return result(false);
     }
 
-    const pending = scan.rows.find(row => !processed.has(normalizeName(row.name)));
+    if (!previousScan) previousScan = scan;
+    if (nextRowOrdinal < listFirstRowOrdinal) {
+      context.onLog(
+        `Mass Snap: the measured scroll passed the next row target by ${listFirstRowOrdinal - nextRowOrdinal} row(s); ` +
+        `continuing from the current row-count position without matching names.`,
+      );
+      nextRowOrdinal = listFirstRowOrdinal;
+    }
+    const pendingIndex = nextRowOrdinal - listFirstRowOrdinal;
+    const pendingRow = Number.isInteger(pendingIndex) && pendingIndex >= 0
+      ? scan.rows[pendingIndex]
+      : undefined;
+    const pending = pendingRow
+      ? { row: pendingRow, ordinal: nextRowOrdinal }
+      : undefined;
 
     if (batchSelected >= MASS_SNAP_RECIPIENT_BATCH_SIZE) {
       if (scan.selfOrMyAiReached && !pending) {
@@ -535,7 +594,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         if (!await sendCurrentBatch("safe recipient boundary reached")) return result(false);
         return result(true);
       }
-      if (processed.size >= MASS_SNAP_MAX_RECIPIENTS) {
+      if (totalSelectedRows >= MASS_SNAP_MAX_RECIPIENTS) {
         context.onLog(`Mass Snap: reached the ${MASS_SNAP_MAX_RECIPIENTS}-recipient safety cap without finding the self/My AI label.`);
         if (batchSelected > 0 && !await sendCurrentBatch("6,000-recipient safety cap reached")) return result(false);
         return result(submittedAny);
@@ -561,60 +620,69 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return result(submittedAny);
     }
 
-    if (processed.size >= MASS_SNAP_MAX_RECIPIENTS) {
+    if (totalSelectedRows >= MASS_SNAP_MAX_RECIPIENTS) {
       context.onLog(`Mass Snap: reached the ${MASS_SNAP_MAX_RECIPIENTS}-recipient safety cap without finding the self/My AI label.`);
       if (batchSelected > 0 && !await sendCurrentBatch("6,000-recipient safety cap reached")) return result(false);
       return result(submittedAny);
     }
 
     if (pending) {
-      const key = normalizeName(pending.name);
       context.onLog(
-        `Mass Snap: selecting ${JSON.stringify(pending.name)} from the live recipient list at row center ` +
-        `(${center(pending.node).x},${center(pending.node).y}), bounds=[${pending.bounds.join(",")}].`,
+        `Mass Snap: selecting row ${pending.ordinal + 1} of the current list from its live row center ` +
+        `(${center(pending.row.node).x},${center(pending.row.node).y}), bounds=[${pending.row.bounds.join(",")}].`,
       );
       // Recipient selection leaves Send To open. Dispatch one tap and use the
       // fresh tree for limit/list progression, but do not require Snapchat to
       // expose a selected marker: some live rows omit that state after a valid
       // selection tap.
-      if (!await tapNode(context, pending.node, `select Mass Snap recipient ${pending.name}`, 0, true)) {
+      if (!await tapNode(context, pending.row.node, `select Mass Snap recipient row ${pending.ordinal + 1}`, 0, true)) {
         return result(false);
       }
       await context.sleep(150, "exact");
       if (context.isAborted()) return result(false);
       state = await dump(context.serial);
-      const limitResult = await dismissRecipientLimitIfPresent(context, state, processed.size);
+      const limitResult = await dismissRecipientLimitIfPresent(context, state, totalSelectedRows);
       if (limitResult.status === "failed") return result(false);
       if (limitResult.status === "dismissed") {
         state = limitResult.state;
-        batchSelected = selectedRecipientRowCount(state);
-        if (batchSelected <= 0) {
-          context.onLog("Mass Snap stopped: Snapchat's recipient limit appeared without any confirmed selected recipients.");
-          return result(false);
-        }
+        const previousBatchSelected = batchSelected;
+        batchSelected = Math.min(
+          MASS_SNAP_RECIPIENT_BATCH_SIZE,
+          Math.max(batchSelected, selectedRecipientRowCount(state)),
+        );
+        totalSelectedRows += batchSelected - previousBatchSelected;
         if (!await sendCurrentBatch("Snapchat recipient limit reached")) return result(false);
-        if (processed.size >= MASS_SNAP_MAX_RECIPIENTS) return result(submittedAny);
+        if (totalSelectedRows >= MASS_SNAP_MAX_RECIPIENTS) return result(submittedAny);
         if (!await reopenRecipientList()) return result(false);
         continue;
       }
-      if (!selectedRecipientConfirmed(state, pending)) {
+      if (!selectedRecipientConfirmed(state, pending.row)) {
         context.onLog(
-          `Mass Snap: Snapchat did not expose a selected marker for ${JSON.stringify(pending.name)} after the dispatched tap; counting that one tap without retrying.`,
+          `Mass Snap: Snapchat did not expose a selected marker for row ${pending.ordinal + 1} after the dispatched tap; counting that one tap without retrying.`,
         );
       }
-      processed.add(key);
       batchSelected++;
+      totalSelectedRows++;
+      nextRowOrdinal = pending.ordinal + 1;
+      previousScan = scanMassSnapRecipientList(state, recentsSeen);
       continue;
     }
 
-    const before = scan.listSignature;
-    if (!await swipeMassSnapList(context, state, scan)) return result(false);
-    scrollCount++;
-    state = await dump(context.serial);
-    scan = scanMassSnapRecipientList(state, true);
-    if (!scan.stopReached && scan.listSignature === before) {
-      context.onLog("Mass Snap stopped: the recipient list did not advance after the verified fast swipe.");
+    if (scrollCount >= 2_000) {
+      context.onLog("Mass Snap stopped: the row-count skip reached its 2,000-scroll safety limit.");
       return result(false);
+    }
+    const progress = await swipeMassSnapList(context, state, scan);
+    if (!progress) return result(false);
+    scrollCount++;
+    listFirstRowOrdinal += progress.rowsAdvanced;
+    state = progress.state;
+    previousScan = progress.scan;
+    if (progress.rowsAdvanced === 0) {
+      context.onLog(
+        `Mass Snap: the list moved within the same visible rows; keeping row ${listFirstRowOrdinal + 1} ` +
+        `as the count cursor until a new row enters.`,
+      );
     }
   }
 

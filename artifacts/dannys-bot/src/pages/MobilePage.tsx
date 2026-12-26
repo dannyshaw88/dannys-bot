@@ -6824,6 +6824,7 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
     { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
     { key: "maxMassSnaps", label: "Max Mass Snaps / Day", fields: ["maxMassSnapsEnabled", "maxMassSnapsMin", "maxMassSnapsMax"] },
+    { key: "ignoreRows", label: "Ignore rows", fields: ["ignoreRowsEnabled", "ignoreRowsPerBatch"] },
     { key: "addLink", label: "Add a link", fields: ["addLink"] },
     { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
     { key: "linkCardDragPixels", label: "URL-card drag (px)", fields: ["linkCardDragPixels"] },

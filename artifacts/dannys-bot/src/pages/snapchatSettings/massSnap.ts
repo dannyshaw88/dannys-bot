@@ -7,6 +7,8 @@ export type MassSnapSettings = {
   maxMassSnapsEnabled: boolean;
   maxMassSnapsMin: number;
   maxMassSnapsMax: number;
+  ignoreRowsEnabled: boolean;
+  ignoreRowsPerBatch: number;
   directoryPath: string;
   selectAtRandom: boolean;
   addLink: boolean;
@@ -24,6 +26,8 @@ export const massSnapSettingsDefault: MassSnapSettings = {
   maxMassSnapsEnabled: false,
   maxMassSnapsMin: 1,
   maxMassSnapsMax: 2,
+  ignoreRowsEnabled: false,
+  ignoreRowsPerBatch: 210,
   directoryPath: "",
   selectAtRandom: false,
   addLink: false,

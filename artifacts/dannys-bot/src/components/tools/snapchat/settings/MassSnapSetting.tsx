@@ -154,6 +154,34 @@ export function MassSnapSetting({
           <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
             <input
               type="checkbox"
+              checked={value.ignoreRowsEnabled}
+              onChange={event => onUpdate({ ignoreRowsEnabled: event.target.checked })}
+              disabled={loading || !value.enabled}
+              className="h-4 w-4 accent-primary"
+              aria-label="Enable Mass Snap row skip"
+              data-testid="checkbox-mass-snap-ignore-rows"
+            />
+            Ignore rows
+          </label>
+          <Input
+            type="number"
+            min={200}
+            max={6000}
+            aria-label="Mass Snap rows to ignore per batch"
+            title="When enabled, advance this many rows for each batch."
+            className="box-content w-[5ch] h-7 px-1 text-center text-xs"
+            value={value.ignoreRowsPerBatch}
+            disabled={loading || !value.enabled || !value.ignoreRowsEnabled}
+            onChange={event => onUpdate({
+              ignoreRowsPerBatch: Math.max(200, Math.min(6000, Math.trunc(Number(event.target.value) || 200))),
+            })}
+            data-testid="input-mass-snap-ignore-rows"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
               checked={value.maxMassSnapsEnabled}
               onChange={event => onUpdate({ maxMassSnapsEnabled: event.target.checked })}
               disabled={loading || !value.enabled}
