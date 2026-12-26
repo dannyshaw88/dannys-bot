@@ -22,6 +22,7 @@ globalThis.__massSnapRecipientTest = {
   expectedInitialSkip: 0,
   expectedPadding: 0,
   removeTappedRow: false,
+  returnFalseForRecipientTap: false,
 };
 
 function parseInspectDump(source) {
@@ -171,7 +172,7 @@ try {
                   test.pageIndex = Math.min(test.pageIndex, test.pageNames.length);
                   test.state = test.renderPage();
                   test.events.push("recipient-tap");
-                  return true;
+                  return !test.returnFalseForRecipientTap;
                 }
                 test.events.push("recipient-tap");
                 const recipientTapCount = test.events.filter(event => event === "recipient-tap").length;
@@ -223,7 +224,7 @@ try {
                     node !== selectedNode && node !== rowContainer,
                   );
                 }
-                return true;
+                return !test.returnFalseForRecipientTap;
               };
             `,
         }));
@@ -317,6 +318,7 @@ try {
   markerTest.logs.length = 0;
   markerTest.suppressSelectionMarker = true;
   markerTest.removeTappedRow = true;
+  markerTest.returnFalseForRecipientTap = true;
   const noSelectionMarkerResult = await selectMassSnapRecipients({
     serial: "test-device",
     onLog: message => markerTest.logs.push(message),
@@ -331,11 +333,14 @@ try {
     "the live (Me)/My AI boundary still controls normal completion");
   assert.deepEqual(markerTest.events, ["recipient-tap", "send-tap"],
     "the recipient receives one selection tap and the Snap is submitted without a second tap");
+  assert(markerTest.logs.some(message => message.includes("tap feedback was unavailable; continuing")),
+    "a false tap result does not stop the row-by-row selection loop");
   assert(markerTest.logs.some(message =>
     message.includes("ignoring selection markers and name-order feedback"),
   ), "the recipient loop advances without consulting post-tap selection markers");
   markerTest.suppressSelectionMarker = false;
   markerTest.removeTappedRow = false;
+  markerTest.returnFalseForRecipientTap = false;
   console.log("PASS: a missing selected marker no longer blocks a dispatched one-tap selection or final Send.");
 
   const boundaryState = {

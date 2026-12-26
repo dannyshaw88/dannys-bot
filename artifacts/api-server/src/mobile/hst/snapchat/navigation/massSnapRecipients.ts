@@ -526,6 +526,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
   let nextRowOrdinal = rowSkipTarget;
   let rowTargetLogged = rowSkipTarget === 0;
+  let activeVisibleRowIndex: number | null = null;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -568,6 +569,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
     listFirstRowOrdinal = 0;
     rowTargetLogged = false;
+    activeVisibleRowIndex = null;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
       `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
@@ -608,14 +610,14 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return result(false);
     }
 
-    if (nextRowOrdinal < listFirstRowOrdinal) {
+    if (activeVisibleRowIndex === null && nextRowOrdinal < listFirstRowOrdinal) {
       context.onLog(
         `Mass Snap: the measured scroll passed the next row target by ${listFirstRowOrdinal - nextRowOrdinal} row(s); ` +
         `continuing from the current row-count position without matching names.`,
       );
       nextRowOrdinal = listFirstRowOrdinal;
     }
-    const pendingIndex = nextRowOrdinal - listFirstRowOrdinal;
+    const pendingIndex = activeVisibleRowIndex ?? nextRowOrdinal - listFirstRowOrdinal;
     const pendingRow = Number.isInteger(pendingIndex) && pendingIndex >= 0
       ? scan.rows[pendingIndex]
       : undefined;
@@ -675,7 +677,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
 
     if (pending) {
-      if (pendingIndex > 0) {
+      if (activeVisibleRowIndex === null && pendingIndex > 0) {
         const rowsToAlign = Math.min(MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS, pendingIndex);
         context.onLog(
           `Mass Snap: moving target row ${pending.ordinal + 1} upward by ${rowsToAlign} measured row(s) ` +
@@ -689,15 +691,30 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           continue;
         }
         context.onLog(
-          `Mass Snap: target could not be moved farther up; continuing with its current live row bounds without aborting.`,
+          `Mass Snap: target could not be moved farther up; continuing at its current live row slot.`,
         );
+        activeVisibleRowIndex = pendingIndex;
       }
       context.onLog(
         `Mass Snap: selecting row ${pending.ordinal + 1} of the current list from its live row center ` +
         `(${center(pending.row.node).x},${center(pending.row.node).y}), bounds=[${pending.row.bounds.join(",")}].`,
       );
-      if (!await tapNode(context, pending.row.node, `select Mass Snap recipient row ${pending.ordinal + 1}`, 0, true)) {
-        return result(false);
+      try {
+        const tapDispatched = await tapNode(
+          context,
+          pending.row.node,
+          `select Mass Snap recipient row ${pending.ordinal + 1}`,
+          0,
+          true,
+        );
+        if (!tapDispatched) {
+          context.onLog("Mass Snap: tap feedback was unavailable; continuing to the next row without stopping.");
+        }
+      } catch (error) {
+        context.onLog(
+          `Mass Snap: tap reported an error${error instanceof Error ? ` (${error.message})` : ""}; ` +
+          `continuing to the next row without retrying.`,
+        );
       }
       await context.sleep(150, "exact");
       if (context.isAborted()) return result(false);
@@ -718,12 +735,29 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         continue;
       }
       context.onLog(
-        `Mass Snap: dispatched one tap for numeric row ${pending.ordinal + 1}; ` +
+        `Mass Snap: completed one tap attempt for numeric row ${pending.ordinal + 1}; ` +
         `ignoring selection markers and name-order feedback, then continuing from the same live row slot.`,
       );
+      if (activeVisibleRowIndex === null) activeVisibleRowIndex = 0;
       nextRowOrdinal = pending.ordinal;
       batchSelected++;
       totalSelectedRows++;
+      continue;
+    }
+
+    if (activeVisibleRowIndex !== null) {
+      if (scan.rows.length > 0) {
+        activeVisibleRowIndex = Math.min(activeVisibleRowIndex, scan.rows.length - 1);
+        context.onLog(
+          `Mass Snap: keeping the row-by-row tap loop active at visible row ${activeVisibleRowIndex + 1}; ` +
+          `selection feedback is not required.`,
+        );
+        continue;
+      }
+      context.onLog("Mass Snap: waiting for the next live recipient row without aborting the row-by-row loop.");
+      await context.sleep(250, "exact");
+      if (context.isAborted()) return result(false);
+      state = await dump(context.serial);
       continue;
     }
 
