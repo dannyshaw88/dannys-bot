@@ -1499,3 +1499,17 @@ mtime_ms = 1798315877937
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/852cb33c-09e6-4fe9-9298-b55690e00d30/7bdfb971-7c72-4591-85fb-c3d4c1412828"
 storage_version_token = "1798315885837690"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "sGLinWq9p6La1816sfNpk"
+uri = "file://generated-artifacts/mass-snap-target-top-guard-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap target alignment hot patch"
+description = "Uses the live scroll viewport for catch-up and verifies the same offset row reaches the top before tapping; it stops if that cannot be confirmed."
+logical_id = "5c0a103b-cb18-41ac-8403-4f234465d049"
+content_hash = "sha256:c775d13575e8d2b003aee2dc3cf765ba0a44dd1dfa782f16288290257521604a"
+size = 2095150
+mtime_ms = 1798317215556
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/5c0a103b-cb18-41ac-8403-4f234465d049/f9ac7200-1e7b-480f-bb78-b59f91ab23c0"
+storage_version_token = "1798317233286067"
+content_type = "application/octet-stream"

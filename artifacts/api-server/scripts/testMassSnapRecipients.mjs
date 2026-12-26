@@ -401,7 +401,8 @@ try {
     ];
     const firstIndex = pageIndex;
     for (let index = firstIndex; index < Math.min(firstIndex + 10, names.length); index++) {
-      const top = 660 + (index - firstIndex) * 88;
+      const top = (globalThis.__massSnapRecipientTest.tightListBottom ? 360 : 660) +
+        (index - firstIndex) * 88;
       nodes.push(
         rowNode("", [22, top, 1058, top + 80], {
           selected: globalThis.__massSnapRecipientTest.selectedNames.has(names[index]),
@@ -409,7 +410,13 @@ try {
         rowNode(names[index], [182, top + 20, 931, top + 60], { className: "javaClass" }),
       );
     }
-    if (firstIndex + 10 >= names.length) {
+    if (globalThis.__massSnapRecipientTest.tightListBottom && names.length - firstIndex <= 3) {
+      const terminalTop = 360 + (names.length - firstIndex) * 88;
+      nodes.push(
+        rowNode("", [22, terminalTop, 1058, terminalTop + 80]),
+        rowNode("(Me)", [182, terminalTop + 10, 931, terminalTop + 50], { className: "javaClass" }),
+      );
+    } else if (!globalThis.__massSnapRecipientTest.tightListBottom && firstIndex + 10 >= names.length) {
       nodes.push(
         rowNode("", [22, 1540, 1058, 1590]),
         rowNode("(Me)", [182, 1550, 931, 1580], { className: "javaClass" }),
@@ -456,7 +463,7 @@ try {
     const sent = batchTest.pageNames.filter(name => batchTest.selectedNames.has(name)).reverse();
     const remaining = batchTest.pageNames.filter(name => !batchTest.selectedNames.has(name));
     batchTest.pageNames = [...sent, ...remaining];
-    batchTest.tightListBottom = 920;
+    batchTest.tightListBottom = 650;
     if (batchTest.holdFirstPostBatchSwipe) batchTest.holdPostBatchSwipePending = true;
     batchTest.state = batchTest.renderPage();
   };
@@ -486,7 +493,7 @@ try {
   );
   assert(batchTest.targetRowTaps.every(target =>
     target.selectedName === target.topName && target.selectedY === target.topY,
-  ), "the initial recipient and the first recipient after reopening are tapped only from the top row");
+  ), `the initial recipient and the first recipient after reopening are tapped only from the top row: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
     scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
     scroll.dispatchedPixels === scroll.pixels &&
@@ -495,8 +502,8 @@ try {
   ), "catch-up scrolls advance a bounded number of exact rows without endpoint clamping");
   assert.equal(batchTest.holdPostBatchSwipePending, false,
     "the first pixel scroll may move row bounds without changing names and is still accepted");
-  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 2 row(s)")),
-    "a five-row catch-up is reduced to two rows when the live list bounds cannot fit the full distance");
+  assert(batchTest.logs.some(message => message.includes("reducing the catch-up scroll from 5 to 3 row(s)")),
+    "a five-row catch-up uses the three measured rows that fit the live list viewport");
 
   const offsetNames = Array.from({ length: 635 }, (_, index) => `Offset Contact ${String(index + 1).padStart(3, "0")}`);
   batchTest.state = null;

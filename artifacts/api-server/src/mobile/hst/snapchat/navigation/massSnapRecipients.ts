@@ -134,6 +134,19 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
     return rowParents[0]?.bounds[1] ?? sentinel.bounds[1];
   });
   const stopY = sentinelRowTops.length ? Math.min(...sentinelRowTops) : Number.POSITIVE_INFINITY;
+  const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
+  const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
+  const visibleListTop = Math.max(
+    scrollNode?.bounds[1] ?? 0,
+    listContentTop,
+    sendToHeaderBottom,
+  );
+  const visibleListBottom = Math.min(
+    scrollNode?.bounds[3] ?? Number.POSITIVE_INFINITY,
+    footer?.bounds[1] ?? Number.POSITIVE_INFINITY,
+    navBar?.bounds[1] ?? Number.POSITIVE_INFINITY,
+    stopY,
+  );
   const canReadSection = recentsAlreadySeen || sectionVisible;
 
   const grouped = new Map<string, { bounds: [number, number, number, number]; labels: UiNode[]; row: UiNode }>();
@@ -175,6 +188,7 @@ export function scanMassSnapRecipientList(state: UiState, recentsAlreadySeen = f
       const bounds = row?.bounds ?? label.bounds;
       if (bounds[1] < sendToHeaderBottom) continue;
       if (bounds[1] >= stopY) continue;
+      if (bounds[3] <= visibleListTop || bounds[1] >= visibleListBottom) continue;
       if (lastSnapRowBounds.has(bounds.join(","))) continue;
       const key = bounds.join(",");
       const entry = grouped.get(key) ?? { bounds, labels: [], row: row ?? label };
@@ -434,25 +448,49 @@ async function scrollMassSnapListByRows(
     context.onLog("Mass Snap stopped: the live Send To hierarchy did not expose a scrollable recipient list.");
     return null;
   }
+  const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
+  const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
+  const recentsHeading = state.nodes.find(node =>
+    isSnapchatNode(node) && matchingSectionText(node, /^recents and suggested$/i),
+  );
+  const sendToHeaderBottom = Math.max(
+    0,
+    ...state.nodes
+      .filter(node =>
+        isSnapchatNode(node) &&
+        (shortResourceId(node) === "input_field_edit_text" ||
+          matchingSectionText(node, /^send to\b/i) ||
+          matchingSectionText(node, /^new group$/i)),
+      )
+      .map(node => node.bounds[3]),
+  );
+  const viewportTop = Math.max(
+    scrollNode.bounds[1],
+    recentsHeading?.bounds[3] ?? 0,
+    sendToHeaderBottom,
+  );
+  const viewportBottom = Math.min(
+    scrollNode.bounds[3],
+    footer?.bounds[1] ?? Number.POSITIVE_INFINITY,
+    navBar?.bounds[1] ?? Number.POSITIVE_INFINITY,
+  );
   const visibleRows = scan.rows.filter(row =>
     row.bounds[3] > row.bounds[1] &&
     row.bounds[0] >= scrollNode.bounds[0] &&
-    row.bounds[2] <= scrollNode.bounds[2],
+    row.bounds[2] <= scrollNode.bounds[2] &&
+    row.bounds[3] > viewportTop &&
+    row.bounds[1] < viewportBottom,
   );
   if (visibleRows.length < 2) {
     context.onLog("Mass Snap stopped: no safe live scroll area with at least two visible recipient rows was available.");
     return null;
   }
-  const first = visibleRows[0];
-  const last = visibleRows[visibleRows.length - 1];
   const rowPitch = measuredRecipientRowPitch(visibleRows);
   if (rowPitch === null) {
     context.onLog("Mass Snap stopped: the live recipient rows did not provide a safe pixel distance.");
     return null;
   }
   const requestedRowCount = Math.max(1, Math.min(MASS_SNAP_RESTORE_SCROLL_ROWS, Math.trunc(requestedRows)));
-  const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
-  const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
   const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
   if (!Number.isFinite(screenHeight) || screenHeight <= 0) {
     context.onLog("Mass Snap stopped: the phone's live screen height was unavailable for a safe row scroll.");
@@ -463,13 +501,14 @@ async function scrollMassSnapListByRows(
   // have both endpoints clamped to the same y-coordinate and produce no scroll.
   const safeTop = Math.max(1, Math.round(screenHeight * 0.12));
   const safeBottom = Math.min(screenHeight - 1, Math.round(screenHeight * 0.85));
-  const bottom = Math.min(
-    scrollNode.bounds[3],
-    footer?.bounds[1] ?? Number.POSITIVE_INFINITY,
-    navBar?.bounds[1] ?? Number.POSITIVE_INFINITY,
+  const bottom = viewportBottom;
+  const start = Math.min(bottom - 24, safeBottom);
+  const top = Math.max(
+    scrollNode.bounds[1] + 20,
+    recentsHeading?.bounds[3] ? recentsHeading.bounds[3] + 12 : 0,
+    sendToHeaderBottom + 12,
+    safeTop,
   );
-  const start = Math.min(center(last.node).y, bottom - 24, safeBottom);
-  const top = Math.max(scrollNode.bounds[1] + 20, first.bounds[1] + 12, safeTop);
   const availablePixels = Math.floor(start - top - 1);
   const rowsThatFit = Math.floor(availablePixels / rowPitch);
   const rowsToScroll = Math.min(requestedRowCount, rowsThatFit);
@@ -600,6 +639,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
   let nextRowOrdinal = rowSkipTarget;
   let targetRowAligned = rowSkipTarget === 0;
+  let alignmentTargetKey: string | null = null;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -642,6 +682,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     }
     listFirstRowOrdinal = 0;
     targetRowAligned = false;
+    alignmentTargetKey = null;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
       `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
@@ -694,25 +735,50 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       : undefined;
 
     if (pending && !targetRowAligned) {
-      if (pendingIndex > 0) {
+      alignmentTargetKey ??= normalizeName(pending.row.name);
+      const targetMatches = scan.rows
+        .map((row, index) => ({ row, index }))
+        .filter(({ row }) => normalizeName(row.name) === alignmentTargetKey);
+      if (!alignmentTargetKey || targetMatches.length !== 1) {
+        context.onLog(
+          `Mass Snap stopped: the offset target could not be identified as one unique live row; ` +
+          `it will not be tapped from an uncertain list position.`,
+        );
+        return result(false);
+      }
+      const targetIndex = targetMatches[0].index;
+      if (targetIndex > 0) {
         if (scrollCount >= MASS_SNAP_MAX_ROW_SCROLLS) {
           context.onLog("Mass Snap stopped: the target row could not be brought to the top within the row-scroll safety limit.");
           return result(false);
         }
         context.onLog(
-          `Mass Snap: target row ${pending.ordinal + 1} is visible at position ${pendingIndex + 1}; ` +
-          `moving it to the top before tapping.`,
+          `Mass Snap: offset target row ${pending.ordinal + 1} is at live position ${targetIndex + 1} ` +
+          `(center y=${center(targetMatches[0].row.node).y}); moving that same row to the top before tapping.`,
         );
         const progress = await scrollMassSnapListOneRow(context, state, scan);
         if (!progress) return result(false);
+        const afterAlignmentScan = scanMassSnapRecipientList(progress.state, true);
+        const afterMatches = afterAlignmentScan.rows
+          .map((row, index) => ({ row, index }))
+          .filter(({ row }) => normalizeName(row.name) === alignmentTargetKey);
+        if (afterMatches.length !== 1 || afterMatches[0].index >= targetIndex) {
+          context.onLog(
+            `Mass Snap stopped: the offset target did not move closer to the top after one measured row scroll; ` +
+            `it will not be tapped at the bottom.`,
+          );
+          return result(false);
+        }
         scrollCount++;
-        listFirstRowOrdinal += progress.rowsAdvanced;
+        listFirstRowOrdinal = nextRowOrdinal - afterMatches[0].index;
         state = progress.state;
         continue;
       }
+      listFirstRowOrdinal = nextRowOrdinal;
       targetRowAligned = true;
       context.onLog(
-        `Mass Snap: target row ${pending.ordinal + 1} is now the top visible recipient; tapping its freshly scanned row.`,
+        `Mass Snap: offset target row ${pending.ordinal + 1} is confirmed at the top visible recipient ` +
+        `(center y=${center(targetMatches[0].row.node).y}); tapping its freshly scanned row.`,
       );
     }
 
