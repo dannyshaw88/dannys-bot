@@ -1625,3 +1625,17 @@ mtime_ms = 1798325424129
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/576e2634-cfaf-4e67-a6c9-73b992f0a58a/69bd69fa-1ab4-42c2-a095-867bc2430836"
 storage_version_token = "1798325495108703"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9zRXE41alI6YpBnvGMXs3"
+uri = "file://generated-artifacts/mass-snap-setting-diagnostic-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap setting diagnostic hotfix"
+description = "Supersedes the prior archive. It preserves the scroll correction and logs the slot's Skip recipient rows state and initial target."
+logical_id = "1b7c273d-774e-4aa7-8519-cc4faf0ddc0a"
+content_hash = "sha256:4545be365f60a54dae1e0f7b5ab2ba1e002bc361b5b14969bb290fa7766bc1e4"
+size = 2094688
+mtime_ms = 1798325701676
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1b7c273d-774e-4aa7-8519-cc4faf0ddc0a/bb586498-985d-4728-9a21-b0ca30321175"
+storage_version_token = "1798325734606618"
+content_type = "application/octet-stream"

@@ -581,6 +581,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let rowTargetLogged = rowSkipTarget === 0;
   let activeVisibleRowIndex: number | null = null;
   let emptyActiveRowScans = 0;
+  context.onLog(
+    `Mass Snap: Skip recipient rows is ${ignoreRowsEnabled ? "ON" : "OFF"} for this slot; ` +
+    `initial target is row ${rowSkipTarget + 1}. ` +
+    (ignoreRowsEnabled
+      ? `The optional setting adds ${configuredRowsPerBatch} initial skipped row(s) and ${partialBatchPadding} extra row(s) after each full batch.`
+      : "The optional skip is off; it starts at row 1 and only advances past recipients already submitted in prior batches."),
+  );
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,

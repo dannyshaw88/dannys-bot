@@ -136,7 +136,7 @@ Mass Snap dispatches one tap per live recipient row, then requires either a sele
 
 **How to apply:** Count a dispatched recipient tap without requiring a selected marker or retrying the row. Track traversal by numeric row offsets. Increment daily limits and completed-run metrics only after success reaches the live self/My AI marker; only then use the normal three-Back exit.
 
-Mass Snap must resume by numeric row offset, never by remembering names or expecting Snapchat to keep a stable recipient order. With Ignore Rows enabled at 210, begin at row 210 and advance the target to 420, 630, and so on after each full 200-recipient batch; disabled mode advances 200, 400, 600. For a shorter forced batch, advance by the actual sent count plus the configured buffer.
+Mass Snap must resume by numeric row offset, never by remembering names or expecting Snapchat to keep a stable recipient order. The optional Skip Recipient Rows setting controls only the initial extra offset and extra padding after batches: off starts at row 1, then resumes at 201/401 after full batches to avoid recipients already sent; on at 210 starts at row 211, then resumes at 421/631. For a shorter batch, advance by the actual sent count plus only the enabled setting's buffer.
 
 **Why:** Snapchat moves recently messaged users in its contact list, and the user prefers skipping a small extra row buffer over sending duplicate Snaps when rows are missed during scrolling.
 

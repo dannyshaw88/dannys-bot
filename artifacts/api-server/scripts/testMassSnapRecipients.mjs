@@ -576,6 +576,15 @@ try {
     [0, 200],
     "the zero-skip first target and first post-200 continuation target are each identified once",
   );
+  assert.deepEqual(
+    batchTest.targetRowTaps.map(target => target.expectedName),
+    ["Contact 001", "Contact 201"],
+    "with Skip recipient rows off, Mass Snap starts at the first contact and resumes after only the 200 already submitted",
+  );
+  assert(batchTest.logs.some(message =>
+    message.includes("Skip recipient rows is OFF") &&
+    message.includes("initial target is row 1"),
+  ), "the run log states that the optional row skip is disabled and starts at row 1");
   assert(batchTest.targetRowTaps.every(target =>
     target.selectedName === target.expectedName &&
     target.selectedY >= 360 &&
