@@ -22,6 +22,8 @@ globalThis.__massSnapRecipientTest = {
   holdFirstPostBatchSwipe: false,
   holdPostBatchSwipePending: false,
   afterRecipientTap: null,
+  expectedInitialSkip: 0,
+  expectedPadding: 0,
 };
 
 function parseInspectDump(source) {
@@ -154,10 +156,14 @@ try {
                       .filter(node => test.pageNames.includes(node.text))
                       .sort((a, b) => a.bounds[1] - b.bounds[1]);
                     const topLabel = visibleContactLabels[0];
+                    const expectedIndex = test.selectedNames.size + test.expectedInitialSkip +
+                      Math.floor(test.selectedNames.size / 200) * test.expectedPadding;
                     test.targetRowTaps.push({
                       alreadySelected: test.selectedNames.size,
+                      expectedName: test.pageNames[expectedIndex],
                       selectedName,
                       selectedY: Math.round((selectedLabel.bounds[1] + selectedLabel.bounds[3]) / 2),
+                      viewportBottom: test.tightListBottom ?? 1900,
                       topName: topLabel?.text ?? "",
                       topY: topLabel ? Math.round((topLabel.bounds[1] + topLabel.bounds[3]) / 2) : -1,
                     });
@@ -514,6 +520,8 @@ try {
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.tightListBottom = null;
+  batchTest.expectedInitialSkip = 0;
+  batchTest.expectedPadding = 0;
   batchTest.pageIndex = 0;
   batchTest.pageNames = pagedNames;
   batchTest.massSnapPages = true;
@@ -571,8 +579,14 @@ try {
     "the zero-skip first target and first post-200 continuation target are each identified once",
   );
   assert(batchTest.targetRowTaps.every(target =>
-    target.selectedName === target.topName && target.selectedY === target.topY,
-  ), `the initial recipient and the first recipient after reopening are tapped only from the top row: ${JSON.stringify(batchTest.targetRowTaps)}`);
+    target.selectedName === target.expectedName &&
+    target.selectedY >= 360 &&
+    target.selectedY < target.viewportBottom,
+  ), `the numeric row targets are tapped from their fresh live recipient rows: ${JSON.stringify(batchTest.targetRowTaps)}`);
+  assert(batchTest.logs.some(message =>
+    message.includes("is the second visible recipient; skipping a one-row scroll") &&
+    message.includes("selecting its freshly scanned live row"),
+  ), "the final one-row alignment no longer aborts when Snapchat ignores the short scroll");
   assert(batchTest.logs.some(message =>
     message.includes("offset target row 201 is at live position 4") &&
     message.includes("upward by 2 measured row(s)"),
@@ -597,6 +611,8 @@ try {
   batchTest.logs.length = 0;
   batchTest.selectedNames = new Set();
   batchTest.tightListBottom = null;
+  batchTest.expectedInitialSkip = 210;
+  batchTest.expectedPadding = 10;
   batchTest.pageIndex = 0;
   batchTest.pageNames = offsetNames;
   batchTest.renderPage = () => pageFor(batchTest.pageIndex, batchTest.pageNames);
@@ -632,8 +648,10 @@ try {
     "the initial 211th-row target and the 421st/631st continuation targets are each reached once",
   );
   assert(batchTest.targetRowTaps.every(target =>
-    target.selectedName === target.topName && target.selectedY === target.topY,
-  ), "each 210/420/630 target is at the top visible row before its first tap");
+    target.selectedName === target.expectedName &&
+    target.selectedY >= 360 &&
+    target.selectedY < target.viewportBottom,
+  ), `each 210/420/630 target is tapped from its freshly scanned live row: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert.equal(
     batchTest.events.filter(event => event === "send-tap").length,
     5,
@@ -779,7 +797,7 @@ try {
       "keyevent-4",
       "send-tap",
       "settle-Mass Snap recipient list after batch",
-      ...Array(5).fill("swipe"),
+      ...Array(4).fill("swipe"),
       "recipient-tap",
       "send-tap",
     ],

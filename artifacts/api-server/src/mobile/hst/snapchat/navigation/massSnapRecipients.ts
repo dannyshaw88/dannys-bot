@@ -746,9 +746,23 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       }
       const targetIndex = targetMatches[0].index;
       if (targetIndex > 0) {
+        if (targetIndex === 1) {
+          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
+          targetRowAligned = true;
+          context.onLog(
+            `Mass Snap: offset target row ${pending.ordinal + 1} is the second visible recipient; ` +
+            `skipping a one-row scroll and selecting its freshly scanned live row.`,
+          );
+          continue;
+        }
         if (scrollCount >= MASS_SNAP_MAX_ROW_SCROLLS) {
-          context.onLog("Mass Snap stopped: the target row could not be brought to the top within the row-scroll safety limit.");
-          return result(false);
+          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
+          targetRowAligned = true;
+          context.onLog(
+            `Mass Snap: target alignment reached the scroll limit; selecting its uniquely scanned live row ` +
+            `at position ${targetIndex + 1} instead of aborting.`,
+          );
+          continue;
         }
         const rowsToAlign = Math.min(MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS, targetIndex);
         context.onLog(
@@ -757,21 +771,37 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           `${rowsToAlign} measured row(s) without scrolling past it.`,
         );
         const progress = await scrollMassSnapListByRows(context, state, scan, rowsToAlign);
-        if (!progress) return result(false);
+        if (context.isAborted()) return result(false);
+        if (!progress) {
+          listFirstRowOrdinal = nextRowOrdinal - targetIndex;
+          targetRowAligned = true;
+          context.onLog(
+            `Mass Snap: target alignment could not scroll; selecting its uniquely scanned live row ` +
+            `at position ${targetIndex + 1} instead of aborting.`,
+          );
+          continue;
+        }
         const afterAlignmentScan = scanMassSnapRecipientList(progress.state, true);
         const afterMatches = afterAlignmentScan.rows
           .map((row, index) => ({ row, index }))
           .filter(({ row }) => normalizeName(row.name) === alignmentTargetKey);
-        if (afterMatches.length !== 1 || afterMatches[0].index >= targetIndex) {
+        if (afterMatches.length !== 1) {
           context.onLog(
-            `Mass Snap stopped: the offset target did not move closer to the top after one measured row scroll; ` +
-            `it will not be tapped at the bottom.`,
+            `Mass Snap stopped: target alignment made the offset target ambiguous; ` +
+            `it will not tap an uncertain live row.`,
           );
           return result(false);
         }
         scrollCount++;
         listFirstRowOrdinal = nextRowOrdinal - afterMatches[0].index;
         state = progress.state;
+        if (afterMatches[0].index >= targetIndex) {
+          targetRowAligned = true;
+          context.onLog(
+            `Mass Snap: target alignment made no upward progress; selecting the same uniquely scanned live row ` +
+            `at position ${afterMatches[0].index + 1} instead of aborting.`,
+          );
+        }
         continue;
       }
       listFirstRowOrdinal = nextRowOrdinal;

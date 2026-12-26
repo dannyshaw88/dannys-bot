@@ -1569,3 +1569,17 @@ mtime_ms = 1798319649936
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6ecffd0b-1525-4cee-b376-f70c97f31265/c0e20305-34a8-4e55-bac1-cc39b384d50a"
 storage_version_token = "1798319655454912"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "walqUsSjeDhyqvCtOnz0c"
+uri = "file://generated-artifacts/mass-snap-remove-alignment-abort-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap alignment-stall patch"
+description = "Keeps five-row catch-up, caps target alignment at two rows, and taps the exact freshly scanned target if the final one-row scroll stalls instead of aborting."
+logical_id = "49d3d5ce-0954-4c14-b3d4-d1030bc14f95"
+content_hash = "sha256:a3a2e6ad41fd51277af21d81fbc8d39896b27292a949cd04df07e81f2612504e"
+size = 2095566
+mtime_ms = 1798320311556
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/49d3d5ce-0954-4c14-b3d4-d1030bc14f95/abe2b114-3306-4ac2-bf4e-8ee49c6107bf"
+storage_version_token = "1798320317219363"
+content_type = "application/octet-stream"
