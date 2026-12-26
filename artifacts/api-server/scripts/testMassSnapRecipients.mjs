@@ -16,6 +16,7 @@ globalThis.__massSnapRecipientTest = {
   limitAfterRecipientTap: null,
   limitDialogNodes: [],
   logs: [],
+  suppressSelectionMarker: false,
 };
 
 function parseInspectDump(source) {
@@ -126,7 +127,7 @@ try {
                 const selectedName = String(action).replace(/^select Mass Snap recipient /, "");
                 const state = test.state;
                 const selectedNode = state.nodes.find(node => node.text === selectedName);
-                if (selectedNode) {
+                if (selectedNode && !test.suppressSelectionMarker) {
                   const x = (selectedNode.bounds[0] + selectedNode.bounds[2]) / 2;
                   const y = (selectedNode.bounds[1] + selectedNode.bounds[3]) / 2;
                   const rowContainer = state.nodes
@@ -219,6 +220,47 @@ try {
     ],
     xml: "",
   };
+  const noSelectionMarkerState = {
+    nodes: [
+      rowNode("Send To...", [300, 20, 780, 70], { className: "android.widget.TextView" }),
+      rowNode("Recents and Suggested", [50, 300, 500, 350], { className: "android.widget.TextView" }),
+      rowNode("", [0, 280, 1080, 2300], { scrollable: true }),
+      rowNode("", [22, 400, 1058, 500]),
+      rowNode("Alice", [80, 420, 400, 460]),
+      rowNode("", [22, 510, 1058, 610]),
+      rowNode("(Me)", [80, 530, 250, 570]),
+      rowNode("", [22, 620, 1058, 720]),
+      rowNode("My AI", [80, 640, 250, 680]),
+    ],
+    xml: "",
+  };
+  const markerTest = globalThis.__massSnapRecipientTest;
+  markerTest.state = noSelectionMarkerState;
+  markerTest.states = [];
+  markerTest.events.length = 0;
+  markerTest.logs.length = 0;
+  markerTest.suppressSelectionMarker = true;
+  const noSelectionMarkerResult = await selectMassSnapRecipients({
+    serial: "test-device",
+    onLog: message => markerTest.logs.push(message),
+    sleep: async () => {},
+    isAborted: () => false,
+  });
+  assert.equal(noSelectionMarkerResult.success, true,
+    "a missing accessibility selected marker does not abort after a successfully dispatched recipient tap");
+  assert.equal(noSelectionMarkerResult.submittedAny, true,
+    "the single dispatched recipient tap continues through the final Send");
+  assert.equal(noSelectionMarkerResult.terminalLabelReached, true,
+    "the live (Me)/My AI boundary still controls normal completion");
+  assert.deepEqual(markerTest.events, ["recipient-tap", "send-tap"],
+    "the recipient receives one selection tap and the Snap is submitted without a second tap");
+  assert(markerTest.logs.some(message =>
+    message.includes("did not expose a selected marker for \"Alice\"") &&
+    message.includes("counting that one tap without retrying"),
+  ), "log the missing indicator as diagnostic only, not as a stop guard");
+  markerTest.suppressSelectionMarker = false;
+  console.log("PASS: a missing selected marker no longer blocks a dispatched one-tap selection or final Send.");
+
   const boundaryState = {
     nodes: [
       rowNode("Send To …", [176, 123, 926, 227], {

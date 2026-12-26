@@ -571,8 +571,10 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
         `Mass Snap: selecting ${JSON.stringify(pending.name)} from the live recipient list at row center ` +
         `(${center(pending.node).x},${center(pending.node).y}), bounds=[${pending.bounds.join(",")}].`,
       );
-      // Recipient selection leaves Send To open; confirm the selected state
-      // below instead of imposing the 5–7.5s page-navigation settle delay.
+      // Recipient selection leaves Send To open. Dispatch one tap and use the
+      // fresh tree for limit/list progression, but do not require Snapchat to
+      // expose a selected marker: some live rows omit that state after a valid
+      // selection tap.
       if (!await tapNode(context, pending.node, `select Mass Snap recipient ${pending.name}`, 0, true)) {
         return result(false);
       }
@@ -595,9 +597,8 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       }
       if (!selectedRecipientConfirmed(state, pending)) {
         context.onLog(
-          `Mass Snap stopped: Snapchat did not expose ${JSON.stringify(pending.name)} as selected after one row tap; no second tap was sent.`,
+          `Mass Snap: Snapchat did not expose a selected marker for ${JSON.stringify(pending.name)} after the dispatched tap; counting that one tap without retrying.`,
         );
-        return result(false);
       }
       processed.add(key);
       batchSelected++;

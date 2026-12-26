@@ -1387,3 +1387,17 @@ mtime_ms = 1798241668604
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b99fd769-44a0-43fa-be73-36d91a03c00c/8cfe3352-283e-48f7-8e20-58f8b5806be3"
 storage_version_token = "1798241672414958"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "7yBrMqpJQXBGMISFAHS_L"
+uri = "file://generated-artifacts/mass-snap-selection-marker-guard-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap selection fix"
+description = "API-only hot-patch containing the rebuilt index.mjs. It no longer aborts when Snapchat omits a selected-state marker after the one dispatched tap."
+logical_id = "82fa14ef-655a-4544-8d03-bb7f30d1ab68"
+content_hash = "sha256:84168eb26ccb5bc887b4b8768ef96fa07d2ae3d4348bbc0c842ae39ab5fcecb8"
+size = 2092322
+mtime_ms = 1798307615162
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/82fa14ef-655a-4544-8d03-bb7f30d1ab68/71527322-b3ac-4bb4-b583-2c0ad9f77ae9"
+storage_version_token = "1798307626676596"
+content_type = "application/octet-stream"
