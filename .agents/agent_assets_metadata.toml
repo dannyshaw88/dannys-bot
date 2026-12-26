@@ -1415,3 +1415,17 @@ mtime_ms = 1798308451550
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/de5d66ee-93a5-49e9-ac43-ac9127e84725/414a3ede-5907-478e-9f53-7f446c49c17c"
 storage_version_token = "1798308464406161"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "HqX0c4yEUMCmZL55LzFgx"
+uri = "file://generated-artifacts/mass-snap-row-offset-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap row-offset hotfix"
+description = "API replacement bundle containing only index.mjs. It implements numeric row offsets across reordered Snapchat contact lists."
+logical_id = "afd43004-21af-4ac4-a6b2-272f3440180b"
+content_hash = "sha256:a4f5a09c13d029fefa9bc9583225f1407e7e6bb0b78c79fba81c10fbd83f5bd2"
+size = 2093072
+mtime_ms = 1798309661694
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/afd43004-21af-4ac4-a6b2-272f3440180b/a93f0d6f-a8fc-4749-b66d-3d36a79a35ae"
+storage_version_token = "1798309688838932"
+content_type = "application/octet-stream"

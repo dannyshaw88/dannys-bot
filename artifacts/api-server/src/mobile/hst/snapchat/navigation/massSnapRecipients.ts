@@ -361,11 +361,10 @@ function scanSignature(scan: RecipientListScan): string {
     .join("|");
 }
 
-function rowsNewlyExposedInForwardScroll(
-  previous: RecipientListScan | null,
+function rowsAdvancedInForwardScroll(
+  previous: RecipientListScan,
   current: RecipientListScan,
 ): number {
-  if (!previous) return 0;
   const rowKey = (row: RecipientRow) =>
     normalizeName(row.name) || row.name.normalize("NFKC").trim().toLocaleLowerCase();
   const before = previous.rows.map(rowKey);
@@ -379,19 +378,19 @@ function rowsNewlyExposedInForwardScroll(
         break;
       }
     }
-    if (matches) return after.length - overlap;
+    if (matches) return before.length - overlap;
   }
   // Names are used only to count overlap between adjacent screens in this one
   // unchanged list traversal. The overlap cursor is discarded after each send,
   // so a last-sent reorder never depends on matching names from the prior batch.
-  return after.length;
+  return before.length;
 }
 
 async function swipeMassSnapList(
   context: SnapchatContext,
   state: UiState,
   scan: RecipientListScan,
-): Promise<{ state: UiState; scan: RecipientListScan; rowsAdvanced: number } | null> {
+): Promise<{ state: UiState; rowsAdvanced: number } | null> {
   const scrollNode = scan.scrollNode;
   if (!scrollNode) {
     context.onLog("Mass Snap stopped: the live Send To hierarchy did not expose a scrollable recipient list.");
@@ -443,12 +442,12 @@ async function swipeMassSnapList(
     context.onLog("Mass Snap stopped: the fast swipe did not expose a new recipient-list position.");
     return null;
   }
-  const rowsAdvanced = rowsNewlyExposedInForwardScroll(scan, after);
+  const rowsAdvanced = rowsAdvancedInForwardScroll(scan, after);
   context.onLog(
-    `Mass Snap: row-count cursor advanced by ${rowsAdvanced} newly exposed row(s); ` +
+    `Mass Snap: row-count cursor advanced by ${rowsAdvanced} row(s); ` +
     `the same-list overlap is discarded when the next batch reopens.`,
   );
-  return { state: afterState, scan: after, rowsAdvanced };
+  return { state: afterState, rowsAdvanced };
 }
 
 async function tapMassSnapSend(context: SnapchatContext): Promise<boolean> {
@@ -480,6 +479,9 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   const rowSkipStep = ignoreRowsEnabled
     ? configuredRowsPerBatch
     : MASS_SNAP_RECIPIENT_BATCH_SIZE;
+  const partialBatchPadding = ignoreRowsEnabled
+    ? configuredRowsPerBatch - MASS_SNAP_RECIPIENT_BATCH_SIZE
+    : 0;
   let recentsSeen = false;
   let scrollCount = 0;
   let batchSelected = 0;
@@ -489,7 +491,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
   let listFirstRowOrdinal = 0;
   let rowSkipTarget = ignoreRowsEnabled ? rowSkipStep : 0;
   let nextRowOrdinal = rowSkipTarget;
-  let previousScan: RecipientListScan | null = null;
   let state = await dump(context.serial);
   const result = (success: boolean, terminalLabelReached = false): MassSnapRecipientsResult => ({
     success,
@@ -499,6 +500,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
 
   const sendCurrentBatch = async (reason: string): Promise<boolean> => {
     if (batchSelected <= 0) return false;
+    const submittedBatchCount = batchSelected;
     context.onLog(
       `Mass Snap: submitting batch ${batchesSent + 1} with ${batchSelected} newly selected recipient(s) (${reason}).`,
     );
@@ -506,7 +508,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     batchesSent++;
     submittedAny = true;
     batchSelected = 0;
-    rowSkipTarget += rowSkipStep;
+    rowSkipTarget += submittedBatchCount + partialBatchPadding;
     nextRowOrdinal = rowSkipTarget;
     return true;
   };
@@ -530,10 +532,9 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return false;
     }
     listFirstRowOrdinal = 0;
-    previousScan = null;
     context.onLog(
       `Mass Snap: reopened the reordered list; the next row-count target is ${rowSkipTarget} ` +
-      `(advance ${rowSkipStep} rows per batch).`,
+      `(full 200-row batches advance ${rowSkipStep}; shorter batches advance by their count plus ${partialBatchPadding} buffer row(s)).`,
     );
     return true;
   };
@@ -567,7 +568,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       return result(false);
     }
 
-    if (!previousScan) previousScan = scan;
     if (nextRowOrdinal < listFirstRowOrdinal) {
       context.onLog(
         `Mass Snap: the measured scroll passed the next row target by ${listFirstRowOrdinal - nextRowOrdinal} row(s); ` +
@@ -658,13 +658,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
       }
       if (!selectedRecipientConfirmed(state, pending.row)) {
         context.onLog(
-          `Mass Snap: Snapchat did not expose a selected marker for row ${pending.ordinal + 1} after the dispatched tap; counting that one tap without retrying.`,
+          `Mass Snap: Snapchat did not expose a selected marker for ${JSON.stringify(pending.row.name)} ` +
+          `(row ${pending.ordinal + 1}) after the dispatched tap; counting that one tap without retrying.`,
         );
       }
       batchSelected++;
       totalSelectedRows++;
       nextRowOrdinal = pending.ordinal + 1;
-      previousScan = scanMassSnapRecipientList(state, recentsSeen);
       continue;
     }
 
@@ -677,7 +677,6 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
     scrollCount++;
     listFirstRowOrdinal += progress.rowsAdvanced;
     state = progress.state;
-    previousScan = progress.scan;
     if (progress.rowsAdvanced === 0) {
       context.onLog(
         `Mass Snap: the list moved within the same visible rows; keeping row ${listFirstRowOrdinal + 1} ` +

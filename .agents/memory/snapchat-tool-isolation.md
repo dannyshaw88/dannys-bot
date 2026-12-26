@@ -130,11 +130,17 @@ Upload a Snap and Upload a Video keep separate per-account, PC-local daily cap l
 
 **How to apply:** Persist the range used for each sampled daily cap. On each enabled cap check, compare current normalized bounds with the saved range; redraw only when the bounds changed or the prior ledger predates range tracking. Preserve the existing day count.
 
-Mass Snap dispatches one tap per live recipient row; a missing accessibility selected marker is diagnostic only and must not abort or trigger a repeat tap. It sends at most 200 recipients per batch, then uses one Android Back and calibrated Send to reopen the list and skip names already handled. Scroll progress includes live row bounds, not just visible names. Count one daily run only after reaching live `(Me)` or `My AI`; partial batches do not consume that count. Cap at 6,000 and never select invite-only contacts.
+Mass Snap dispatches one tap per live recipient row; a missing accessibility selected marker is diagnostic only and must not abort or trigger a repeat tap. It sends at most 200 recipients per batch, then uses one Android Back and calibrated Send to reopen the list and continue from a numeric row offset. Never match recipients across reopens by name. Count one daily run only after reaching live `(Me)` or `My AI`; partial batches do not consume that count. Cap at 6,000 and never select invite-only contacts.
 
-**Why:** The user specified the 200-recipient batch limit, one daily count for the full list through self/My AI, and the 6,000-friend maximum. A list can move while the same names remain visible, so name-only progress checks falsely stop after a swipe.
+**Why:** The user specified the 200-recipient batch limit, one daily count for the full list through self/My AI, and the 6,000-friend maximum. A list can move while the same rows remain visible, and recently messaged users can be resorted.
 
-**How to apply:** Treat a successfully dispatched recipient tap as processed even when the fresh hierarchy omits a selected flag. Never tap that recipient again to “verify.” Keep the batch counter and processed-recipient set inside Mass Snap. Include each row's live bounds in scroll-progress signatures. Increment daily limits and completed-run metrics only after success reaches the live self/My AI marker; only then use the normal three-Back exit.
+**How to apply:** Treat a successfully dispatched recipient tap as selected even when the fresh hierarchy omits a selected flag. Never tap that row again to “verify.” Track traversal with numeric row offsets and include live row bounds in scroll-progress signatures. Increment daily limits and completed-run metrics only after success reaches the live self/My AI marker; only then use the normal three-Back exit.
+
+Mass Snap must resume by numeric row offset, never by remembering names or expecting Snapchat to keep a stable recipient order. With Ignore Rows enabled at 210, begin at row 210 and advance the target to 420, 630, and so on after each full 200-recipient batch; disabled mode advances 200, 400, 600. For a shorter forced batch, advance by the actual sent count plus the configured buffer.
+
+**Why:** Snapchat moves recently messaged users in its contact list, and the user prefers skipping a small extra row buffer over sending duplicate Snaps when rows are missed during scrolling.
+
+**How to apply:** Reset positional tracking whenever the Send To list reopens. Use a numeric per-list row cursor and a per-batch skip setting; do not persist or compare recipient-name sets between submissions. Preserve the 200-recipient batch cap, terminal `(Me)`/`My AI` check, and one daily count for the complete traversal.
 
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 
