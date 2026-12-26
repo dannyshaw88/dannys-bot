@@ -494,6 +494,10 @@ try {
   assert(batchTest.targetRowTaps.every(target =>
     target.selectedName === target.topName && target.selectedY === target.topY,
   ), `the initial recipient and the first recipient after reopening are tapped only from the top row: ${JSON.stringify(batchTest.targetRowTaps)}`);
+  assert(batchTest.logs.some(message =>
+    message.includes("offset target row 201 is at live position 4") &&
+    message.includes("upward by 3 measured row(s)"),
+  ), `a target first found near the viewport bottom is moved upward before its tap\n${batchTest.logs.slice(-80).join("\n")}`);
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
     scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
     scroll.dispatchedPixels === scroll.pixels &&

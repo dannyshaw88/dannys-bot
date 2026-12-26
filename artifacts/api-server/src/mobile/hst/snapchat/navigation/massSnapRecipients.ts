@@ -563,14 +563,6 @@ async function scrollMassSnapListByRows(
   return { state: afterState, rowsAdvanced };
 }
 
-async function scrollMassSnapListOneRow(
-  context: SnapchatContext,
-  state: UiState,
-  scan: RecipientListScan,
-): Promise<{ state: UiState; rowsAdvanced: number } | null> {
-  return scrollMassSnapListByRows(context, state, scan, 1);
-}
-
 function rowWasRemovedAtPosition(
   before: RecipientListScan,
   after: RecipientListScan,
@@ -752,11 +744,13 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           context.onLog("Mass Snap stopped: the target row could not be brought to the top within the row-scroll safety limit.");
           return result(false);
         }
+        const rowsToAlign = Math.min(MASS_SNAP_RESTORE_SCROLL_ROWS, targetIndex);
         context.onLog(
           `Mass Snap: offset target row ${pending.ordinal + 1} is at live position ${targetIndex + 1} ` +
-          `(center y=${center(targetMatches[0].row.node).y}); moving that same row to the top before tapping.`,
+          `(center y=${center(targetMatches[0].row.node).y}); moving that same row upward by ` +
+          `${rowsToAlign} measured row(s) without scrolling past it.`,
         );
-        const progress = await scrollMassSnapListOneRow(context, state, scan);
+        const progress = await scrollMassSnapListByRows(context, state, scan, rowsToAlign);
         if (!progress) return result(false);
         const afterAlignmentScan = scanMassSnapRecipientList(progress.state, true);
         const afterMatches = afterAlignmentScan.rows

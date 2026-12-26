@@ -1513,3 +1513,17 @@ mtime_ms = 1798317215556
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/5c0a103b-cb18-41ac-8403-4f234465d049/f9ac7200-1e7b-480f-bb78-b59f91ab23c0"
 storage_version_token = "1798317233286067"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "dYHJALfmVDlHQHVmCwdW5"
+uri = "file://generated-artifacts/mass-snap-target-align-5row-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap 5-row target alignment patch"
+description = "Responds to the screenshot: target alignment now scrolls the same target upward by up to five measured rows, then verifies its fresh position before tapping."
+logical_id = "e695f6c8-939e-4d95-b9a5-4069a65ae51d"
+content_hash = "sha256:f55144fd4cf86540267b00697b0e29954bbe78d7f0c699d8cc9af1ce6f61fe02"
+size = 2095158
+mtime_ms = 1798317794464
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e695f6c8-939e-4d95-b9a5-4069a65ae51d/832491ef-274a-4a46-951e-68cce9b7390c"
+storage_version_token = "1798317801145371"
+content_type = "application/octet-stream"
