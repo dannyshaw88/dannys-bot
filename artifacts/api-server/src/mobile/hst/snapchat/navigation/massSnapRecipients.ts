@@ -26,6 +26,7 @@ export const MASS_SNAP_RECIPIENT_BATCH_SIZE = 200;
 export const MASS_SNAP_MAX_RECIPIENTS = 6000;
 const MASS_SNAP_MAX_ROW_SCROLLS = 120_000;
 const MASS_SNAP_RESTORE_SCROLL_ROWS = 5;
+const MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS = 2;
 
 export type MassSnapRecipientsResult = {
   success: boolean;
@@ -476,13 +477,18 @@ async function scrollMassSnapListByRows(
   );
   const visibleRows = scan.rows.filter(row =>
     row.bounds[3] > row.bounds[1] &&
-    row.bounds[0] >= scrollNode.bounds[0] &&
-    row.bounds[2] <= scrollNode.bounds[2] &&
+    center(row.node).x >= scrollNode.bounds[0] &&
+    center(row.node).x <= scrollNode.bounds[2] &&
     row.bounds[3] > viewportTop &&
     row.bounds[1] < viewportBottom,
   );
   if (visibleRows.length < 2) {
-    context.onLog("Mass Snap stopped: no safe live scroll area with at least two visible recipient rows was available.");
+    context.onLog(
+      `Mass Snap stopped: no safe live scroll area with at least two visible recipient rows was available ` +
+      `(scannedRows=${scan.rows.length}, visibleRows=${visibleRows.length}, ` +
+      `scrollBounds=[${scrollNode.bounds.join(",")}], viewportY=${viewportTop}-${viewportBottom}, ` +
+      `rowBounds=${scan.rows.slice(0, 5).map(row => `[${row.bounds.join(",")}]`).join(";")}).`,
+    );
     return null;
   }
   const rowPitch = measuredRecipientRowPitch(visibleRows);
@@ -744,7 +750,7 @@ export async function selectMassSnapRecipients(context: SnapchatContext): Promis
           context.onLog("Mass Snap stopped: the target row could not be brought to the top within the row-scroll safety limit.");
           return result(false);
         }
-        const rowsToAlign = Math.min(MASS_SNAP_RESTORE_SCROLL_ROWS, targetIndex);
+        const rowsToAlign = Math.min(MASS_SNAP_TARGET_ALIGN_SCROLL_ROWS, targetIndex);
         context.onLog(
           `Mass Snap: offset target row ${pending.ordinal + 1} is at live position ${targetIndex + 1} ` +
           `(center y=${center(targetMatches[0].row.node).y}); moving that same row upward by ` +

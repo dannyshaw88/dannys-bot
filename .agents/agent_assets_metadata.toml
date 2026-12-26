@@ -1555,3 +1555,17 @@ mtime_ms = 1798318951480
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8d85e746-bb2f-438a-8891-09963204dcac/4fc37c44-d3e9-4d0f-9994-36f1dab4399c"
 storage_version_token = "1798318957073215"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zRQSUgHPc4zlMJNY239Li"
+uri = "file://generated-artifacts/mass-snap-scroll-viewport-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap scroll viewport and pacing patch"
+description = "Keeps five-row fast catch-up, uses gentler two-row steps to bring the target to the top, resumes from confirmed selected rows, and recognizes rows whose bounds slightly overhang the scroll area."
+logical_id = "6ecffd0b-1525-4cee-b376-f70c97f31265"
+content_hash = "sha256:017fe3c8c41ed6e57e7d3ab6d7390a06467220b75cbdec63ac8930dbcccff3cc"
+size = 2095424
+mtime_ms = 1798319649936
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/6ecffd0b-1525-4cee-b376-f70c97f31265/c0e20305-34a8-4e55-bac1-cc39b384d50a"
+storage_version_token = "1798319655454912"
+content_type = "application/octet-stream"

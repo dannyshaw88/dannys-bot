@@ -473,7 +473,7 @@ try {
       }),
       rowNode("Recents and Suggested", [22, 260, 502, 300], { className: "javaClass" }),
       rowNode("Contacts", [50, 320, 300, 350], { className: "android.widget.TextView" }),
-      rowNode("", [0, 280, 1080, globalThis.__massSnapRecipientTest.tightListBottom ?? 1900], { scrollable: true }),
+      rowNode("", [22, 280, 1058, globalThis.__massSnapRecipientTest.tightListBottom ?? 1900], { scrollable: true }),
       rowNode("", [0, 1989, 1080, 2330], {
         resourceId: "com.snapchat.android:id/send_to_confirmation_bar",
       }),
@@ -483,7 +483,7 @@ try {
       const top = (globalThis.__massSnapRecipientTest.tightListBottom ? 360 : 660) +
         (index - firstIndex) * 88;
       nodes.push(
-        rowNode("", [22, top, 1058, top + 80], {
+        rowNode("", [14, top, 1058, top + 80], {
           selected: globalThis.__massSnapRecipientTest.selectedNames.has(names[index]),
         }),
         rowNode(names[index], [182, top + 20, 931, top + 60], { className: "javaClass" }),
@@ -575,7 +575,7 @@ try {
   ), `the initial recipient and the first recipient after reopening are tapped only from the top row: ${JSON.stringify(batchTest.targetRowTaps)}`);
   assert(batchTest.logs.some(message =>
     message.includes("offset target row 201 is at live position 4") &&
-    message.includes("upward by 3 measured row(s)"),
+    message.includes("upward by 2 measured row(s)"),
   ), `a target first found near the viewport bottom is moved upward before its tap\n${batchTest.logs.slice(-80).join("\n")}`);
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
     scroll.pixels >= 88 && scroll.pixels <= 440 && scroll.pixels % 88 === 0 &&
