@@ -1443,3 +1443,17 @@ mtime_ms = 1798311586865
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/42113b69-98a8-4044-be05-4c61ffba2732/b20ae0eb-f265-42cf-84d7-5c506298ba61"
 storage_version_token = "1798311619243811"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "nNusKajb9nejlPNExZPVP"
+uri = "file://generated-artifacts/mass-snap-safe-row-scroll-hotfix.zip"
+type = "unspecified"
+title = "Corrected Mass Snap scroll hotfix"
+description = "API-only patch that keeps one-row scroll endpoints inside Android's safe input range."
+logical_id = "21e7496c-9e66-4a17-ac5b-47b458357ba9"
+content_hash = "sha256:10ea1187b2d63e1575f0336a3b7117f3802e01121f5fe66179e9408c95873075"
+size = 2093318
+mtime_ms = 1798312237341
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/21e7496c-9e66-4a17-ac5b-47b458357ba9/9e081494-e9ec-40c6-909b-bc6ad494eb88"
+storage_version_token = "1798312249240117"
+content_type = "application/octet-stream"

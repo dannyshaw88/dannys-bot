@@ -75,15 +75,23 @@ try {
           loader: "js",
           contents: importPath === "android"
             ? `
+              export const getScreenSizeAsync = async () => ({ w: 1080, h: 1600 });
               export const swipe = async (_serial, x1, y1, x2, y2, durationMs) => {
                 const test = globalThis.__massSnapRecipientTest;
+                const safeTop = 192;
+                const safeBottom = 1360;
+                const dispatchedY1 = Math.min(safeBottom, Math.max(safeTop, y1));
+                const dispatchedY2 = Math.min(safeBottom, Math.max(safeTop, y2));
                 test.events.push("swipe");
                 test.rowScrolls.push({
                   pixels: Math.abs(y2 - y1),
+                  dispatchedPixels: Math.abs(dispatchedY2 - dispatchedY1),
+                  startY: y1,
+                  endY: y2,
                   durationMs,
                   xChanged: x1 !== x2,
                 });
-                test.onSwipe?.();
+                if (dispatchedY1 !== dispatchedY2) test.onSwipe?.();
               };
               export const tap = async () => globalThis.__massSnapRecipientTest.events.push("android-tap");
               export const keyevent = async (_serial, key) => globalThis.__massSnapRecipientTest.events.push("keyevent-" + key);
@@ -371,20 +379,20 @@ try {
     ];
     const firstIndex = pageIndex;
     for (let index = firstIndex; index < Math.min(firstIndex + 10, names.length); index++) {
-      const top = 360 + (index - firstIndex) * 100;
+      const top = 660 + (index - firstIndex) * 88;
       nodes.push(
-        rowNode("", [22, top, 1058, top + 90], {
+        rowNode("", [22, top, 1058, top + 80], {
           selected: globalThis.__massSnapRecipientTest.selectedNames.has(names[index]),
         }),
-        rowNode(names[index], [182, top + 20, 931, top + 70], { className: "javaClass" }),
+        rowNode(names[index], [182, top + 20, 931, top + 60], { className: "javaClass" }),
       );
     }
     if (firstIndex + 10 >= names.length) {
       nodes.push(
-        rowNode("", [22, 1400, 1058, 1500]),
-        rowNode("(Me)", [182, 1420, 931, 1460], { className: "javaClass" }),
-        rowNode("", [22, 1510, 1058, 1610]),
-        rowNode("My AI", [182, 1530, 931, 1570], { className: "javaClass" }),
+        rowNode("", [22, 1540, 1058, 1590]),
+        rowNode("(Me)", [182, 1550, 931, 1580], { className: "javaClass" }),
+        rowNode("", [22, 1590, 1058, 1640]),
+        rowNode("My AI", [182, 1600, 931, 1630], { className: "javaClass" }),
       );
     }
     return { nodes, xml: "" };
@@ -444,8 +452,10 @@ try {
   assert.equal(batchTest.events.filter(event => event === "recipient-tap").length, 205,
     "the first 200 selected rows are skipped on reopening rather than tapped again");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
-    scroll.pixels === 100 && scroll.durationMs === 300 && !scroll.xChanged,
-  ), "the reordered list advances with exact one-row pixel scrolls, not long flings");
+    scroll.pixels === 88 && scroll.dispatchedPixels === 88 &&
+    scroll.startY <= 1360 && scroll.endY >= 192 &&
+    scroll.durationMs === 300 && !scroll.xChanged,
+  ), "rows near the screen bottom scroll by one exact row without both endpoints being clamped together");
   assert.equal(batchTest.holdPostBatchSwipePending, false,
     "the first pixel scroll may move row bounds without changing names and is still accepted");
 
@@ -490,8 +500,10 @@ try {
   assert.equal(batchTest.events.filter(event => event === "keyevent-4").length, 2,
     "each continuation uses one Android Back press");
   assert(batchTest.rowScrolls.length > 0 && batchTest.rowScrolls.every(scroll =>
-    scroll.pixels === 100 && scroll.durationMs === 300 && !scroll.xChanged,
-  ), "the 210/420/630 offsets also use exact one-row pixel scrolls");
+    scroll.pixels === 88 && scroll.dispatchedPixels === 88 &&
+    scroll.startY <= 1360 && scroll.endY >= 192 &&
+    scroll.durationMs === 300 && !scroll.xChanged,
+  ), "the 210/420/630 offsets also use exact row scrolls inside the phone's safe input range");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 420")),
     "the second batch advances the cumulative target to 420");
   assert(batchTest.logs.some(message => message.includes("next row-count target is 630")),

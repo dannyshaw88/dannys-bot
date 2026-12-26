@@ -428,17 +428,28 @@ async function scrollMassSnapListOneRow(
   }
   const footer = state.nodes.find(node => shortResourceId(node) === "send_to_confirmation_bar");
   const navBar = state.nodes.find(node => shortResourceId(node) === "navigation_bar_frame");
+  const { h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+  if (!Number.isFinite(screenHeight) || screenHeight <= 0) {
+    context.onLog("Mass Snap stopped: the phone's live screen height was unavailable for a safe row scroll.");
+    return null;
+  }
+  // android.swipe clamps endpoints to 12%–85% of the display height. Keep both
+  // points in that range before dispatch; otherwise a row near the bottom can
+  // have both endpoints clamped to the same y-coordinate and produce no scroll.
+  const safeTop = Math.max(1, Math.round(screenHeight * 0.12));
+  const safeBottom = Math.min(screenHeight - 1, Math.round(screenHeight * 0.85));
   const bottom = Math.min(
     scrollNode.bounds[3],
     footer?.bounds[1] ?? Number.POSITIVE_INFINITY,
     navBar?.bounds[1] ?? Number.POSITIVE_INFINITY,
   );
-  const start = Math.min(center(last.node).y, bottom - 24);
-  const top = Math.max(scrollNode.bounds[1] + 20, first.bounds[1] + 12);
+  const start = Math.min(center(last.node).y, bottom - 24, safeBottom);
+  const top = Math.max(scrollNode.bounds[1] + 20, first.bounds[1] + 12, safeTop);
   const end = start - scrollPixels;
   if (end <= top || end >= start) {
     context.onLog(
-      `Mass Snap stopped: a ${scrollPixels}-pixel one-row scroll did not fit inside the live recipient list.`,
+      `Mass Snap stopped: a ${scrollPixels}-pixel one-row scroll did not fit between the live list bounds ` +
+      `and safe screen range ${safeTop}-${safeBottom}.`,
     );
     return null;
   }
@@ -446,7 +457,7 @@ async function scrollMassSnapListOneRow(
   const before = scanSignature(scan);
   context.onLog(
     `Mass Snap: scrolling the live recipient list by exactly ${scrollPixels}px ` +
-    `(one measured row) at x=${x}, from y=${start} to y=${end}.`,
+    `(one measured row) at x=${x}, from y=${start} to y=${end}; both points are inside the safe screen range.`,
   );
   await android.swipe(context.serial, x, Math.round(start), x, Math.round(end), 300, false);
   await context.sleep(120, "exact");
