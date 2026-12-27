@@ -9,8 +9,6 @@ export type MassSnapSettings = {
   maxMassSnapsEnabled: boolean;
   maxMassSnapsMin: number;
   maxMassSnapsMax: number;
-  directoryPath: string;
-  selectAtRandom: boolean;
   addLink: boolean;
   linkUrl: string;
   linkCardDragPixels: number | null;
@@ -28,8 +26,6 @@ export const massSnapSettingsDefault: MassSnapSettings = {
   maxMassSnapsEnabled: false,
   maxMassSnapsMin: 1,
   maxMassSnapsMax: 2,
-  directoryPath: "",
-  selectAtRandom: false,
   addLink: false,
   linkUrl: "",
   linkCardDragPixels: null,

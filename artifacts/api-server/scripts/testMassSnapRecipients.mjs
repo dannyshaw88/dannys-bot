@@ -506,6 +506,25 @@ try {
     "Mass Snap does not import Upload a Snap's tool flow");
   assert(!/findSnapStoryAudienceControl|My Story - (?:Public|Friends)/i.test(massSnapSource),
     "Mass Snap does not use the Story audience selector");
+  assert.match(massSnapSource, /camera_capture_button/,
+    "Mass Snap finds Snapchat's live camera shutter");
+  assert.match(massSnapSource, /take a Mass Snap photo with Snapchat Camera/,
+    "Mass Snap takes each photo in Snapchat Camera");
+  const captureFunction = massSnapSource.match(
+    /async function captureMassSnapPhoto\(context: SnapchatContext\): Promise<boolean> \{[\s\S]*?\n\}\n\nasync function openSendTo/,
+  )?.[0] ?? "";
+  assert.match(captureFunction, /await tapNode\(context, shutter,[\s\S]*?await context\.sleep\(5_000, "exact"\)/,
+    "Mass Snap waits exactly five seconds after its single shutter tap");
+  assert.doesNotMatch(massSnapSource, /waitForSnapchatPageSettle\(context, "Mass Snap camera-captured photo editor"\)/,
+    "the capture step does not add a second randomized page-settle delay");
+  assert.doesNotMatch(massSnapSource, /directoryPath|selectAtRandom|pickLocalFolderImage|pushFileToDevice|Camera Roll/,
+    "Mass Snap no longer imports or selects gallery media");
+  const massSnapSettingSource = await fs.readFile(
+    path.join(workspaceRoot, "artifacts/dannys-bot/src/components/tools/snapchat/settings/MassSnapSetting.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(massSnapSettingSource, /Choose Mass Snap folder|Select at random/,
+    "Mass Snap settings no longer expose folder or random-gallery selection");
   const androidManagerSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/androidManager.ts"),
     "utf8",
@@ -514,6 +533,12 @@ try {
     path.resolve(apiRoot, "../dannys-bot/src/pages/MobilePage.tsx"),
     "utf8",
   );
+  const massSnapCopyStart = mobilePageSource.indexOf('{ key: "massSnap", label: "Mass Snap", settings: [');
+  const massSnapCopyEnd = mobilePageSource.indexOf('{ key: "addFriends", label: "Add Friends", settings: [', massSnapCopyStart);
+  assert(massSnapCopyStart >= 0 && massSnapCopyEnd > massSnapCopyStart,
+    "Mass Snap has a distinct Copy Settings section");
+  assert.doesNotMatch(mobilePageSource.slice(massSnapCopyStart, massSnapCopyEnd), /directoryPath|selectAtRandom/,
+    "Copy Settings no longer offers removed Mass Snap gallery options");
   assert(androidManagerSource.includes('"snapchatMassSnapSend"'),
     "the per-device navigation calibration accepts Mass Snap Send");
   assert(mobilePageSource.includes('id: "snapchatMassSnapSend", app: "Snapchat", label: "Mass Snap Send"'),

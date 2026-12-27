@@ -14,3 +14,9 @@ Preserve a 30-second no-output watchdog after a real frame has streamed. Manual 
 **Why:** The mirror cannot reliably tell when a person is using the phone directly, outside a scheduled automation cycle. A six-second no-output threshold caused repeated screenrecord SIGTERM/restart cycles during manual mirror use.
 
 **How to apply:** Keep the first-frame and automation-aware stall handling intact; use the longer threshold only after the stream has already produced a real frame.
+
+After H.264 has produced a usable frame, do not treat a replacement `screenrecord` process that emits only codec headers and exits as a healthy restart. Allow one replacement without a usable frame, then fall back to PNG screenshots; reset the counter only after a usable frame returns.
+
+**Why:** A Windows capture showed the phone awake while replacement processes exited normally after about 200 ms with only 61 bytes, causing an unbounded H.264 restart loop and a black mirror.
+
+**How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame and preserve the existing client transition to PNG fallback.

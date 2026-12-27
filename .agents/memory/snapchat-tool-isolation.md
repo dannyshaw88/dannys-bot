@@ -136,6 +136,12 @@ Mass Snap dispatches one tap per live recipient row; a missing accessibility sel
 
 **How to apply:** Treat a successfully dispatched recipient tap as processed even when the fresh hierarchy omits a selected flag. Never tap that recipient again to “verify.” Keep the batch counter and processed-recipient set inside Mass Snap. Verify the reopened Send To list before continuing, and only use the three-Back exit after the live self/My AI marker is confirmed.
 
+Mass Snap takes one photo with Snapchat's live Camera shutter, waits exactly five seconds, then uses only the enabled editor action(s): the calibrated Paperclip for a link and the calibrated Text control for a caption. Do not import gallery media or add another randomized settle delay after the shutter.
+
+**Why:** The user specified a direct camera capture, a five-second pause, and then the configured caption/link control.
+
+**How to apply:** Keep the one shutter tap and fixed wait in Mass Snap. Preserve its existing per-setting Paperclip/Text order and abort safely if the run is cancelled during the wait.
+
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 
 **Why:** The link tap missed because it targeted the paperclip position while the toolbar was still collapsed.

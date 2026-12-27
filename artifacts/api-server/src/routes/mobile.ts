@@ -1521,29 +1521,6 @@ function setSnapVideoUploadFolderPath(serial: string, slotId: string, folderPath
   } catch { /* callers report persistence errors through the settings route */ }
 }
 
-function _massSnapFolderPathFile(serial: string, slotIdentity: string): string {
-  const safeSerial = serial.replace(/[^a-zA-Z0-9_\-]/g, "_");
-  const safeIdentity = slotIdentity.replace(/[^a-zA-Z0-9_\-]/g, "_");
-  return path.join(FOLDER_PATHS_DIR, `${safeSerial}_${safeIdentity}_mass_snap.txt`);
-}
-
-function getMassSnapFolderPath(serial: string, slotIdx: number, slotId: string): string {
-  try {
-    return fs.readFileSync(_massSnapFolderPathFile(serial, slotId), "utf8").trim();
-  } catch {
-    try { return fs.readFileSync(_massSnapFolderPathFile(serial, `legacy-index-${slotIdx}`), "utf8").trim(); }
-    catch { return ""; }
-  }
-}
-
-function setMassSnapFolderPath(serial: string, slotId: string, folderPath: string): void {
-  if (!folderPath) return;
-  try {
-    fs.mkdirSync(FOLDER_PATHS_DIR, { recursive: true });
-    fs.writeFileSync(_massSnapFolderPathFile(serial, slotId), folderPath, "utf8");
-  } catch { /* callers report persistence errors through the settings route */ }
-}
-
 function _postStoryFolderPathFile(serial: string, slotIdx: number): string {
   return path.join(FOLDER_PATHS_DIR, `${serial.replace(/[^a-zA-Z0-9_\-]/g, "_")}_slot${slotIdx}_post_story.txt`);
 }
@@ -2186,6 +2163,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       let requestedChildRestartReason: "stall" | "client-resync" | null = null;
       let noDataRestartCount = 0;
       let sessionProducedRealFrame = false;
+      let postFrameNoUsableFrameExitCount = 0;
+      const MAX_POST_FRAME_NO_USABLE_FRAME_RESTARTS = 1;
 
       // Keep the screen awake for the duration of the mirror session — same
       // trick as the PNG endpoint, but doubly important here: if the display
@@ -2717,6 +2696,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               note: "large-chunk heuristic; not a parsed IDR marker",
             });
           }
+          if (sawRealFrame) postFrameNoUsableFrameExitCount = 0;
           stallNotified = false;
           armStall(stallThresholdMs());
           if (ws.readyState === 1) {
@@ -2787,20 +2767,23 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             rearmCurrentInitialStall = null;
           }
           currentChild = null;
+          const restartReason = requestedChildRestartReason;
+          requestedChildRestartReason = null;
+          const processAgeMs = Date.now() - childStartedAt;
           mirrorDiagnostic(serial, "screenrecord process exited", {
             exitCode: code,
             signal,
-            processAgeMs: Date.now() - childStartedAt,
+            processAgeMs,
             processBytes: bytesTotal,
             sessionSourceBytes: sourceBytesTotal,
             sessionSourceChunks: sourceChunksTotal,
             wasSessionAlreadyStopping: !running,
+            restartReason,
+            processProducedUsableFrame: sawRealFrame,
             stderrTail: stderrOut.slice(-1200),
             restartCount,
           });
           if (!running) return;
-          const restartReason = requestedChildRestartReason;
-          requestedChildRestartReason = null;
           if (!sessionProducedRealFrame) {
             if (!displayReadinessComplete) {
               mirrorDiagnostic(serial, "screenrecord exited before display readiness; waiting for wake before fallback", {
@@ -2909,6 +2892,59 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               ws.close();
             }
             running = false;
+            return;
+          }
+          if (
+            sawAnyData &&
+            !sawRealFrame
+          ) {
+            postFrameNoUsableFrameExitCount++;
+            mirrorDiagnostic(serial, "replacement screenrecord exited without a usable frame", {
+              processAgeMs,
+              processBytes: bytesTotal,
+              sessionSourceBytes: sourceBytesTotal,
+              sessionSourceChunks: sourceChunksTotal,
+              postFrameNoUsableFrameExitCount,
+              maxRestarts: MAX_POST_FRAME_NO_USABLE_FRAME_RESTARTS,
+              restartReason,
+            });
+            if (postFrameNoUsableFrameExitCount <= MAX_POST_FRAME_NO_USABLE_FRAME_RESTARTS) {
+              restartCount++;
+              mirrorDiagnostic(serial, "one bounded H.264 replacement attempt after a no-frame exit", {
+                restartCount,
+                postFrameNoUsableFrameExitCount,
+                processAgeMs,
+                processBytes: bytesTotal,
+              });
+              spawnStream();
+              return;
+            }
+
+            const reason = `screenrecord replacements exited without a usable frame (${processAgeMs}ms, ${bytesTotal} bytes); switching to PNG`;
+            logger.warn({
+              serial,
+              processAgeMs,
+              processBytes: bytesTotal,
+              sessionSourceBytes: sourceBytesTotal,
+              sessionSourceChunks: sourceChunksTotal,
+              postFrameNoUsableFrameExitCount,
+              restartReason,
+            }, `[mobile-video] ${reason}`);
+            mirrorDiagnostic(serial, "repeated H.264 replacement failures; switching to screenshot fallback", {
+              reason,
+              processAgeMs,
+              processBytes: bytesTotal,
+              sessionSourceBytes: sourceBytesTotal,
+              sessionSourceChunks: sourceChunksTotal,
+              postFrameNoUsableFrameExitCount,
+              restartReason,
+              automationActive: automationCycleInProgress.has(serial),
+            });
+            running = false;
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ error: reason, fatal: true }));
+              ws.close();
+            }
             return;
           }
           if (!sawAnyData) {
@@ -4621,14 +4657,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       if (snapVideoUploadFolderPath) {
         merged.snapchatTools.uploadVideo.directoryPath = snapVideoUploadFolderPath;
       }
-      const massSnapFolderPath = getMassSnapFolderPath(
-        serial,
-        slotIdx,
-        accountSlotId(serial, slotIdx, requestedSlotId),
-      );
-      if (massSnapFolderPath) {
-        merged.snapchatTools.massSnap.directoryPath = massSnapFolderPath;
-      }
       // The dedicated folder-path file is the authoritative source for
       // makePostLocalFolderPath.  It is written directly when the user assigns
       // a folder, so it survives Copy Settings, schema drift, and any autosave
@@ -4749,16 +4777,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           );
           if (!incomingUploadVideo.directoryPath && assignedPath) {
             mergedTools.uploadVideo = { ...mergedTools.uploadVideo, directoryPath: assignedPath };
-          }
-        }
-        const incomingMassSnap = incomingTools.massSnap;
-        if (incomingMassSnap && typeof incomingMassSnap === "object" && !Array.isArray(incomingMassSnap)) {
-          const stableSlotId = accountSlotId(serial, slotIdx, requestedSlotId);
-          const assignedPath = getMassSnapFolderPath(serial, slotIdx, stableSlotId);
-          if (!incomingMassSnap.directoryPath && assignedPath) {
-            mergedTools.massSnap = { ...mergedTools.massSnap, directoryPath: assignedPath };
-          } else if (typeof incomingMassSnap.directoryPath === "string" && incomingMassSnap.directoryPath.trim()) {
-            setMassSnapFolderPath(serial, stableSlotId, incomingMassSnap.directoryPath.trim());
           }
         }
         // A copied randomized schedule must be chosen for this destination
@@ -8080,49 +8098,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     res.json({ ok: true });
   });
 
-  app.post("/api/mobile/devices/:serial/slots/:slotIdx/mass-snap-folder-path", (req: Request, res: Response) => {
-    const serial = req.params.serial as string;
-    const slotIdx = parseMobileSlotIndex(req.params.slotIdx);
-    if (slotIdx === null) { res.status(400).json({ error: "Invalid slot index" }); return; }
-    const requestedSlotId = typeof req.query.slotId === "string" ? req.query.slotId : undefined;
-    const folderPath = typeof req.body?.path === "string" ? req.body.path.trim() : "";
-    if (!folderPath) { res.status(400).json({ error: "Choose a directory before saving it." }); return; }
-
-    const stableSlotId = accountSlotId(serial, slotIdx, requestedSlotId);
-    setMassSnapFolderPath(serial, stableSlotId, folderPath);
-    try {
-      const cfg = loadInstanceConfigs();
-      const stableKey = slotAutomationKey(serial, slotIdx, requestedSlotId);
-      const existing = (cfg[serial]?.slotAutomation?.[stableKey]
-        ?? cfg[serial]?.slotAutomation?.[String(slotIdx)]
-        ?? {}) as Partial<AutomationSettings>;
-      const existingTools = existing.snapchatTools && typeof existing.snapchatTools === "object"
-        ? existing.snapchatTools as Partial<SnapchatToolSettings>
-        : {};
-      const existingMassSnap = existingTools.massSnap && typeof existingTools.massSnap === "object"
-        ? existingTools.massSnap
-        : {};
-      cfg[serial] = {
-        ...cfg[serial],
-        slotAutomation: {
-          ...cfg[serial]?.slotAutomation,
-          [stableKey]: {
-            ...existing,
-            snapchatTools: {
-              ...existingTools,
-              massSnap: { ...existingMassSnap, directoryPath: folderPath },
-            } as SnapchatToolSettings,
-          } as AutomationSettings,
-        },
-      };
-      saveInstanceConfigs(cfg);
-    } catch {
-      res.status(500).json({ error: "The Mass Snap directory could not be saved." });
-      return;
-    }
-    res.json({ ok: true });
-  });
-
   app.get("/api/mobile/devices/:serial/slots/:slotIdx/post-story-folder-path", (req: Request, res: Response) => {
     const serial = req.params.serial as string;
     const slotIdx = parseInt(req.params.slotIdx, 10);
@@ -8913,7 +8888,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         toolId: 0,
         action: "tool_start",
         targetUsername: resolvedSlotUsername,
-        detail: "Cycle Started, Farming Aura",
+        detail: "Farming Aura",
         result: "ok",
         sourceValue: `${serial}:${slotIdx}`,
         sourceType: "phone",

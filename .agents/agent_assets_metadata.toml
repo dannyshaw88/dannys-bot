@@ -1415,3 +1415,31 @@ mtime_ms = 1798330902651
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/69629816-2cc6-4376-9be9-fea5af4cac3b/3ef91d37-eada-4bfb-9fe1-7d801b1b398f"
 storage_version_token = "1798330918009674"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ITZ2TTR06rugVyEPyNhdM"
+uri = "file://generated-artifacts/mirror-h264-fallback-20261227.zip"
+type = "unspecified"
+title = "Mirror recovery hotfix"
+description = "Windows API bundle that stops repeated header-only H.264 restarts and switches to PNG screenshots."
+logical_id = "4ad61102-3c61-4673-b639-3f5a40b4181f"
+content_hash = "sha256:526b96083b7461776b4eb3f39f8173f6276b647b8763169fc960341a04e3752f"
+size = 2091328
+mtime_ms = 1798370989539
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/4ad61102-3c61-4673-b639-3f5a40b4181f/89c5c0d3-bad0-4a9a-9a13-ef45f8d81a72"
+storage_version_token = "1798371041128140"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "MxzRTVF0caelIlXO7atPi"
+uri = "file://generated-artifacts/mass-snap-camera-wait-hotfix-20261227.zip"
+type = "unspecified"
+title = "Mass Snap camera wait hotfix"
+description = "Updated Windows API bundle with the exact five-second pause after Snapchat camera capture before enabled calibrated editor controls."
+logical_id = "d259277a-4b00-4a9c-9092-87b90eaab48d"
+content_hash = "sha256:4fc774bcf7003304480dd1dae362f6a7ea343e9bb3426cd34fa9c658779d42cb"
+size = 2091359
+mtime_ms = 1798371178619
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d259277a-4b00-4a9c-9092-87b90eaab48d/d9f26b42-2904-4170-8bcb-cf0fda3cb414"
+storage_version_token = "1798371193179785"
+content_type = "application/octet-stream"

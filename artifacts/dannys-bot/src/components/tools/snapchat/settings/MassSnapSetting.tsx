@@ -1,33 +1,30 @@
-import { useId, useState } from "react";
-import { ChevronDown, FolderOpen } from "lucide-react";
+import { useId } from "react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { MassSnapSettings } from "@/pages/snapchatSettings/massSnap";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
+import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 
 type MassSnapSettingProps = {
   value: MassSnapSettings;
   loading: boolean;
-  phoneSerial?: string;
   slotIdx?: number;
-  slotId?: string;
   onUpdate: (patch: Partial<MassSnapSettings>) => void;
 };
 
 export function MassSnapSetting({
   value,
   loading,
-  phoneSerial,
   slotIdx,
-  slotId,
   onUpdate,
 }: MassSnapSettingProps) {
   const captionFieldId = `mass-snap-caption-${slotIdx ?? 0}`;
   const linkDragFieldId = `mass-snap-link-drag-${slotIdx ?? 0}`;
   const advancedOptionsId = useId();
-  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useToolSettingsExpansion("mass-snap:advanced");
 
   return (
     <ToolSettingFrame
@@ -114,52 +111,6 @@ export function MassSnapSetting({
       }
     >
       <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="h-7 w-7"
-          aria-label="Choose Mass Snap folder"
-          title="Choose upload folder"
-          disabled={loading || !(window as any).electronAPI?.openFolderDialog}
-          onClick={async () => {
-            const api = (window as any).electronAPI;
-            if (!api?.openFolderDialog) return;
-            try {
-              const selected = await api.openFolderDialog(value.directoryPath || undefined);
-              if (selected?.canceled || !selected?.folder) return;
-              onUpdate({ directoryPath: selected.folder });
-              if (phoneSerial && slotIdx !== undefined) {
-                const response = await fetch(
-                  `/api/mobile/devices/${encodeURIComponent(phoneSerial)}/slots/${slotIdx}/mass-snap-folder-path${slotId ? `?slotId=${encodeURIComponent(slotId)}` : ""}`,
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ path: selected.folder }),
-                  },
-                );
-                const result = await response.json().catch(() => null);
-                if (!response.ok || !result?.ok) {
-                  throw new Error(result?.error ?? "Could not save the Mass Snap directory.");
-                }
-              }
-            } catch (error) {
-              window.alert(error instanceof Error ? error.message : "Could not open the folder picker.");
-            }
-          }}
-        >
-          <FolderOpen className="h-4 w-4" />
-        </Button>
-        <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={value.selectAtRandom}
-            onChange={event => onUpdate({ selectAtRandom: event.target.checked })}
-            disabled={loading || !value.enabled}
-            className="h-4 w-4 accent-primary"
-          />
-          Select at random
-        </label>
         <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
           <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
             <input

@@ -11554,7 +11554,9 @@ export function Dashboard() {
         kind: "session",
         action: a.action,
         targetUsername: a.targetUsername,
-        detail: normalizeActivityDetail(a.detail),
+        detail: a.sourceType === "phone" && a.action === "tool_start"
+          ? ""
+          : normalizeActivityDetail(a.detail),
         profileLabel: a.profileLabel,
         sourceValue: a.sourceValue,
         sourceType: a.sourceType,
@@ -12061,8 +12063,9 @@ export function Dashboard() {
                           return <td key={col} className="px-3 py-3 text-muted-foreground text-xs font-mono truncate"><span className="flex items-center gap-1 min-w-0"><Clock className="w-3 h-3 shrink-0" /><span className="truncate">{fmtTs(imp.ts)}</span><button onClick={() => { localStorage.setItem("equinox_import_dismissed", String(imp.ts)); setImportDismissed(imp.ts); }} className="ml-auto text-muted-foreground hover:text-foreground transition-colors shrink-0" title="Dismiss"><X className="w-3 h-3" /></button></span></td>;
                         }
                         const style = ACTION_STYLES[item.action ?? ""] ?? { label: (item.action ?? "event").replace(/_/g, " "), cls: "text-muted-foreground", icon: "·" };
-                        if (col === "account") { const acctDisplay = item.sourceType === "phone" && item.targetUsername ? item.targetUsername : label; const acctHref = item.sourceType === "phone" && item.sourceValue?.includes(":") ? `/mobile/farm/${encodeURIComponent(item.sourceValue.split(":")[0])}?slot=${item.sourceValue.split(":")[1]}` : `/profiles/${item.profileId}?tab=human-session`; return <td key={col} className="px-3 py-3 font-medium truncate"><Link href={acctHref} className="flex items-center gap-1.5 text-foreground hover:text-primary transition-colors group min-w-0"><User className="w-3.5 h-3.5 text-primary shrink-0" /><span className="group-hover:underline underline-offset-2 truncate">{acctDisplay}</span></Link></td>; }
-                        if (col === "event") return <td key={col} className="px-3 py-3 truncate text-center"><span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider truncate inline-flex items-center gap-1 max-w-full ${style.cls}`}><span>{style.label}</span><span className="shrink-0 leading-none">{style.icon}</span></span></td>;
+                        const isPhoneCycleStart = item.sourceType === "phone" && item.action === "tool_start";
+                        if (col === "account") { const phoneUsername = typeof item.targetUsername === "string" ? item.targetUsername.trim().replace(/^@+/, "") : ""; const acctDisplay = item.sourceType === "phone" && phoneUsername ? `@${phoneUsername}` : label; const acctHref = item.sourceType === "phone" && item.sourceValue?.includes(":") ? `/mobile/farm/${encodeURIComponent(item.sourceValue.split(":")[0])}?slot=${item.sourceValue.split(":")[1]}` : `/profiles/${item.profileId}?tab=human-session`; return <td key={col} className="px-3 py-3 font-medium truncate"><Link href={acctHref} className="flex items-center gap-1.5 text-foreground hover:text-primary transition-colors group min-w-0"><User className="w-3.5 h-3.5 text-primary shrink-0" /><span data-testid={`text-dashboard-account-${item.key}`} className="group-hover:underline underline-offset-2 truncate">{acctDisplay}</span></Link></td>; }
+                        if (col === "event") return <td key={col} className="px-3 py-3 truncate text-center"><span data-testid={`status-dashboard-event-${item.key}`} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider truncate inline-flex items-center gap-1 max-w-full ${style.cls}`}><span>{isPhoneCycleStart ? "Farming Aura" : style.label}</span><span className="shrink-0 leading-none">{style.icon}</span></span></td>;
                          if (col === "detail") return <td key={col} className="px-3 py-3 align-middle text-foreground text-xs" title={item.detail || undefined}><span className="flex min-w-0 flex-wrap items-center"><ActivityDetailOverview detail={item.detail} /></span></td>;
                         return <td key={col} className="px-3 py-3 text-foreground text-xs font-mono truncate"><span className="flex items-center gap-1 min-w-0"><Clock className="w-3 h-3 shrink-0" /><span className="truncate">{fmtTs(item.ts)}</span></span></td>;
                       };

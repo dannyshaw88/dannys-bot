@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { ChevronDown, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { UploadVideoSettings } from "@/pages/snapchatSettings/uploadVideo";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
+import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 
 type UploadVideoSettingProps = {
   value: UploadVideoSettings;
@@ -25,7 +26,7 @@ export function UploadVideoSetting({
   const captionFieldId = `upload-video-caption-${slotIdx ?? 0}`;
   const linkDragFieldId = `upload-video-link-drag-${slotIdx ?? 0}`;
   const advancedOptionsId = useId();
-  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useToolSettingsExpansion("upload-video:advanced");
   return (
     <ToolSettingFrame
       title="Upload a Video"

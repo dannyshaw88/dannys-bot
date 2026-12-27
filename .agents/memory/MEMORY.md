@@ -176,4 +176,7 @@
 - [Covered phones overnight](covered-phones-overnight.md) — darkness itself is not the cause; compare uncovered operation because a physical cover may block sensors, touch the screen, or trap heat
 - [Snapchat Discover grid workflow](snapchat-discover-grid.md) — view random large Discover tiles from Stories, back out once per tile, scroll 1–10 times between tiles, and verify the viewer by media-layer id with a bounded wait
 - [Per-device UI hierarchy capture](per-device-ui-hierarchy-capture.md) — coalesce overlapping accessibility dumps per phone because captures share fixed remote and host paths
+- [Mobile tool expansion navigation](mobile-tool-expansion-navigation.md) — keep Snapchat HST settings expanded across account-slot/device arrows; clear them when leaving the device settings area
+- [Phone cycle-start dashboard label](phone-cycle-start-dashboard-label.md) — show the account handle and one “Farming Aura” status, not duplicate start labels
 - [Facebook Group Posts scan and restore point](google-chrome-group-posts.md) — small scrolls and before/after link snapshots prevent skipped posts and missed reply authors
+- [Respect Snapchat's native behavior](snapchat-native-behavior.md) — use actual Snapchat UI behavior and stated requirements; do not add invented Snapchat restrictions

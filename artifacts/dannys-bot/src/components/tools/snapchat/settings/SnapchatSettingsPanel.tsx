@@ -111,9 +111,7 @@ export function SnapchatSettingsPanel({
       <MassSnapSetting
         value={massSnapSettings}
         loading={loading}
-        phoneSerial={phoneSerial}
         slotIdx={slotIdx}
-        slotId={slotId}
         onUpdate={patch => onToolUpdate("massSnap", patch as Record<string, unknown>)}
       />
       <AddFriendsSetting

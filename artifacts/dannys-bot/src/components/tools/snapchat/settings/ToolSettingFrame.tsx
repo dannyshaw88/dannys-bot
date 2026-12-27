@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 
 export type SnapchatCoreToolSettings = {
   enabled: boolean;
@@ -42,7 +43,7 @@ export function ToolSettingFrame({
   childrenChevron,
 }: ToolSettingFrameProps) {
   const disabled = loading || !value.enabled;
-  const [chevronOpen, setChevronOpen] = useState(false);
+  const [chevronOpen, setChevronOpen] = useToolSettingsExpansion(`schedule:${title}`);
   const countValue = (number: number) => countFloor ? Math.max(countFloor, number) : number;
   return (
     <div className="rounded-lg border border-border/70 p-4 space-y-3">

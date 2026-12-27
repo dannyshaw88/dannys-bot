@@ -1,7 +1,7 @@
 import * as android from "../../../androidManager";
 import type { ScreenPixels } from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { center, dump, shortResourceId, tapNode, waitForSnapchatPageSettle } from "../runtime";
+import { center, dump, tapNode, waitForSnapchatPageSettle } from "../runtime";
 import { decodeXmlText } from "../xmlText";
 
 function normalized(value: string): string {
@@ -42,125 +42,6 @@ async function waitForLabel(
     }
   }
   return null;
-}
-
-function cropShapeScore(
-  screen: ScreenPixels,
-  point: { x: number; y: number },
-): number {
-  const template = [
-    "....#...............",
-    "....#...............",
-    "....#...............",
-    "#####...#####.......",
-    "#####...#######.....",
-    "....#.........#.....",
-    "....#.........#.....",
-    "....#.........#.....",
-    "....#.........#.....",
-    "....#.........#.....",
-    "....#.........#.....",
-    "....#...............",
-    "....#...............",
-    "....#...............",
-    "....##############..",
-    "..............#.....",
-    "..............#.....",
-    "..............#.....",
-    "..............#.....",
-    "..............#.....",
-  ];
-  const foreground: Array<{ x: number; y: number }> = [];
-  template.forEach((row, y) => [...row].forEach((value, x) => value === "#" && foreground.push({ x, y })));
-  const readLuma = (x: number, y: number) => {
-    const px = Math.round(x);
-    const py = Math.round(y);
-    if (px < 0 || py < 0 || px >= screen.width || py >= screen.height) return null;
-    const offset = (py * screen.width + px) * screen.channels;
-    const red = screen.pixels[offset] ?? 0;
-    const green = screen.pixels[offset + 1] ?? red;
-    const blue = screen.pixels[offset + 2] ?? red;
-    return (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
-  };
-  let best = -Infinity;
-  for (const scale of [1, 1.4, 1.8, 2.2, 2.6, 3, 3.4, 3.8, 4.2]) {
-    const left = point.x - (template[0].length * scale) / 2;
-    const top = point.y - (template.length * scale) / 2;
-    let foregroundTotal = 0;
-    let edgeTotal = 0;
-    let count = 0;
-    for (const pixel of foreground) {
-      const x = left + (pixel.x + 0.5) * scale;
-      const y = top + (pixel.y + 0.5) * scale;
-      const value = readLuma(x, y);
-      if (value === null) continue;
-      foregroundTotal += value;
-      count++;
-      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
-        const surrounding = readLuma(x + dx * scale, y + dy * scale);
-        if (surrounding !== null) edgeTotal += value - surrounding;
-      }
-    }
-    if (count) best = Math.max(best, foregroundTotal / count * 0.35 + edgeTotal / (count * 4) * 0.65);
-  }
-  return best;
-}
-
-async function cropSnapImage(context: SnapchatContext): Promise<boolean> {
-  const screen = android.getScreenSize(context.serial);
-  let state = await dump(context.serial);
-  let crop = state.nodes.find(node => /crop/i.test(`${node.text} ${node.desc} ${node.resourceId}`));
-  if (!crop) {
-    const more = state.nodes.find(node =>
-      shortResourceId(node) === "more" ||
-      /^(?:more tools|show more tools)$/i.test((node.text || node.desc).trim()),
-    );
-    if (!more) {
-      context.onLog("Mass Snap stopped: the image editor did not expose its live More control.");
-      return false;
-    }
-    if (!await tapNode(context, more, "expand Mass Snap image-editor tools", 600, true)) return false;
-    state = await dump(context.serial);
-    for (let attempt = 0; attempt < 4 && !context.isAborted(); attempt++) {
-      crop = state.nodes.find(node => /crop/i.test(`${node.text} ${node.desc} ${node.resourceId}`));
-      if (crop) break;
-      if (attempt < 3) {
-        await context.sleep(300, "exact");
-        state = await dump(context.serial);
-      }
-    }
-  }
-  if (!crop) {
-    const pixels = await android.captureScreenPixels(context.serial);
-    if (pixels) {
-      const candidates = state.nodes.filter(node => {
-        const width = node.bounds[2] - node.bounds[0];
-        const height = node.bounds[3] - node.bounds[1];
-        const point = center(node);
-        return /(?:View|Image)/i.test(node.className) &&
-          width >= 28 && height >= 28 &&
-          width <= screen.w * 0.22 && height <= screen.h * 0.12 &&
-          point.x >= screen.w * 0.78 &&
-          point.y >= screen.h * 0.08 && point.y <= screen.h * 0.86;
-      });
-      const scored = candidates.map(node => ({ node, score: cropShapeScore(pixels, center(node)) }))
-        .sort((a, b) => b.score - a.score);
-      if (scored[0] && scored[0].score >= 0.18 &&
-          (scored[0].score - (scored[1]?.score ?? Number.NEGATIVE_INFINITY)) >= 0.015) {
-        crop = scored[0].node;
-      }
-    }
-  }
-  if (!crop) {
-    context.onLog("Mass Snap stopped: the live Crop control was not identified; no editor tap was guessed.");
-    return false;
-  }
-  if (!await tapNode(context, crop, "open Mass Snap Crop editor", 600, true)) return false;
-  const zoom = await waitForLabel(context, ["Zoom"]);
-  if (!zoom || !await tapNode(context, zoom.node, "zoom Mass Snap image to fill", 600, true)) return false;
-  const finish = await waitForLabel(context, ["Finish", "Done"]);
-  if (!finish || !await tapNode(context, finish.node, "confirm Mass Snap image crop", 700, true)) return false;
-  return true;
 }
 
 type BlueButtonMatch = { point: { x: number; y: number }; bounds: [number, number, number, number] };
@@ -494,5 +375,3 @@ export async function prepareMassSnapEditor(
   if (options.caption.trim() && !await addMassSnapCaption(context, options.caption, options.addLink)) return false;
   return true;
 }
-
-export { cropSnapImage as applyMassSnapCrop };

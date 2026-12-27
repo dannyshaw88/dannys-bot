@@ -1,6 +1,6 @@
 import * as android from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
-import { applyMassSnapCrop, prepareMassSnapEditor } from "../navigation/massSnapSnapEditor";
+import { prepareMassSnapEditor } from "../navigation/massSnapSnapEditor";
 import {
   MASS_SNAP_MAX_RECIPIENTS,
   selectMassSnapRecipients,
@@ -71,7 +71,9 @@ async function openCamera(context: SnapchatContext): Promise<UiState | null> {
   return null;
 }
 
-async function openMemories(context: SnapchatContext, state: UiState): Promise<boolean> {
+async function captureMassSnapPhoto(context: SnapchatContext): Promise<boolean> {
+  const state = await openCamera(context);
+  if (!state) return false;
   const shutter = state.nodes.find(node =>
     shortResourceId(node) === "camera_capture_button" &&
     node.desc.trim().toLowerCase() === "camera capture",
@@ -80,86 +82,14 @@ async function openMemories(context: SnapchatContext, state: UiState): Promise<b
     context.onLog("Mass Snap stopped: the live Camera shutter was not exposed.");
     return false;
   }
-  const memories = state.nodes.find(node => {
-    const label = node.desc.trim().toLowerCase();
-    const matches = shortResourceId(node) === "ngs_memories_icon" || label === "memories";
-    return matches &&
-      node.bounds[2] > node.bounds[0] &&
-      node.bounds[3] > node.bounds[1] &&
-      node.bounds[2] < shutter.bounds[0] &&
-      center(node).y >= shutter.bounds[1] &&
-      center(node).y <= shutter.bounds[3];
-  });
-  if (!memories) {
-    context.onLog("Mass Snap stopped: the live Memories icon left of the shutter was not found.");
+  if (!await tapNode(context, shutter, "take a Mass Snap photo with Snapchat Camera", 0, true, "Snapchat photo editor")) {
     return false;
   }
-  if (!await tapNode(context, memories, "open Snapchat Memories for Mass Snap", 0, true, "Snapchat Memories")) {
-    return false;
-  }
-  await waitForSnapchatPageSettle(context, "Mass Snap Memories");
+  context.onLog("Mass Snap: took a photo using Snapchat's live Camera.");
+  await context.sleep(5_000, "exact");
+  if (context.isAborted()) return false;
+  context.onLog("Mass Snap: waited 5 seconds after capture before using the enabled editor control.");
   return true;
-}
-
-const MEDIA_LABEL_EXCLUSION =
-  /^(?:camera roll|memories|snapchat|albums?|for you|my eyes only|stories|flashes|explore|all|select|done|back|close|search|cancel|okay|ok|new snap|camera|edit|share|send to)$/i;
-
-type MediaTile = { node: UiNode; x: number; y: number; width: number; height: number };
-
-function findTopLeftMediaTile(nodes: UiNode[], screenWidth: number, screenHeight: number): MediaTile | undefined {
-  const tiles = nodes.flatMap(node => {
-    const width = node.bounds[2] - node.bounds[0];
-    const height = node.bounds[3] - node.bounds[1];
-    if (width <= 0 || height <= 0 || node.bounds[1] < screenHeight * 0.12) return [];
-    if (MEDIA_LABEL_EXCLUSION.test(`${node.text} ${node.desc}`.trim())) return [];
-    const area = width * height;
-    const screenArea = screenWidth * screenHeight;
-    if (area < screenArea * 0.015 || area > screenArea * 0.4) return [];
-    const ratio = width / height;
-    if (ratio < 0.6 || ratio > 1.7) return [];
-    return [{ node, x: center(node).x, y: center(node).y, width, height }];
-  }).sort((a, b) => a.y - b.y || a.x - b.x);
-  const rows: MediaTile[][] = [];
-  for (const tile of tiles) {
-    const row = rows.find(group =>
-      Math.abs(group[0].y - tile.y) <= Math.min(group[0].height, tile.height) * 0.5,
-    );
-    if (row) row.push(tile);
-    else rows.push([tile]);
-  }
-  for (const row of rows) {
-    if (row.length < 3) continue;
-    row.sort((a, b) => a.x - b.x);
-    const areas = row.map(tile => tile.width * tile.height);
-    if (Math.max(...areas) > Math.min(...areas) * 2.5) continue;
-    return row[0];
-  }
-  return undefined;
-}
-
-async function selectImage(context: SnapchatContext): Promise<boolean> {
-  let state = await dump(context.serial);
-  const cameraRoll = findLabeledControl(state.nodes, "Camera Roll");
-  if (!cameraRoll || !await tapNode(context, cameraRoll, "open Camera Roll for Mass Snap", 0, true, "Snapchat Camera Roll")) {
-    context.onLog("Mass Snap stopped: the live Camera Roll tab was not available.");
-    return false;
-  }
-  await waitForSnapchatPageSettle(context, "Mass Snap Camera Roll");
-  state = await dump(context.serial);
-  const { w, h } = await android.getScreenSizeAsync(context.serial);
-  const tile = findTopLeftMediaTile(state.nodes, w, h);
-  if (!tile) {
-    context.onLog(`Mass Snap stopped: no confirmed Camera Roll thumbnail grid was visible on ${w}×${h}.`);
-    return false;
-  }
-  context.onLog(
-    `Mass Snap: selecting the top-left live Camera Roll tile at (${tile.x},${tile.y}) ` +
-    `from its aligned thumbnail row; bounds=[${tile.node.bounds.join(",")}].`,
-  );
-  if (!await tapNode(context, tile.node, "select the top-left Mass Snap Camera Roll image", 0, true, "Snapchat image editor")) {
-    return false;
-  }
-  return applyMassSnapCrop(context);
 }
 
 async function openSendTo(context: SnapchatContext, options: {
@@ -168,7 +98,6 @@ async function openSendTo(context: SnapchatContext, options: {
   linkCardDragPixels: number | null;
   caption: string;
 }): Promise<boolean> {
-  await waitForSnapchatPageSettle(context, "Mass Snap image editor after crop");
   let state = await dump(context.serial);
   if (!findLabeledControl(state.nodes, "Send To")) {
     context.onLog("Mass Snap stopped: the image editor did not expose its live Send To control.");
@@ -219,7 +148,7 @@ async function returnFromSentMassSnap(context: SnapchatContext, terminalLabelRea
 
 export async function runMassSnap(context: SnapchatContext): Promise<MassSnapResult> {
   const settings = context.tools.massSnap;
-  if (!settings.enabled || !settings.directoryPath.trim()) return "not-started";
+  if (!settings.enabled) return "not-started";
   if (settings.addLink && !settings.linkUrl.trim()) {
     context.onLog("Mass Snap skipped: Add a link is enabled but its URL is empty.");
     return "not-started";
@@ -244,7 +173,7 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
   let sent = 0;
   let failed = false;
   context.onLog(
-    `Mass Snap: preparing ${requested} Snap(s); recipient selection sends up to 200 people per batch, continues through the live list, stops at (Me)/My AI, and caps at ${MASS_SNAP_MAX_RECIPIENTS}.`,
+    `Mass Snap: preparing ${requested} camera photo(s); 200 is the per-send batch size, not the total. Selection continues through the live list to (Me)/My AI, with the existing ${MASS_SNAP_MAX_RECIPIENTS}-recipient ceiling.`,
   );
   try {
     for (let index = 0; index < requested; index++) {
@@ -252,7 +181,7 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
       if (settings.maxMassSnapsEnabled) {
         const day = dailyMassSnapState(context);
         if (day.limit !== null && day.count >= day.limit) {
-          context.onLog(`Mass Snap stopped at today's maximum (${day.count}/${day.limit}); no additional Snap was staged.`);
+          context.onLog(`Mass Snap stopped at today's maximum (${day.count}/${day.limit}); no additional photo was captured.`);
           break;
         }
       }
@@ -266,42 +195,10 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
           return sent ? "failed" : "not-started";
         }
       }
-      const fileName = await context.pickLocalFolderImage(context.serial, {
-        folderPath: settings.directoryPath,
-        random: settings.selectAtRandom,
-        noRepeat: false,
-        slotIdx: context.slotIdx,
-        onLog: message => context.onLog(message.replace(/^Make a Post:/, "Mass Snap:")),
-      });
-      if (!fileName) {
-        context.onLog("Mass Snap stopped: no image was available in its selected folder.");
-        failed = true;
-        break;
-      }
-      const localFile = context.path.join(settings.directoryPath, fileName);
-      let devicePath = "";
-      let sentThisImage = false;
+      let sentThisSnap = false;
       logAction(context, `Mass Snap ${index + 1}/${requested}`);
       try {
-        context.onLog(`Mass Snap: staging "${fileName}" in the phone gallery.`);
-        devicePath = await android.pushFileToDevice(
-          context.serial,
-          localFile,
-          fileName,
-          true,
-          true,
-          false,
-          (stage, details = {}) => {
-            const summary = Object.entries(details)
-              .filter(([key]) => key !== "serial")
-              .map(([key, value]) => `${key}=${typeof value === "string" ? value.replace(/\s+/g, " ").slice(0, 200) : JSON.stringify(value)}`)
-              .join(" ");
-            context.onLog(`Mass Snap media staging: ${stage}${summary ? ` ${summary}` : ""}`);
-          },
-        );
-        await context.sleep(1_000, "exact");
-        const camera = await openCamera(context);
-        if (!camera || !await openMemories(context, camera) || !await selectImage(context)) {
+        if (!await captureMassSnapPhoto(context)) {
           failed = true;
           break;
         }
@@ -316,7 +213,7 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
         }
         const recipients = await sendMassSnapToRecipients(context);
         if (recipients.submittedAny) {
-          sentThisImage = true;
+          sentThisSnap = true;
           sent++;
           const dailyState = dailyMassSnapState(context, true);
           if (settings.maxMassSnapsEnabled) {
@@ -326,7 +223,7 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
           }
           context.onMetric?.("snapchat_uploads");
           context.onMetric?.("snapchat_mass_snaps");
-          context.onLog(`Mass Snap: submitted "${fileName}" to the confirmed recipient batch(es).`);
+          context.onLog("Mass Snap: submitted the camera-captured photo to the confirmed recipient batch(es).");
         }
         if (!recipients.success) {
           if (recipients.submittedAny) {
@@ -343,26 +240,17 @@ export async function runMassSnap(context: SnapchatContext): Promise<MassSnapRes
         await waitForSnapchatPageSettle(context, "Mass Snap sent");
         await returnFromSentMassSnap(context, recipients.terminalLabelReached);
       } catch (error) {
-        context.onLog(`Mass Snap stopped: ${error instanceof Error ? error.message : "image staging or sending failed"}.`);
+        context.onLog(`Mass Snap stopped: ${error instanceof Error ? error.message : "camera capture or sending failed"}.`);
         failed = true;
-        break;
       } finally {
-        logAction(context, sentThisImage
+        logAction(context, sentThisSnap
           ? `1 Mass Snap sent (${index + 1}/${requested})`
-          : "0 Mass Snaps sent; this image was not submitted");
-        if (devicePath) {
-          try {
-            await android.removeDeviceFileStrict(context.serial, devicePath);
-            context.onLog("Mass Snap: deleted the staged phone image; the local PC file was kept.");
-          } catch (error) {
-            context.onLog(`Mass Snap: could not delete the staged phone image (${error instanceof Error ? error.message : "unknown error"}).`);
-          }
-        }
+          : "0 Mass Snaps sent; this camera photo was not submitted");
       }
       if (failed || context.isAborted()) break;
     }
   } catch (error) {
-    context.onLog(`Mass Snap stopped: ${error instanceof Error ? error.message : "image selection failed"}.`);
+    context.onLog(`Mass Snap stopped: ${error instanceof Error ? error.message : "the camera capture failed"}.`);
     failed = true;
   }
   context.onLog(`Mass Snap: ${sent}/${requested} Snap(s) submitted.`);

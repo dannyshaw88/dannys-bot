@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { ChevronDown, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { UploadSnapSettings } from "@/pages/snapchatSettings/uploadSnap";
 import { ToolSettingFrame } from "./ToolSettingFrame";
 import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
+import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 
 type UploadSnapSettingProps = {
   value: UploadSnapSettings;
@@ -19,7 +20,7 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
   const captionFieldId = `upload-snap-caption-${slotIdx ?? 0}`;
   const linkDragFieldId = `upload-snap-link-drag-${slotIdx ?? 0}`;
   const advancedOptionsId = useId();
-  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useToolSettingsExpansion("upload-snap:advanced");
   return (
     <ToolSettingFrame
       title="Upload a Snap"

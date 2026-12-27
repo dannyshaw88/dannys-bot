@@ -91,6 +91,12 @@ try {
   assert.equal(defaults.maxMassSnapsEnabled, false);
   assert.equal(defaults.maxMassSnapsMin, 1);
   assert.equal(defaults.maxMassSnapsMax, 2);
+  const legacyMediaSettings = schemaModule.massSnapSettingsSchema.parse({
+    directoryPath: "C:\\old-snap-folder",
+    selectAtRandom: true,
+  });
+  assert.equal("directoryPath" in legacyMediaSettings, false, "legacy Mass Snap folder paths are no longer part of settings");
+  assert.equal("selectAtRandom" in legacyMediaSettings, false, "legacy random-gallery setting is no longer part of settings");
 
   const toolSource = await fs.readFile(
     path.join(apiRoot, "src/mobile/hst/snapchat/tools/massSnap.ts"),

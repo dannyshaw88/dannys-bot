@@ -100,12 +100,20 @@ function buildLabel(
   const detail = normalizeActivityDetail(latest.detail) ?? "";
   // Phone farm event — profileId may be 0 if the slot has no linked EB profile
   if (latest.sourceType === "phone") {
-    const account = latest.targetUsername ? `@${latest.targetUsername}` : "Phone Farm";
+    const username = typeof latest.targetUsername === "string"
+      ? latest.targetUsername.trim().replace(/^@+/, "")
+      : "";
+    const account = username ? `@${username}` : "Phone Farm";
+    const phoneCycleStart = latest.action === "tool_start";
     const actionPart = formatActionPart(latest.action, latest.targetUsername ? `@${latest.targetUsername}` : "", detail);
     return (
       <>
-        <span>{account}</span>
-        {detail ? <ActivityDetailOverview detail={detail} /> : <span>{actionPart}</span>}
+        <span data-testid="text-phone-account">{account}</span>
+        {phoneCycleStart
+          ? <span data-testid="status-phone-cycle-start">Farming Aura</span>
+          : detail
+            ? <ActivityDetailOverview detail={detail} />
+            : <span>{actionPart}</span>}
       </>
     );
   }

@@ -56,6 +56,10 @@ import { SnapchatTrustScoreLabelBadge, type SnapchatTrustScoreLabel } from "@/co
 import { MobilePhoneApps, MobilePhoneAppsPanel, DeviceQuickControls, type MobilePhoneAppsPanelHandle } from "@/pages/MobilePhoneApps";
 import { SnapchatSettingsPanel } from "@/components/tools/snapchat/settings/SnapchatSettingsPanel";
 import {
+  ToolSettingsExpansionContext,
+  type ToolSettingsExpansionContextValue,
+} from "@/components/tools/snapchat/settings/ToolSettingsExpansionContext";
+import {
   formatSnapchatClockInput,
   getSnapchatClockInputCaret,
   getSnapchatRunWindowStatus,
@@ -6688,8 +6692,6 @@ const SNAPCHAT_COPY_OPTIONS = [
     { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Amount", fields: ["min", "max"] },
-    { key: "directory", label: "Directory", fields: ["directoryPath"] },
-    { key: "selectAtRandom", label: "Select at random", fields: ["selectAtRandom"] },
     { key: "maxMassSnaps", label: "Max Mass Snaps / Day", fields: ["maxMassSnapsEnabled", "maxMassSnapsMin", "maxMassSnapsMax"] },
     { key: "addLink", label: "Add a link", fields: ["addLink"] },
     { key: "linkUrl", label: "Link URL", fields: ["linkUrl"] },
@@ -14179,6 +14181,32 @@ export function MobilePage() {
     return () => ro.disconnect();
   }, [paneEl]);
   const [activeTab, setActiveTab] = useState<MobileTab>("account");
+  const [expandedSnapchatSettings, setExpandedSnapchatSettings] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const setExpandedSnapchatSetting = useCallback<ToolSettingsExpansionContextValue["setExpandedKey"]>(
+    (key, next) => {
+      setExpandedSnapchatSettings(current => {
+        const wasExpanded = current.has(key);
+        const shouldExpand = typeof next === "function" ? next(wasExpanded) : next;
+        if (shouldExpand === wasExpanded) return current;
+        const updated = new Set(current);
+        if (shouldExpand) updated.add(key);
+        else updated.delete(key);
+        return updated;
+      });
+    },
+    [],
+  );
+  const snapchatSettingExpansionContext = useMemo<ToolSettingsExpansionContextValue>(() => ({
+    expandedKeys: expandedSnapchatSettings,
+    setExpandedKey: setExpandedSnapchatSetting,
+  }), [expandedSnapchatSettings, setExpandedSnapchatSetting]);
+  useEffect(() => {
+    if (!targetSerial || activeTab !== "account") {
+      setExpandedSnapchatSettings(current => current.size ? new Set() : current);
+    }
+  }, [targetSerial, activeTab]);
 
   // Metrics stays overview-only. The per-device Action Log is available from
   // the Log quick button beside Airplane in the device toolbar.
@@ -14507,6 +14535,7 @@ export function MobilePage() {
   const slotNum = farmSlotIndex ?? (targetSerial ? allPhones.findIndex(p => p.serial === targetSerial) + 1 || null : null);
 
   return (
+    <ToolSettingsExpansionContext.Provider value={snapchatSettingExpansionContext}>
     <AppCloseGestureRecorderProvider>
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar />
@@ -14840,5 +14869,6 @@ export function MobilePage() {
       </main>
     </div>
     </AppCloseGestureRecorderProvider>
+    </ToolSettingsExpansionContext.Provider>
   );
 }

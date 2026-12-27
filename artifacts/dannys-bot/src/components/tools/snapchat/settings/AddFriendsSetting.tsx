@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useId, useRef, useState } from "react";
 import { ChevronDown, FileText, Upload } from "lucide-react";
 import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
+import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 
 type AddFriendsSettingProps = {
   value: AddFriendsSettings;
@@ -17,7 +18,7 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
   const fileInputRef = useRef<HTMLInputElement>(null);
   const onlyFileInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
-  const [showAdditionalOptions, setShowAdditionalOptions] = useState(false);
+  const [showAdditionalOptions, setShowAdditionalOptions] = useToolSettingsExpansion("add-friends:advanced");
   const additionalOptionsId = useId();
   const additionalOptionsTestId = additionalOptionsId.replace(/:/g, "");
   const avoidWords = typeof value.avoidUsersContainingWords === "string" ? value.avoidUsersContainingWords : "";
