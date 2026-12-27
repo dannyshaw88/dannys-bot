@@ -3051,12 +3051,24 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           });
         } catch (error: any) {
           // pkill's non-zero exit is expected when no stale screenrecord exists.
-          mirrorDiagnostic(serial, "stale screenrecord cleanup command returned an error", {
-            elapsedMs: elapsed(),
-            durationMs: Date.now() - staleCleanupStartedAt,
-            error: error?.message ?? String(error),
-            stderr: String(error?.stderr ?? "").trim().slice(0, 300),
-          });
+          const stderr = String(error?.stderr ?? "").trim().slice(0, 300);
+          const noMatchingProcess = error?.code === 1 && !stderr;
+          mirrorDiagnostic(
+            serial,
+            noMatchingProcess
+              ? "no stale screenrecord process found"
+              : "stale screenrecord cleanup command failed",
+            {
+              elapsedMs: elapsed(),
+              durationMs: Date.now() - staleCleanupStartedAt,
+              ...(noMatchingProcess
+                ? {}
+                : {
+                    error: error?.message ?? String(error),
+                    stderr,
+                  }),
+            },
+          );
         }
       }
       videoSessionActive.add(serial);

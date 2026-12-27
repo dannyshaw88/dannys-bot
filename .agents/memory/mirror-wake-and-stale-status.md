@@ -26,3 +26,9 @@ When a user selects a Farm device, keep its mirror session open until the user c
 **Why:** The user explicitly wants the selected mirror to stay active until closed and does not want frame-gap checks to show errors or force a transport switch.
 
 **How to apply:** Remove the decoded-frame health timer and any server action triggered solely by that client status. Keep explicit close behavior; do not infer phone sleep or wake the device from missing frames.
+
+On WebCodecs-capable clients, open H.264 as the first stream. Do not serialize an initial PNG preview before H.264; retain PNG only for unsupported WebCodecs or a real H.264 fallback. Do not close the client socket solely because no initial binary frame arrived within a fixed timeout.
+
+**Why:** The PNG bootstrap added a screenshot wait and a second WebSocket startup before the live stream, delaying the first H.264 frame. A client-side no-bytes timeout also interrupted the selected mirror while the phone or encoder was still waking.
+
+**How to apply:** Start H.264 on initial connect; keep the server's device wake, screen-timeout protection, stale encoder cleanup, and capture recovery behavior. Avoid browser-side fixed startup deadlines that close an otherwise open mirror session.
