@@ -126,13 +126,13 @@ export function ToolSettingFrame({
           </div>
         </div>
       )}
-      {childrenBelow}
       {childrenChevron && chevronOpen && (
         <div className="flex min-w-0 items-center gap-2">
           <div className="w-[155px] shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1 overflow-x-auto">{childrenChevron}</div>
         </div>
       )}
+      {childrenBelow}
     </div>
   );
 }
