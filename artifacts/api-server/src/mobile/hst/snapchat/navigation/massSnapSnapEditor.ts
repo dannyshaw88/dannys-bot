@@ -209,9 +209,9 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
   try {
     await android.tapCalibratedNavigationControl(
       context.serial,
-      "snapchatUploadSnapClickPaperclip",
+      "snapchatClickPaperclip",
       message => context.onLog(`Mass Snap: ${message}`),
-      "Snapchat: tap the Mass Snap calibrated Paperclip control",
+      "Snapchat: tap the video-calibrated Paperclip position for Mass Snap",
     );
   } catch (error) {
     context.onLog(`Mass Snap stopped: the Paperclip calibration was unavailable (${error instanceof Error ? error.message : String(error)}).`);

@@ -1527,3 +1527,17 @@ mtime_ms = 1798402569273
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/441d6fa5-9881-4495-9dc1-4279f26b4c0b/5d468a49-c0d8-492b-bae2-4543b8eba447"
 storage_version_token = "1798402576754906"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Fi4P3NuunKwcAY9L20mWK"
+uri = "file://generated-artifacts/aura-farming-mass-snap-paperclip-calibration-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap Paperclip fix hotpatch"
+description = "API-only patch makes Mass Snap use the Video Paperclip calibration instead of the Upload a Snap post-Crop position."
+logical_id = "88a90ea6-96c2-484c-b4da-6c8f9bd03d46"
+content_hash = "sha256:61541751fd293e91d3471bca73d9d319f426e970c2e5529bf78b4858b1539aae"
+size = 2093605
+mtime_ms = 1798403394911
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/88a90ea6-96c2-484c-b4da-6c8f9bd03d46/8f777707-53d5-4087-ac4d-d674b33ded1f"
+storage_version_token = "1798403411879740"
+content_type = "application/octet-stream"

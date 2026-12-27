@@ -522,6 +522,14 @@ try {
     "the capture step does not add a second randomized page-settle delay");
   assert.doesNotMatch(massSnapSource, /directoryPath|selectAtRandom|pickLocalFolderImage|pushFileToDevice|Camera Roll/,
     "Mass Snap no longer imports or selects gallery media");
+  const massSnapEditorSource = await fs.readFile(
+    path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapSnapEditor.ts"),
+    "utf8",
+  );
+  assert.match(massSnapEditorSource, /"snapchatClickPaperclip"/,
+    "Mass Snap uses the same Paperclip calibration position as Upload a Video");
+  assert.doesNotMatch(massSnapEditorSource, /"snapchatUploadSnapClickPaperclip"/,
+    "Mass Snap does not reuse Upload a Snap's post-Crop Paperclip point");
   const massSnapSettingSource = await fs.readFile(
     path.join(workspaceRoot, "artifacts/dannys-bot/src/components/tools/snapchat/settings/MassSnapSetting.tsx"),
     "utf8",
