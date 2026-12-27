@@ -9,6 +9,17 @@ export const SNAPCHAT_WEEKDAYS = [
 ] as const;
 
 export type SnapchatWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export const SNAPCHAT_WEEKLY_TOOL_KEYS = [
+  "uploadSnap",
+  "uploadVideo",
+  "addFriends",
+  "massSnap",
+  "replyUnreadChats",
+  "viewStories",
+  "viewDiscover",
+  "viewSnaps",
+] as const;
+export type SnapchatWeeklyToolKey = typeof SNAPCHAT_WEEKLY_TOOL_KEYS[number];
 
 export type SnapchatWeeklyScheduleSettings = {
   daysOfWeek?: number[];
@@ -50,7 +61,7 @@ function seededRandom(seed: number): () => number {
 
 export function getWeeklyScheduledDays(
   settings: SnapchatWeeklyScheduleSettings,
-  toolKey: "addFriends" | "massSnap",
+  toolKey: SnapchatWeeklyToolKey,
   slotIdentity: string,
   now = new Date(),
 ): SnapchatWeekday[] {
@@ -80,7 +91,7 @@ export function getWeeklyScheduledDays(
 
 export function getSnapchatCopySchedule(
   settings: SnapchatWeeklyScheduleSettings,
-  toolKey: "addFriends" | "massSnap",
+  toolKey: SnapchatWeeklyToolKey,
   targetSlotIdentity: string,
   now = new Date(),
 ): SnapchatWeeklyScheduleSettings {
@@ -92,7 +103,7 @@ export function getSnapchatCopySchedule(
 
 export function isSnapchatToolScheduledToday(
   settings: SnapchatWeeklyScheduleSettings,
-  toolKey: "addFriends" | "massSnap",
+  toolKey: SnapchatWeeklyToolKey,
   slotIdentity: string,
   now = new Date(),
 ): boolean {

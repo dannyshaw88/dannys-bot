@@ -1,5 +1,7 @@
 export type ViewStoriesSettings = {
   enabled: boolean;
+  daysOfWeek: number[];
+  randomizeDays: boolean;
   min: number;
   max: number;
   activatePctMin: number;
@@ -12,6 +14,8 @@ export type ViewStoriesSettings = {
 
 export const viewStoriesSettingsDefault: ViewStoriesSettings = {
   enabled: false,
+  daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+  randomizeDays: false,
   min: 1,
   max: 3,
   activatePctMin: 100,

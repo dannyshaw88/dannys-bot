@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { UploadSnapSettings } from "@/pages/snapchatSettings/uploadSnap";
 import { ToolSettingFrame } from "./ToolSettingFrame";
+import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
 
 type UploadSnapSettingProps = {
   value: UploadSnapSettings;
@@ -29,6 +30,13 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
       onUpdate={onUpdate}
       childrenBelow={
         <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
+          <WeeklyDaySchedule
+            daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
+            disabled={loading || !value.enabled}
+            testId="upload-snap"
+            onChange={onUpdate}
+          />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-1">
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
               <input

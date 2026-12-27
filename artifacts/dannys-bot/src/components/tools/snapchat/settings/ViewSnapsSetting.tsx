@@ -1,6 +1,7 @@
 import { NumberRangeFields } from "./NumberRangeFields";
 import type { ViewSnapsSettings } from "@/pages/snapchatSettings/viewSnaps";
 import { ToolSettingFrame } from "./ToolSettingFrame";
+import { WeeklyDayScheduleDetails } from "./WeeklyDayScheduleDetails";
 
 type ViewSnapsSettingProps = {
   value: ViewSnapsSettings;
@@ -17,6 +18,15 @@ export function ViewSnapsSetting({ value, loading, onUpdate }: ViewSnapsSettingP
       value={value}
       loading={loading}
       onUpdate={onUpdate}
+      childrenBelow={
+        <WeeklyDayScheduleDetails
+          daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
+          disabled={loading || !value.enabled}
+          testId="view-snaps"
+          onChange={onUpdate}
+        />
+      }
     >
       <NumberRangeFields
         label="Seconds"

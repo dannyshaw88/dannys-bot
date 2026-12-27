@@ -62,7 +62,10 @@ import {
   type SnapchatToolSettings,
 } from "../mobile/hst/settings/snapchat";
 import { getSnapchatRunWindowStatus } from "../mobile/hst/snapchatRunWindow";
-import { getSnapchatCopySchedule } from "../mobile/hst/snapchat/weeklySchedule";
+import {
+  getSnapchatCopySchedule,
+  SNAPCHAT_WEEKLY_TOOL_KEYS,
+} from "../mobile/hst/snapchat/weeklySchedule";
 import { formatCooldownTime } from "../mobile/hst/snapchat/navigation/handleFriendRequestCooldown";
 import { runVisitOwnProfile as runVisitOwnProfileOperation } from "../mobile/hst/operations/visitOwnProfile";
 import { runVisitSaved as runVisitSavedOperation } from "../mobile/hst/operations/visitSaved";
@@ -4762,7 +4765,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         // slot now and persisted, using the same week/slot key as the runner.
         if (body.trustScoreCopy === true) {
           const targetSlotIdentity = accountSlotId(serial, slotIdx, requestedSlotId);
-          for (const toolKey of ["addFriends", "massSnap"] as const) {
+          for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
             const copiedTool = incomingTools[toolKey];
             if (
               !copiedTool ||

@@ -1,6 +1,7 @@
 import type { ViewDiscoverSettings } from "@/pages/snapchatSettings/viewDiscover";
 import { NumberRangeFields } from "./NumberRangeFields";
 import { ToolSettingFrame } from "./ToolSettingFrame";
+import { WeeklyDayScheduleDetails } from "./WeeklyDayScheduleDetails";
 
 type ViewDiscoverSettingProps = {
   value: ViewDiscoverSettings;
@@ -18,6 +19,15 @@ export function ViewDiscoverSetting({ value, loading, onUpdate }: ViewDiscoverSe
       value={value}
       loading={loading}
       onUpdate={onUpdate}
+      childrenBelow={
+        <WeeklyDayScheduleDetails
+          daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
+          disabled={disabled}
+          testId="view-discover"
+          onChange={onUpdate}
+        />
+      }
     >
       <NumberRangeFields
         label="Like %"

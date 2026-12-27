@@ -1,6 +1,7 @@
 import { NumberRangeFields } from "./NumberRangeFields";
 import type { ViewStoriesSettings } from "@/pages/snapchatSettings/viewStories";
 import { ToolSettingFrame } from "./ToolSettingFrame";
+import { WeeklyDayScheduleDetails } from "./WeeklyDayScheduleDetails";
 
 type ViewSpotlightsSettingProps = {
   value: ViewStoriesSettings;
@@ -18,6 +19,15 @@ export function ViewSpotlightsSetting({ value, loading, onUpdate }: ViewSpotligh
       value={value}
       loading={loading}
       onUpdate={onUpdate}
+      childrenBelow={
+        <WeeklyDayScheduleDetails
+          daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
+          disabled={disabled}
+          testId="view-spotlights"
+          onChange={onUpdate}
+        />
+      }
     >
       <NumberRangeFields
         label="Like %"

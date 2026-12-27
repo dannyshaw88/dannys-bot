@@ -9,8 +9,8 @@ Each Snapchat Human Session Tool slot may have its own 24-hour PC-local start/en
 
 **How to apply:** Keep the UI timer, background recovery timer, persisted settings schema, and API start gate aligned. Never abort an in-flight cycle solely because the window closes; allow its cleanup path to run, then schedule the next cycle for the next opening. Treat the window as slot-owned in both TrustScore ownership maps and copy it only through Snapchat Step 1 settings.
 
-Add Friends and Mass Snap also have independent weekday schedules. Their optional weekly Randomiser chooses a stable set for the Monday-start PC-local week, with the number of checked weekday boxes setting the weekly run count. Check the schedule immediately before each tool dispatch, not only when building the cycle order.
+Every active Snapchat tool has its own weekday schedule. Its optional weekly Randomiser chooses a stable set for the Monday-start PC-local week, with the number of checked weekday boxes setting the weekly run count. Check the schedule immediately before each tool dispatch, not only when building the cycle order.
 
-**Why:** The user requested seven day checkboxes and a Randomiser for each of these tools, using the local PC clock and the checked-day count.
+**Why:** The user expanded the seven-day checkbox and Randomiser requirement from Add Friends and Mass Snap to every active Snapchat tool, using the local PC clock and checked-day count.
 
-**How to apply:** Preserve all-seven-days defaults for older slots. Keep weekday controls inside each tool's settings chevron. When Copy Settings sends a randomized weekday group, generate and save the target's current-week days from its persistent slot ID, tool, local week, and checked count; this must match what the runner executes and contain exactly that count. Derive a new stable set for each later week.
+**How to apply:** Preserve all-seven-days defaults for older slots. Keep weekday controls inside each tool's settings chevron. When Copy Settings sends a randomized weekday group, generate and save the target's current-week days from its persistent slot ID, tool, local week, and checked count; this must match what the runner executes and contain exactly that count. Derive a new stable set for each later week. Apply the gate immediately before dispatch for every active tool.
