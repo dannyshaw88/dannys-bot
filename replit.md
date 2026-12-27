@@ -30,7 +30,7 @@ Workflows are managed as Replit artifacts (`artifacts/api-server: API Server`, `
 - Validation: Zod (`zod/v4`)
 - Build: esbuild (ESM `.mjs` bundle)
 - Electron: desktop app wrapper in `artifacts/electron/`
-- Android automation: UiAutomator2 for taps, swipes, key events, and text; ADB for transport, setup, discovery, and device management; UIAutomator accessibility tree dumps + scrcpy mirror
+- Android automation: UiAutomator2 for normal taps, swipes, key events, and text; a confirmed-off manual mirror tap may use one direct ADB power wake; ADB otherwise handles transport, setup, discovery, and device management
 
 ---
 
@@ -111,6 +111,13 @@ The code handles all coordinate differences in software — `rescaleForDevice()`
 ---
 
 ## Mobile automation rules (non-negotiable)
+
+### Manual mirror wake exception
+
+When an operator taps the mirror and a fresh `isScreenOn` read confirms the
+phone is off, send one direct USB power key and consume that tap without
+forwarding its coordinates. All normal taps, double-taps, swipes, long-presses,
+and text still go through UiAutomator2; never use ADB for coordinate-based input.
 
 ### Retries are forbidden
 

@@ -5937,6 +5937,40 @@ export async function wakeScreenVerified(
   return { screenOn, powerFallbackUsed: true };
 }
 
+export type MirrorTapWakeResult = {
+  wakeOnly: boolean;
+  screenOn: boolean | null;
+  powerKeySent: boolean;
+};
+
+/**
+ * A tap on a dark mirror is a wake gesture, not a coordinate tap. Send the
+ * power key directly over the selected ADB transport so a cold UiAutomator2
+ * connection does not delay the physical screen. The fresh off-state read
+ * prevents the power key from toggling an already-lit display off.
+ */
+export async function wakeScreenFromMirrorTap(serial: string): Promise<MirrorTapWakeResult> {
+  const screenOnBefore = await isScreenOn(serial);
+  if (screenOnBefore !== false) {
+    return { wakeOnly: false, screenOn: screenOnBefore, powerKeySent: false };
+  }
+
+  const tools = await detectToolsetAsync();
+  const adb = requireTool(tools.adb, "adb");
+  await execFileP(
+    adb,
+    ["-s", serial, "shell", "input", "keyevent", "26"],
+    { encoding: "utf8", timeout: 1500 } as any,
+  );
+  logger.info({
+    serial,
+    screenOnBefore,
+    key: "KEYCODE_POWER",
+    verifiedAfter: false,
+  }, "[mobile-screen-state] mirror tap sent USB power wake");
+  return { wakeOnly: true, screenOn: null, powerKeySent: true };
+}
+
 export type ScreenTimeoutLease = {
   previousTimeoutMs: string;
   changed: boolean;

@@ -1471,3 +1471,17 @@ mtime_ms = 1798383873465
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/bb144a45-ee1b-45ca-a61b-eadc72c13ea2/d96c0c1e-f3eb-4443-8570-95ef2971615b"
 storage_version_token = "1798383882928731"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "B_DpYoXIbk_s-dxKD_q20"
+uri = "file://generated-artifacts/aura-farming-mirror-tap-wake-hotfix.zip"
+type = "unspecified"
+title = "Mirror tap wake hotfix"
+description = "API-only hotfix for the Windows Aura Farming app. A tap on an asleep mirror sends one direct USB power-wake command and is not forwarded as a coordinate tap."
+logical_id = "b54186ff-1370-48cb-8032-0695ea06d7c5"
+content_hash = "sha256:60f16b6932d24feb937858b60672dc8e149afb1a8af100ac229fff9aa0b00363"
+size = 2093032
+mtime_ms = 1798384795106
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b54186ff-1370-48cb-8032-0695ea06d7c5/44499156-19d7-4410-9847-e6bb8967aa1a"
+storage_version_token = "1798384841430011"
+content_type = "application/octet-stream"

@@ -25,7 +25,7 @@
 - [Keep H.264 mirror enabled](mobile-mirror-h264-diagnostics.md) — do not remove the live-video path to work around device failures; add diagnostics to find why it stalls
 - [Mirror wake ordering](mirror-wake-and-stale-status.md) — start H.264 immediately; hold USB-awake only for the open manual mirror and restore the prior setting at close
 - [Scrcpy mirror wire protocol](scrcpy-mirror-protocol.md) — verify control-message layout against the server's decompiled ControlMessageReader
-- [UiAutomator2 input ownership](mobile-manual-vs-automated-input-parity.md) — route all manual and automated phone input through UiAutomator2; keep ADB for transport and management only
+- [UiAutomator2 input ownership](mobile-manual-vs-automated-input-parity.md) — use UiAutomator2 for normal input; a confirmed-off manual mirror tap may send only a direct USB wake key
 - [Mobile tap trace diagnostics](tap-trace-diagnostics.md) — put tap ID, target, actor, caller, and reason in text; exact-input mode does not prove an operator tap
 - [Mobile tab explicit power-on](mobile-tab-explicit-power-on.md) — phone mirror stream must only start on Power button press or automation toggle, never on tab mount alone
 - [Automation-cycle real-phone lifecycle](automation-cycle-lifecycle.md) — cycle power, Instagram, tools, close, and lock; do not toggle airplane mode during HST closing

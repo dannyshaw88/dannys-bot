@@ -11818,10 +11818,30 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     } catch { return noOp; }
   }
 
+  async function wakeMirrorForManualTap(serial: string, res: Response): Promise<boolean> {
+    const wake = await android.wakeScreenFromMirrorTap(serial);
+    if (!wake.wakeOnly) return false;
+    logger.info({
+      serial,
+      screenOnBeforeWake: false,
+      powerKeySent: wake.powerKeySent,
+      coordinateTapSent: false,
+    }, "[mobile-tap] dark-mirror tap sent wake only");
+    sendVideoLog(serial, "[mirror] dark-screen tap sent USB wake only; tap again after the phone lights to interact.");
+    res.json({
+      ok: true,
+      wakeRequested: true,
+      tapSent: false,
+      powerKeySent: wake.powerKeySent,
+    });
+    return true;
+  }
+
   app.post("/api/mobile/devices/:serial/input/tap", async (req: Request, res: Response) => {
     try {
       const input = tapSchema.parse(req.body);
       const serial = p(req, "serial");
+      if (await wakeMirrorForManualTap(serial, res)) return;
       const result = await rescaleForDevice(serial, input.x, input.y, input.videoW, input.videoH);
       // Tag as manual and, when recording, capture the screen state immediately
       // after the tap so the macro export shows what was on screen at each step.
@@ -11959,6 +11979,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     try {
       const input = tapSchema.parse(req.body);
       const serial = p(req, "serial");
+      if (await wakeMirrorForManualTap(serial, res)) return;
       const result = await rescaleForDevice(serial, input.x, input.y, input.videoW, input.videoH);
       await android.doubleTap(serial, result.x, result.y);
       res.json({ ok: true, rescaled: result.rescaled, video: result.video, device: result.device, from: result.from, to: result.to });
