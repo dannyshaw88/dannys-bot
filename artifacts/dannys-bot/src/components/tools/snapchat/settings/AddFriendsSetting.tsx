@@ -266,7 +266,7 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
           <WeeklyDaySchedule
             daysOfWeek={value.daysOfWeek}
             randomizeDays={value.randomizeDays}
-            disabled={loading || !value.enabled}
+            disabled={loading}
             testId="add-friends"
             onChange={onUpdate}
           />

@@ -23,7 +23,7 @@ export function ViewSpotlightsSetting({ value, loading, onUpdate }: ViewSpotligh
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
           randomizeDays={value.randomizeDays}
-          disabled={disabled}
+          disabled={loading}
           testId="view-spotlights"
           className="ml-0"
           onChange={onUpdate}

@@ -32,7 +32,7 @@ export function ReplyUnreadChatsSetting({
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
           randomizeDays={value.randomizeDays}
-          disabled={loading || !value.enabled}
+          disabled={loading}
           testId="reply-unread-chats"
           className="ml-0"
           onChange={onUpdate}

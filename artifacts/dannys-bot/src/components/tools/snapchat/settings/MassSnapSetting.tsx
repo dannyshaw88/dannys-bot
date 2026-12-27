@@ -42,7 +42,7 @@ export function MassSnapSetting({
           <WeeklyDaySchedule
             daysOfWeek={value.daysOfWeek}
             randomizeDays={value.randomizeDays}
-            disabled={loading || !value.enabled}
+            disabled={loading}
             testId="mass-snap"
             onChange={onUpdate}
           />

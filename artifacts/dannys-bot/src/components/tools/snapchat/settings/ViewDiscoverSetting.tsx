@@ -23,7 +23,7 @@ export function ViewDiscoverSetting({ value, loading, onUpdate }: ViewDiscoverSe
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
           randomizeDays={value.randomizeDays}
-          disabled={disabled}
+          disabled={loading}
           testId="view-discover"
           className="ml-0"
           onChange={onUpdate}

@@ -22,7 +22,7 @@ export function ViewSnapsSetting({ value, loading, onUpdate }: ViewSnapsSettingP
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
           randomizeDays={value.randomizeDays}
-          disabled={loading || !value.enabled}
+          disabled={loading}
           testId="view-snaps"
           className="ml-0"
           onChange={onUpdate}
