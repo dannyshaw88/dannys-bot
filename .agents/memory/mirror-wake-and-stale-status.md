@@ -33,6 +33,12 @@ After H.264 has produced a usable frame, do not treat a replacement `screenrecor
 
 **How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame. Never switch the mirror to PNG; close the failed H.264 session and let the client reconnect using H.264.
 
+On the first painted H.264 frame only, sample a small scaled copy of its pixels. If it is almost entirely black, request one in-place H.264 capture refresh; keep the WebSocket open, preserve the last canvas image, and never repeat the refresh for that mirror effect.
+
+**Why:** A device log showed a fast successful decode and canvas paint while the user still saw a black mirror. Transport and decoder success alone did not establish that the captured pixels contained the active screen.
+
+**How to apply:** Keep this as a one-time initial-frame recovery, independent of stream-silence timers. Do not add a periodic black-frame watchdog or switch to PNG.
+
 When a user selects a Farm device, keep its mirror session open until the user closes it. A decoded-frame gap alone must not change the mirror to error or close the H.264 session; leave the last frame displayed while the transport remains active.
 
 **Why:** The user explicitly wants the selected mirror to stay active until closed and does not want frame-gap checks to show errors or force a transport switch.

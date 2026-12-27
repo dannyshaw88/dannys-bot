@@ -568,6 +568,12 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let firstDecodedFrameLogged = false;
     let firstCanvasPaintLogged = false;
     let canvasUnavailableLogged = false;
+    let firstFrameContentChecked = false;
+    let initialBlackFrameRefreshUsed = false;
+    const frameProbeCanvas = document.createElement("canvas");
+    frameProbeCanvas.width = 16;
+    frameProbeCanvas.height = 32;
+    const frameProbeContext = frameProbeCanvas.getContext("2d", { willReadFrequently: true });
 
     const diagnosticSnapshot = () => ({
       transportMode: "h264",
@@ -782,8 +788,58 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           try {
             ctx.drawImage(frame, dx, dy, dw, dh);
             canvasDrawnFrames++;
-      logFirstCanvasPaint(frame.displayWidth, frame.displayHeight);
+            logFirstCanvasPaint(frame.displayWidth, frame.displayHeight);
             setMirrorStatus("live", "decoded frame painted to the mirror");
+
+            // Some devices emit and paint a valid H.264 IDR containing an
+            // almost entirely black transitional surface just after wake.
+            // That frame makes the mirror look "Live" while screenrecord then
+            // stays quiet. Sample only the first painted frame and request one
+            // in-place H.264 refresh if its actual pixels are nearly black.
+            if (!firstFrameContentChecked) {
+              firstFrameContentChecked = true;
+              if (frameProbeContext) {
+                try {
+                  frameProbeContext.drawImage(frame, 0, 0, frameProbeCanvas.width, frameProbeCanvas.height);
+                  const pixels = frameProbeContext.getImageData(
+                    0, 0, frameProbeCanvas.width, frameProbeCanvas.height,
+                  ).data;
+                  let totalLuma = 0;
+                  let nearBlackPixels = 0;
+                  const pixelCount = pixels.length / 4;
+                  for (let i = 0; i < pixels.length; i += 4) {
+                    const r = pixels[i];
+                    const g = pixels[i + 1];
+                    const b = pixels[i + 2];
+                    const luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
+                    totalLuma += luma;
+                    if (Math.max(r, g, b) <= 12) nearBlackPixels++;
+                  }
+                  const meanLuma = totalLuma / pixelCount;
+                  const nearBlackPercent = (nearBlackPixels / pixelCount) * 100;
+                  const nearlyAllBlack = meanLuma <= 4 && nearBlackPercent >= 98;
+                  const frameContent = {
+                    meanLuma: Math.round(meanLuma * 10) / 10,
+                    nearBlackPercent: Math.round(nearBlackPercent * 10) / 10,
+                    nearlyAllBlack,
+                  };
+                  addLog(`[mirror] first-frame pixel sample — ${JSON.stringify(frameContent)}`);
+                  sendClientReport("client-status", {
+                    event: "first-frame-pixel-sample",
+                    ...frameContent,
+                  });
+                  if (nearlyAllBlack && !initialBlackFrameRefreshUsed) {
+                    initialBlackFrameRefreshUsed = true;
+                    addLog("[mirror] first H.264 frame is nearly all black; requesting one in-place capture refresh");
+                    requestVideoResync("initial H.264 frame is nearly all black");
+                  }
+                } catch (error: any) {
+                  addLog(`[mirror] first-frame pixel sample failed: ${error?.message ?? String(error)}`);
+                }
+              } else {
+                addLog("[mirror] first-frame pixel sample unavailable; retaining H.264 stream");
+              }
+            }
           } catch (error: any) {
             decodeErrors++;
             addLog(`[mirror] decoded frame could not be painted to canvas: ${error?.message ?? String(error)}`);

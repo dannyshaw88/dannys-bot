@@ -23,7 +23,7 @@
 - [API Leak Check socks5 geo](api-leak-check-socks5.md) — resolveProxyGeo uses raw TCP HTTP CONNECT (HTTP proxies only); for socks5 fall back to fetching ip-api.com through SocksProxyAgent directly
 - [Mobile mirror notes](additional-memory-pointers.md) — stream decode, wake/standby retry, Farm thumbnail cleanup, and letterbox tap scaling pointers grouped there
 - [Keep H.264 mirror enabled](mobile-mirror-h264-diagnostics.md) — do not remove the live-video path to work around device failures; add diagnostics to find why it stalls
-- [Mirror wake and static-frame handling](mirror-wake-and-stale-status.md) — flush a quiet stream's pending frame and keep the last image visible; wake and hold only for the active mirror
+- [Mirror wake and static-frame handling](mirror-wake-and-stale-status.md) — flush quiet H.264 frames, keep the last image, and allow one refresh for an all-black initial capture
 - [Scrcpy mirror wire protocol](scrcpy-mirror-protocol.md) — verify control-message layout against the server's decompiled ControlMessageReader
 - [UiAutomator2 input ownership](mobile-manual-vs-automated-input-parity.md) — use UiAutomator2 for normal input; a confirmed-off manual mirror tap may send only a direct USB wake key
 - [Mobile tap trace diagnostics](tap-trace-diagnostics.md) — put tap ID, target, actor, caller, and reason in text; exact-input mode does not prove an operator tap
