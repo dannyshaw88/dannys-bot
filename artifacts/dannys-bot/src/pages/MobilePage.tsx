@@ -6772,6 +6772,15 @@ const SNAPCHAT_COPY_DEFAULT_SUBSETTING_KEYS = SNAPCHAT_COPY_SUBSETTING_KEYS.filt
     key !== snapchatCopySubKey("replyUnreadChats", "replyGoal") &&
     key !== snapchatCopySubKey("replyUnreadChats", "newFriendMessage"),
 );
+const SNAPCHAT_COPY_SUBSETTING_VERSION = "2";
+const SNAPCHAT_NEW_WEEKLY_SCHEDULE_TOOL_KEYS = [
+  "uploadSnap",
+  "uploadVideo",
+  "replyUnreadChats",
+  "viewStories",
+  "viewDiscover",
+  "viewSnaps",
+] as const;
 
 function deviceLabel(p: CopyDevicePhone): string {
   if (p.state === "offline" && p.displayName?.trim()) return p.displayName.trim();
@@ -6814,6 +6823,7 @@ function CopySettingsDialog({
         "copySettings_replyPrompt",
         String(selectedKeys.has(snapchatCopySubKey("replyUnreadChats", "replyGoal"))),
       );
+      sessionStorage.setItem("copySettings_snapchatSubKeysVersion", SNAPCHAT_COPY_SUBSETTING_VERSION);
     } catch {}
   };
   const displayCopySections = (() => {
@@ -6842,6 +6852,7 @@ function CopySettingsDialog({
     const savedTargetsRaw  = sessionStorage.getItem("copySettings_targets");
     const savedSnapchatKeysRaw = sessionStorage.getItem("copySettings_snapchatKeys");
     const savedSnapchatSubKeysRaw = sessionStorage.getItem("copySettings_snapchatSubKeys");
+    const savedSnapchatSubKeysVersion = sessionStorage.getItem("copySettings_snapchatSubKeysVersion");
     const savedReplyPromptRaw = sessionStorage.getItem("copySettings_replyPrompt");
     const restoredSubKeys = savedSubKeysRaw
       ? new Set<string>((JSON.parse(savedSubKeysRaw) as string[]).filter(key =>
@@ -6864,6 +6875,16 @@ function CopySettingsDialog({
           restoredSnapchatSubKeys = new Set(
             savedKeys.filter((key): key is string => SNAPCHAT_COPY_SUBSETTING_KEYS.includes(key)),
           );
+          if (savedSnapchatSubKeysVersion !== SNAPCHAT_COPY_SUBSETTING_VERSION) {
+            for (const toolKey of SNAPCHAT_NEW_WEEKLY_SCHEDULE_TOOL_KEYS) {
+              const hasCopiedSettingsForTool = [...restoredSnapchatSubKeys]
+                .some(key => key.startsWith(`${toolKey}.`));
+              if (hasCopiedSettingsForTool) {
+                restoredSnapchatSubKeys.add(snapchatCopySubKey(toolKey, "weeklySchedule"));
+              }
+            }
+            saveSnapchatCopySelection(restoredSnapchatSubKeys);
+          }
         }
       } catch {
         restoredSnapchatSubKeys = new Set(SNAPCHAT_COPY_DEFAULT_SUBSETTING_KEYS);
@@ -6898,6 +6919,7 @@ function CopySettingsDialog({
     } else {
       restoredSnapchatSubKeys = new Set(SNAPCHAT_COPY_DEFAULT_SUBSETTING_KEYS);
     }
+    sessionStorage.setItem("copySettings_snapchatSubKeysVersion", SNAPCHAT_COPY_SUBSETTING_VERSION);
     setSelectedSnapchatSubKeys(restoredSnapchatSubKeys);
 
     Promise.all([
