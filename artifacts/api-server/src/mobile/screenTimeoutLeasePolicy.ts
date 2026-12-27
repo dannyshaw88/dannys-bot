@@ -1,4 +1,13 @@
 export const SCREEN_TIMEOUT_LEASE_TARGET_MS = "2147483647";
+export const USB_STAY_AWAKE_BIT = 2;
+
+export function addUsbStayAwakeBit(value: string): string | null {
+  if (!/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return null;
+  const hasUsbBit = Math.floor(parsed / USB_STAY_AWAKE_BIT) % 2 === 1;
+  return hasUsbBit ? value : String(parsed + USB_STAY_AWAKE_BIT);
+}
 
 export type ActiveScreenTimeoutLeaseCheck = {
   observedTimeoutMs: string | null;

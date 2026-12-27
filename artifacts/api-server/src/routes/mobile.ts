@@ -2167,9 +2167,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const MAX_POST_FRAME_NO_USABLE_FRAME_RESTARTS = 1;
 
       // Keep the screen awake for the duration of the mirror session — same
-      // trick as the PNG endpoint, but doubly important here: if the display
-      // actually powers off, screenrecord stops producing frames entirely.
+      // user-visible power behavior as the timeout lease, plus Android's
+      // USB-charging stay-awake policy for devices that ignore the timeout
+      // while waking from standby.
       let screenTimeoutLease: android.ScreenTimeoutLease | null = null;
+      let mirrorUsbStayAwakeLease: android.MirrorUsbStayAwakeLease | null = null;
+      let mirrorSessionClosed = false;
       let displayReadinessComplete = false;
       let displayScreenOn: boolean | null = null;
       let displayReadinessRecoveryStarted = false;
@@ -2183,48 +2186,92 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       // report noisy asleep/error states in the middle of otherwise healthy
       // automation.
       let initialWakeRetryTimer: ReturnType<typeof setTimeout> | null = null;
-      const screenTimeoutLeaseStartedAt = Date.now();
-      try {
-        screenTimeoutLease = await android.beginScreenTimeoutLease(serial);
-        mirrorDiagnostic(serial, "screen timeout lease acquired", {
-          elapsedMs: elapsed(),
-          durationMs: Date.now() - screenTimeoutLeaseStartedAt,
-          timeoutChanged: screenTimeoutLease.changed,
-          previousTimeoutMs: screenTimeoutLease.previousTimeoutMs,
-          effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
-          verified: screenTimeoutLease.verified,
-        });
-        if (!screenTimeoutLease.verified) {
-          logger.warn({
-            serial,
-            effectiveTimeoutMs: screenTimeoutLease.effectiveTimeoutMs,
-          }, "[mobile-video] screen timeout lease is unverified");
-        }
-      } catch (error) {
-        logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout");
-        mirrorDiagnostic(serial, "could not extend screen timeout", {
-          elapsedMs: elapsed(),
-          durationMs: Date.now() - screenTimeoutLeaseStartedAt,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      const releaseScreenTimeoutLease = () => {
+      const releaseScreenAwakeLeases = () => {
+        mirrorSessionClosed = true;
         const lease = screenTimeoutLease;
-        if (!lease) return;
         screenTimeoutLease = null;
-        void android.restoreScreenTimeoutLease(serial, lease).catch((error: any) => {
-          mirrorDiagnostic(serial, "screen timeout lease release failed", {
-            error: error?.message ?? String(error),
+        if (lease) {
+          void android.restoreScreenTimeoutLease(serial, lease).catch((error: any) => {
+            mirrorDiagnostic(serial, "screen timeout lease release failed", {
+              error: error?.message ?? String(error),
+            });
           });
-        });
+        }
+        const usbLease = mirrorUsbStayAwakeLease;
+        mirrorUsbStayAwakeLease = null;
+        if (usbLease) {
+          void android.restoreMirrorUsbStayAwakeLease(serial, usbLease).catch((error: any) => {
+            mirrorDiagnostic(serial, "USB stay-awake lease release failed", {
+              error: error?.message ?? String(error),
+            });
+          });
+        }
       };
-      ws.once("close", releaseScreenTimeoutLease);
-      ws.once("error", releaseScreenTimeoutLease);
+      ws.once("close", releaseScreenAwakeLeases);
+      ws.once("error", releaseScreenAwakeLeases);
+
+      // Apply both reversible screen-hold settings in parallel before waking
+      // the panel. The USB stay-awake bit keeps the physical display lit until
+      // this mirror WebSocket closes; it is restored to the user's prior
+      // global value on close.
+      const timeoutLeaseStartedAt = Date.now();
+      const timeoutLeasePromise = (async () => {
+        try {
+          const lease = await android.beginScreenTimeoutLease(serial);
+          screenTimeoutLease = lease;
+          mirrorDiagnostic(serial, "screen timeout lease acquired", {
+            elapsedMs: elapsed(),
+            durationMs: Date.now() - timeoutLeaseStartedAt,
+            timeoutChanged: lease.changed,
+            previousTimeoutMs: lease.previousTimeoutMs,
+            effectiveTimeoutMs: lease.effectiveTimeoutMs,
+            verified: lease.verified,
+          });
+          if (!lease.verified) {
+            logger.warn({
+              serial,
+              effectiveTimeoutMs: lease.effectiveTimeoutMs,
+            }, "[mobile-video] screen timeout lease is unverified");
+          }
+          if (mirrorSessionClosed) releaseScreenAwakeLeases();
+        } catch (error) {
+          logger.warn({ serial, err: error }, "[mobile-video] could not extend screen timeout");
+          mirrorDiagnostic(serial, "could not extend screen timeout", {
+            elapsedMs: elapsed(),
+            durationMs: Date.now() - timeoutLeaseStartedAt,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      })();
+      const usbStayAwakeStartedAt = Date.now();
+      const usbStayAwakePromise = (async () => {
+        try {
+          const lease = await android.beginMirrorUsbStayAwakeLease(serial);
+          mirrorUsbStayAwakeLease = lease;
+          mirrorDiagnostic(serial, "USB stay-awake lease acquired", {
+            elapsedMs: elapsed(),
+            durationMs: Date.now() - usbStayAwakeStartedAt,
+            previousValue: lease.previousValue,
+            effectiveValue: lease.effectiveValue,
+            changed: lease.changed,
+            verified: lease.verified,
+          });
+          if (mirrorSessionClosed) releaseScreenAwakeLeases();
+        } catch (error) {
+          logger.warn({ serial, err: error }, "[mobile-video] could not enable USB stay-awake");
+          mirrorDiagnostic(serial, "could not enable USB stay-awake", {
+            elapsedMs: elapsed(),
+            durationMs: Date.now() - usbStayAwakeStartedAt,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      })();
+      await Promise.all([timeoutLeasePromise, usbStayAwakePromise]);
 
       // Protect the display first, then run its single wake check while stale
       // process cleanup runs. The initial H.264 stream starts without waiting
       // for this promise; if it exits before the panel is confirmed on, the
-      // close handler waits for readiness and retries H.264 once before PNG.
+      // close handler waits for readiness and retries H.264 once; never use PNG.
       // This avoids opening the slower screenshot path while wake is in flight.
       const displayReadinessPromise = (async () => {
         const readinessStartedAt = Date.now();
@@ -2250,7 +2297,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           }
         }
         displayReadinessComplete = true;
-        rearmCurrentInitialStall?.();
+        const rearmInitialStall = rearmCurrentInitialStall as (() => void) | null;
+        rearmInitialStall?.();
         mirrorDiagnostic(serial, "display readiness check completed", {
           elapsedMs: elapsed(),
           durationMs: Date.now() - readinessStartedAt,
@@ -2327,7 +2375,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           initialWakeRetryTimer = null;
         }
         try { currentChild?.kill(); } catch { /* ignore */ }
-        releaseScreenTimeoutLease();
+        releaseScreenAwakeLeases();
         logger.info({ serial, reason }, "[mobile-video] session cleaned up");
       };
       ws.on("close", (code, reason) => cleanup(
@@ -2569,8 +2617,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         //     unresolved. After wake, give the initial capture 2.5 s and its
         //     one permitted retry 750 ms to produce a frame. A sleeping panel
         //     must not cause repeated restarts before wake completes; once the
-        //     retry stalls, switch to PNG rather than looping H.264 restarts
-        //     that have only emitted codec headers.
+        //     retry stalls, close this H.264 attempt. Never switch this mirror
+        //     to PNG or keep restarting a stream that emits only codec headers.
         //
         //  2. Real frames were flowing:
         //     Wait 30 s whether or not automation is active. Accessibility

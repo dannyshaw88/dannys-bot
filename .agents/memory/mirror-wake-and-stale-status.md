@@ -9,6 +9,12 @@ The mirror owns startup wake. A Farm selection should navigate with `autopower=1
 
 **How to apply:** Acquire the screen-timeout lease before waking. Spawn initial H.264 before waiting on display readiness; poll screen state concurrently with the UiAutomator2 wake request and return on the first confirmed-on result. Keep stale-process cleanup from killing an active sibling stream. Do not add a second Farm-page wake request or an unbounded restart loop. Keep at most one delayed wake during initial startup, never a periodic wake during automation. A black frame or missing decoded frame is mirror evidence, not proof that the physical phone is asleep. Never switch to PNG.
 
+While a manual mirror WebSocket is open, also hold Android's USB `stay_on_while_plugged_in` bit in a per-device reference-counted lease, then restore the prior global value when the final mirror closes. Keep this separate from the HST timeout lease so scheduled automation can still sleep the phone between turns.
+
+**Why:** The mirror can take longer than the phone's short idle window to produce its first decoded H.264 frame; extending only `screen_off_timeout` did not keep the observed panel lit through startup.
+
+**How to apply:** Acquire the USB stay-awake lease with the mirror timeout lease before waking the panel. Restore the exact previous setting on normal final WebSocket close, and never make this a persistent setting or apply it to HST-only leases.
+
 Preserve a 30-second no-output watchdog after a real frame has streamed. Manual phone use may happen outside the app's automation scheduler, so a six-second watchdog can repeatedly interrupt an active mirror.
 
 **Why:** The mirror cannot reliably tell when a person is using the phone directly, outside a scheduled automation cycle. A six-second no-output threshold caused repeated screenrecord SIGTERM/restart cycles during manual mirror use.

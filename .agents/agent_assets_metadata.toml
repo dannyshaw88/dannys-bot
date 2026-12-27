@@ -1457,3 +1457,17 @@ mtime_ms = 1798371931247
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2f8f6546-09b8-4ee1-b81e-bf8a9e74c28b/a016fd13-4a86-4a41-aa20-9906efa455d9"
 storage_version_token = "1798371944465885"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "PCpWUhwfO8AlWXcqdCHg8"
+uri = "file://generated-artifacts/aura-farming-mirror-awake-hotfix.zip"
+type = "unspecified"
+title = "Aura Farming mirror awake hotfix"
+description = "API-only hotfix. Holds the USB-connected phone awake while its mirror is open, then restores the prior Android setting when the mirror closes."
+logical_id = "bb144a45-ee1b-45ca-a61b-eadc72c13ea2"
+content_hash = "sha256:76736c9e789bb01d85ee5656aad91c610bd1bc19791628af626e501da070941b"
+size = 2092645
+mtime_ms = 1798383873465
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/bb144a45-ee1b-45ca-a61b-eadc72c13ea2/d96c0c1e-f3eb-4443-8570-95ef2971615b"
+storage_version_token = "1798383882928731"
+content_type = "application/octet-stream"

@@ -15,8 +15,21 @@ await build({
   logLevel: "silent",
 });
 
-const { revalidateActiveScreenTimeoutLease, SCREEN_TIMEOUT_LEASE_TARGET_MS } =
+const {
+  addUsbStayAwakeBit,
+  revalidateActiveScreenTimeoutLease,
+  SCREEN_TIMEOUT_LEASE_TARGET_MS,
+  USB_STAY_AWAKE_BIT,
+} =
   await import(pathToFileURL(modulePath).href);
+
+assert.equal(USB_STAY_AWAKE_BIT, 2);
+assert.equal(addUsbStayAwakeBit("0"), "2");
+assert.equal(addUsbStayAwakeBit("1"), "3");
+assert.equal(addUsbStayAwakeBit("2"), "2");
+assert.equal(addUsbStayAwakeBit("3"), "3");
+assert.equal(addUsbStayAwakeBit("invalid"), null);
+assert.equal(addUsbStayAwakeBit("-1"), null);
 
 function fakeSettings(initialValue, { writeFails = false, readFails = false } = {}) {
   let value = initialValue;

@@ -15,6 +15,7 @@ import { runUiautomator2Input } from "./uiautomator2Input";
 import { captureUiHierarchy } from "./uiHierarchyCaptureCoordinator";
 import { countUsefulAccessibilityNodes } from "./accessibilityTreeQuality";
 import {
+  addUsbStayAwakeBit,
   revalidateActiveScreenTimeoutLease,
   SCREEN_TIMEOUT_LEASE_TARGET_MS,
 } from "./screenTimeoutLeasePolicy";
@@ -6206,6 +6207,198 @@ export async function restoreScreenTimeoutLease(
       }, "[mobile-screen-state] screen timeout lease restored");
       return true;
     }
+  });
+}
+
+export type MirrorUsbStayAwakeLease = {
+  previousValue: string;
+  effectiveValue: string;
+  verified: boolean;
+  changed: boolean;
+  leaseId: string;
+};
+
+type ActiveMirrorUsbStayAwakeLease = {
+  previousValue: string;
+  effectiveValue: string;
+  verified: boolean;
+  leaseIds: Set<string>;
+};
+
+const activeMirrorUsbStayAwakeLeases = new Map<string, ActiveMirrorUsbStayAwakeLease>();
+const mirrorUsbStayAwakeLocks = new Map<string, Promise<void>>();
+let nextMirrorUsbStayAwakeLeaseId = 0;
+
+async function withMirrorUsbStayAwakeLock<T>(
+  serial: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const previous = mirrorUsbStayAwakeLocks.get(serial) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>(resolve => { release = resolve; });
+  mirrorUsbStayAwakeLocks.set(serial, current);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    release();
+    if (mirrorUsbStayAwakeLocks.get(serial) === current) {
+      mirrorUsbStayAwakeLocks.delete(serial);
+    }
+  }
+}
+
+/**
+ * Keep a USB-connected phone's display awake while a manual mirror is open.
+ * Android's "stay awake while plugged in" policy remains active while the
+ * mirror streams, then restores the user's prior global value on final close.
+ */
+export async function beginMirrorUsbStayAwakeLease(
+  serial: string,
+): Promise<MirrorUsbStayAwakeLease> {
+  return withMirrorUsbStayAwakeLock(serial, async () => {
+    const tools = await detectToolsetAsync();
+    const adb = requireTool(tools.adb, "adb");
+    const readValue = async (): Promise<string | null> => {
+      const result = await execFileP(
+        adb,
+        ["-s", serial, "shell", "settings", "get", "global", "stay_on_while_plugged_in"],
+        { encoding: "utf8", timeout: 3000 } as any,
+      );
+      const value = String(result.stdout ?? "").trim();
+      return /^\d+$/.test(value) ? value : null;
+    };
+    const writeValue = async (value: string): Promise<void> => {
+      await execFileP(
+        adb,
+        ["-s", serial, "shell", "settings", "put", "global", "stay_on_while_plugged_in", value],
+        { encoding: "utf8", timeout: 5000 } as any,
+      );
+    };
+
+    const leaseId = `${serial}:mirror-usb-awake:${++nextMirrorUsbStayAwakeLeaseId}`;
+    const active = activeMirrorUsbStayAwakeLeases.get(serial);
+    if (active) {
+      const refreshed = await revalidateActiveScreenTimeoutLease(
+        active.effectiveValue,
+        readValue,
+        writeValue,
+      );
+      active.effectiveValue = refreshed.effectiveTimeoutMs ?? active.effectiveValue;
+      active.verified = refreshed.verified;
+      active.leaseIds.add(leaseId);
+      logger.info({
+        serial,
+        observedValue: refreshed.observedTimeoutMs,
+        effectiveValue: refreshed.effectiveTimeoutMs,
+        reasserted: refreshed.reasserted,
+        verified: refreshed.verified,
+        leaseReferences: active.leaseIds.size,
+      }, "[mobile-screen-state] mirror USB stay-awake lease refreshed");
+      return {
+        previousValue: active.previousValue,
+        effectiveValue: active.effectiveValue,
+        verified: active.verified,
+        changed: active.previousValue !== active.effectiveValue,
+        leaseId,
+      };
+    }
+
+    const previousValue = await readValue();
+    if (previousValue === null) {
+      throw new Error("Cannot preserve the current stay-awake setting because Android did not return a numeric value.");
+    }
+    const targetValue = addUsbStayAwakeBit(previousValue);
+    if (targetValue === null) {
+      throw new Error("Android returned an invalid stay-awake setting.");
+    }
+    if (targetValue !== previousValue) {
+      try {
+        await writeValue(targetValue);
+      } catch {
+        // The read-back below determines whether Android applied the policy.
+      }
+    }
+    const effectiveValue = await readValue();
+    const verified = effectiveValue === targetValue;
+    if (!verified) {
+      if (targetValue !== previousValue) {
+        await writeValue(previousValue).catch(() => {});
+      }
+      throw new Error(
+        `USB stay-awake policy was not verified (expected ${targetValue}, got ${effectiveValue ?? "unreadable"}).`,
+      );
+    }
+
+    activeMirrorUsbStayAwakeLeases.set(serial, {
+      previousValue,
+      effectiveValue: targetValue,
+      verified,
+      leaseIds: new Set([leaseId]),
+    });
+    logger.info({
+      serial,
+      previousValue,
+      effectiveValue: targetValue,
+      changed: previousValue !== targetValue,
+      verified,
+      leaseReferences: 1,
+    }, "[mobile-screen-state] mirror USB stay-awake lease acquired");
+    return {
+      previousValue,
+      effectiveValue: targetValue,
+      verified,
+      changed: previousValue !== targetValue,
+      leaseId,
+    };
+  });
+}
+
+export async function restoreMirrorUsbStayAwakeLease(
+  serial: string,
+  lease: MirrorUsbStayAwakeLease,
+): Promise<boolean> {
+  return withMirrorUsbStayAwakeLock(serial, async () => {
+    const active = activeMirrorUsbStayAwakeLeases.get(serial);
+    if (!active || !active.leaseIds.delete(lease.leaseId)) return true;
+    if (active.leaseIds.size > 0) {
+      logger.info({
+        serial,
+        leaseReferences: active.leaseIds.size,
+        verified: active.verified,
+      }, "[mobile-screen-state] mirror USB stay-awake lease released; another mirror remains");
+      return false;
+    }
+
+    activeMirrorUsbStayAwakeLeases.delete(serial);
+    if (active.previousValue === active.effectiveValue) return true;
+
+    const tools = await detectToolsetAsync();
+    const adb = requireTool(tools.adb, "adb");
+    await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "put", "global", "stay_on_while_plugged_in", active.previousValue],
+      { encoding: "utf8", timeout: 5000 } as any,
+    );
+    const result = await execFileP(
+      adb,
+      ["-s", serial, "shell", "settings", "get", "global", "stay_on_while_plugged_in"],
+      { encoding: "utf8", timeout: 3000 } as any,
+    );
+    const restoredValue = String(result.stdout ?? "").trim();
+    if (restoredValue !== active.previousValue) {
+      logger.warn({
+        serial,
+        expectedValue: active.previousValue,
+        restoredValue,
+      }, "[mobile-screen-state] mirror USB stay-awake restore did not match the saved value");
+      return false;
+    }
+    logger.info({
+      serial,
+      restoredValue,
+    }, "[mobile-screen-state] mirror USB stay-awake lease restored");
+    return true;
   });
 }
 
