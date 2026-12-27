@@ -20,3 +20,9 @@ After H.264 has produced a usable frame, do not treat a replacement `screenrecor
 **Why:** A Windows capture showed the phone awake while replacement processes exited normally after about 200 ms with only 61 bytes, causing an unbounded H.264 restart loop and a black mirror.
 
 **How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame and preserve the existing client transition to PNG fallback.
+
+When the client reports a stale decoded-frame gap while the active transport is H.264, make the server end that H.264 session as a fatal stream error so the existing client handler switches to PNG immediately. Do not classify it as a sleeping phone or wake the device.
+
+**Why:** The Windows mirror screenshot showed the client only marking H.264 as stalled while leaving the same socket open, so it never reached the already-supported PNG fallback.
+
+**How to apply:** Match only the client's explicit H.264 `mirror stream stalled: no decoded frame` status, include both client decoder and server screenrecord counters in the diagnostic, then send the fatal response and close the stream.

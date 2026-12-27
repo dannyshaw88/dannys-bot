@@ -1443,3 +1443,17 @@ mtime_ms = 1798371178619
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/d259277a-4b00-4a9c-9092-87b90eaab48d/d9f26b42-2904-4170-8bcb-cf0fda3cb414"
 storage_version_token = "1798371193179785"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "pvjraWvLcDHFufRYo9ViO"
+uri = "file://generated-artifacts/mirror-stall-png-fallback-hotfix-20261227.zip"
+type = "unspecified"
+title = "Mirror stall recovery hotfix"
+description = "Updated Windows API bundle: when the client reports an H.264 decoded-frame stall, the server now closes that stalled stream and triggers the existing PNG fallback."
+logical_id = "2f8f6546-09b8-4ee1-b81e-bf8a9e74c28b"
+content_hash = "sha256:e3c669451266aec7996254be316a793a9d47cb6c8505d2278de2d20999a0e27d"
+size = 2091598
+mtime_ms = 1798371931247
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2f8f6546-09b8-4ee1-b81e-bf8a9e74c28b/a016fd13-4a86-4a41-aa20-9906efa455d9"
+storage_version_token = "1798371944465885"
+content_type = "application/octet-stream"
