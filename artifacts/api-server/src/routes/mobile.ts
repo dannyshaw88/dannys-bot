@@ -62,6 +62,7 @@ import {
   type SnapchatToolSettings,
 } from "../mobile/hst/settings/snapchat";
 import { getSnapchatRunWindowStatus } from "../mobile/hst/snapchatRunWindow";
+import { getSnapchatCopySchedule } from "../mobile/hst/snapchat/weeklySchedule";
 import { formatCooldownTime } from "../mobile/hst/snapchat/navigation/handleFriendRequestCooldown";
 import { runVisitOwnProfile as runVisitOwnProfileOperation } from "../mobile/hst/operations/visitOwnProfile";
 import { runVisitSaved as runVisitSavedOperation } from "../mobile/hst/operations/visitSaved";
@@ -4755,6 +4756,32 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             mergedTools.massSnap = { ...mergedTools.massSnap, directoryPath: assignedPath };
           } else if (typeof incomingMassSnap.directoryPath === "string" && incomingMassSnap.directoryPath.trim()) {
             setMassSnapFolderPath(serial, stableSlotId, incomingMassSnap.directoryPath.trim());
+          }
+        }
+        // A copied randomized schedule must be chosen for this destination
+        // slot now and persisted, using the same week/slot key as the runner.
+        if (body.trustScoreCopy === true) {
+          const targetSlotIdentity = accountSlotId(serial, slotIdx, requestedSlotId);
+          for (const toolKey of ["addFriends", "massSnap"] as const) {
+            const copiedTool = incomingTools[toolKey];
+            if (
+              !copiedTool ||
+              typeof copiedTool !== "object" ||
+              Array.isArray(copiedTool) ||
+              copiedTool.randomizeDays !== true ||
+              !Array.isArray(copiedTool.daysOfWeek)
+            ) continue;
+            const copiedSchedule = getSnapchatCopySchedule(
+              copiedTool,
+              toolKey,
+              targetSlotIdentity,
+            );
+            mergedTools[toolKey] = {
+              ...(mergedTools[toolKey] && typeof mergedTools[toolKey] === "object"
+                ? mergedTools[toolKey]
+                : {}),
+              daysOfWeek: copiedSchedule.daysOfWeek,
+            };
           }
         }
         body.snapchatTools = mergedTools;

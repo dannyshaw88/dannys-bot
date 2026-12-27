@@ -17,6 +17,7 @@ try {
     logLevel: "silent",
   });
   const {
+    getSnapchatCopySchedule,
     getWeeklyScheduledDays,
     isSnapchatToolScheduledToday,
     localWeekStartKey,
@@ -63,17 +64,24 @@ try {
     daysOfWeek: [...randomized.daysOfWeek],
     randomizeDays: randomized.randomizeDays,
   };
-  const copiedSlotA = getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-a", monday);
-  const copiedSlotB = getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-b", monday);
-  assert.equal(copiedSlotA.length, randomized.daysOfWeek.length);
-  assert.equal(copiedSlotB.length, randomized.daysOfWeek.length);
+  const copiedSlotA = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-a", monday);
+  const copiedSlotB = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-b", monday);
+  assert.equal(copiedSlotA.daysOfWeek?.length, randomized.daysOfWeek.length);
+  assert.equal(copiedSlotB.daysOfWeek?.length, randomized.daysOfWeek.length);
   assert.deepEqual(
+    copiedSlotA.daysOfWeek,
     getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-a", monday),
-    copiedSlotA,
-    "the same copied account slot keeps its own weekly schedule",
+    "copy-time randomization matches the schedule that slot runs this week",
   );
-  assert.notDeepEqual(copiedSlotA, copiedSlotB,
+  assert.deepEqual(
+    getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-a", monday),
+    copiedSlotA,
+    "re-copying to the same slot within the week keeps its weekly schedule",
+  );
+  assert.notDeepEqual(copiedSlotA.daysOfWeek, copiedSlotB.daysOfWeek,
     "copied account slots use their own slot identity to randomize independently");
+  assert.deepEqual(copiedSlotSettings.daysOfWeek, randomized.daysOfWeek,
+    "randomizing copied slots does not change the source slot's checked-day count");
   assert.equal(
     getWeeklyScheduledDays(randomized, "massSnap", "slot-a", nextMonday).length,
     3,

@@ -1401,3 +1401,17 @@ mtime_ms = 1798307615162
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/82fa14ef-655a-4544-8d03-bb7f30d1ab68/71527322-b3ac-4bb4-b583-2c0ad9f77ae9"
 storage_version_token = "1798307626676596"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "mCKBZndfUOtszxzb-Jh7D"
+uri = "file://generated-artifacts/snapchat-copy-randomizer-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat copy-time weekday randomizer patch"
+description = "API-only hot patch. Includes the replacement index.mjs for the Windows app."
+logical_id = "69629816-2cc6-4376-9be9-fea5af4cac3b"
+content_hash = "sha256:4f6bd53247eef238adb68a1d6a60f71aac67861e4e562a2e0a0bf85c4552b876"
+size = 2093592
+mtime_ms = 1798330902651
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/69629816-2cc6-4376-9be9-fea5af4cac3b/3ef91d37-eada-4bfb-9fe1-7d801b1b398f"
+storage_version_token = "1798330918009674"
+content_type = "application/octet-stream"

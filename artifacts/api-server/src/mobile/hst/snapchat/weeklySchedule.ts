@@ -78,6 +78,18 @@ export function getWeeklyScheduledDays(
   return candidates.slice(0, dayCount).sort((left, right) => left - right);
 }
 
+export function getSnapchatCopySchedule(
+  settings: SnapchatWeeklyScheduleSettings,
+  toolKey: "addFriends" | "massSnap",
+  targetSlotIdentity: string,
+  now = new Date(),
+): SnapchatWeeklyScheduleSettings {
+  return {
+    ...settings,
+    daysOfWeek: getWeeklyScheduledDays(settings, toolKey, targetSlotIdentity, now),
+  };
+}
+
 export function isSnapchatToolScheduledToday(
   settings: SnapchatWeeklyScheduleSettings,
   toolKey: "addFriends" | "massSnap",
