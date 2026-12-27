@@ -13,6 +13,7 @@ type WeeklyDayScheduleProps = {
   randomizeDays: boolean;
   disabled: boolean;
   testId: string;
+  className?: string;
   onChange: (patch: { daysOfWeek?: number[]; randomizeDays?: boolean }) => void;
 };
 
@@ -21,6 +22,7 @@ export function WeeklyDaySchedule({
   randomizeDays,
   disabled,
   testId,
+  className,
   onChange,
 }: WeeklyDayScheduleProps) {
   const safeDaysOfWeek = Array.isArray(daysOfWeek)
@@ -45,7 +47,7 @@ export function WeeklyDaySchedule({
     <div
       role="group"
       aria-label="Weekly tool schedule"
-      className="ml-[163px] flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1"
+      className={`${className ?? "ml-[163px]"} flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1`}
       data-testid={`${testId}-weekly-schedule`}
     >
       <span className="text-[10px] text-muted-foreground">Run on:</span>

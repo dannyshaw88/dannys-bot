@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ReplyUnreadChatsSettings } from "@/pages/snapchatSettings/replyUnreadChats";
 import { ToolSettingFrame } from "./ToolSettingFrame";
-import { WeeklyDayScheduleDetails } from "./WeeklyDayScheduleDetails";
+import { WeeklyDaySchedule } from "./WeeklyDaySchedule";
 
 type ReplyUnreadChatsSettingProps = {
   value: ReplyUnreadChatsSettings;
@@ -28,6 +28,16 @@ export function ReplyUnreadChatsSetting({
       value={value}
       loading={loading}
       onUpdate={onUpdate}
+      childrenChevron={
+        <WeeklyDaySchedule
+          daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
+          disabled={loading || !value.enabled}
+          testId="reply-unread-chats"
+          className="ml-0"
+          onChange={onUpdate}
+        />
+      }
       children={(
         <div className="inline-flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 pl-1">
           <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -149,13 +159,6 @@ export function ReplyUnreadChatsSetting({
       )}
       childrenBelow={(
       <div className="space-y-1">
-        <WeeklyDayScheduleDetails
-          daysOfWeek={value.daysOfWeek}
-          randomizeDays={value.randomizeDays}
-          disabled={loading || !value.enabled}
-          testId="reply-unread-chats"
-          onChange={onUpdate}
-        />
         <textarea
           placeholder="Conversation goal and purpose"
           aria-label="Conversation goal and purpose"
