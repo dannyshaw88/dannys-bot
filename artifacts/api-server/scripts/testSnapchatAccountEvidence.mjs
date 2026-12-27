@@ -21,9 +21,9 @@ const tLog = new Function(
 for (const message of [
   "Snapchat account check: slot expects @target; current profile is @other.",
   "Snapchat account switch: logout was confirmed; enabling Airplane mode.",
-  "Snapchat tools not started: could not confirm the active Snapchat profile.",
+  "Snapchat account check failed: could not confirm the active Snapchat profile.",
   "Snapchat account verification result: not-confirmed; target=@target.",
-  "Snapchat tool dispatcher skipped because the configured slot account was not confirmed.",
+  "Snapchat account check failed; remaining tools were not started: Mass Snap.",
 ]) tLog(message);
 assert.equal(exported.length, 5);
 assert(exported.every(line => line.includes("serial=test-phone slotIdx=1 cycleId=test-cycle")));

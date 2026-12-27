@@ -277,7 +277,13 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       const accountConfirmed = await entry.run();
       context.onLog(`Snapchat account verification result: ${accountConfirmed ? "confirmed" : "not-confirmed"}; target=@${context.targetUsername?.trim() || "missing"}.`);
       if (!accountConfirmed) {
-        context.onLog("Snapchat tool dispatcher stopped because the configured slot account could not be confirmed or switched.");
+        const remainingTools = orderedEntries
+          .slice(index + 1)
+          .filter((remaining): remaining is SnapchatToolEntry => remaining.kind === "tool")
+          .map(remaining => remaining.name);
+        context.onLog(remainingTools.length
+          ? `Snapchat account check failed; remaining tools were not started: ${remainingTools.join(", ")}.`
+          : "Snapchat account check failed after its scheduled position; no tools remained after it.");
         return;
       }
       continue;
@@ -349,6 +355,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     let result: void | UploadSnapResult | UploadVideoResult | MassSnapResult | boolean | "friend-request-cooldown" | "friend-request-cooldown-blocked" = undefined;
     let failureReason: string | null = null;
     try {
+      context.onLog(`Snapchat: starting ${tool.name}.`);
       result = await tool.run();
     } catch (error) {
       failureReason = error instanceof Error ? error.message : String(error);

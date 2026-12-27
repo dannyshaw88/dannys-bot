@@ -1513,3 +1513,17 @@ mtime_ms = 1798401925458
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f94fced2-be76-4109-adb7-b4cf00e898d3/2fec9abb-7de2-4d0e-86ba-aaa2d5285a76"
 storage_version_token = "1798401948980037"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "_uSTb0iNVB1WCohyTojQC"
+uri = "file://generated-artifacts/aura-farming-snapchat-camera-recognition-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat Camera detection hotpatch"
+description = "API-only patch recognizes the live lenses_camera_carousel_list Camera marker and logs whether Mass Snap starts before account verification."
+logical_id = "441d6fa5-9881-4495-9dc1-4279f26b4c0b"
+content_hash = "sha256:b1618416e3f9f8b650d2e4f06ccceb2f4f5212afd75476d013603845dc0c13c8"
+size = 2093593
+mtime_ms = 1798402569273
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/441d6fa5-9881-4495-9dc1-4279f26b4c0b/5d468a49-c0d8-492b-bae2-4543b8eba447"
+storage_version_token = "1798402576754906"
+content_type = "application/octet-stream"

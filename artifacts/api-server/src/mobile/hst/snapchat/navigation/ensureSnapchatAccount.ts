@@ -139,7 +139,7 @@ export async function ensureSnapchatAccount(
 ): Promise<boolean> {
   const expectedUsername = context.targetUsername?.trim() ?? "";
   if (!expectedUsername) {
-    context.onLog("Snapchat tools not started: this slot has no configured Snapchat username to verify.");
+    context.onLog("Snapchat account check failed: this slot has no configured Snapchat username to verify.");
     return false;
   }
 
@@ -152,7 +152,7 @@ export async function ensureSnapchatAccount(
       startupPopupTapSent,
     );
     if (!state) {
-      context.onLog("Snapchat tools not started: the launched app did not reach a known account screen.");
+      context.onLog("Snapchat account check failed: the launched app did not reach a known Snapchat Camera, profile, or saved-account screen.");
       return false;
     }
 
@@ -167,13 +167,13 @@ export async function ensureSnapchatAccount(
       ? state
       : await openSnapchatProfile(context, state, expectedUsername);
     if (!profile) {
-      context.onLog("Snapchat tools not started: could not confirm the active Snapchat profile.");
+      context.onLog("Snapchat account check failed: could not confirm the active Snapchat profile.");
       return false;
     }
     const reading = profileUsernameReading(profile, expectedUsername)
       ?? await redmi4ProfileUsernameReading(context, profile, expectedUsername);
     if (!reading) {
-      context.onLog(`Snapchat tools not started: Snapchat's profile Username field was not exposed; profile surface=${profileSurfaceSignature(profile)}.`);
+      context.onLog(`Snapchat account check failed: Snapchat's profile Username field was not exposed; profile surface=${profileSurfaceSignature(profile)}.`);
       return false;
     }
     context.onLog(`Snapchat account check: profile handle read from ${reading.source}: @${reading.value}.`);
@@ -187,14 +187,14 @@ export async function ensureSnapchatAccount(
         context.onLog("Snapchat account check: Camera is ready for this slot's tools.");
         return true;
       }
-      context.onLog("Snapchat tools not started: Android Back did not return to Camera.");
+      context.onLog("Snapchat account check failed: Android Back did not return to Camera.");
       return false;
     }
 
     context.onLog(`Snapchat account check: slot expects @${expectedUsername}; current profile is @${reading.value}.`);
     if (!reading.authoritative) {
       context.onLog(
-        `Snapchat tools not started: @${reading.value} does not match @${expectedUsername}, but that handle came from ${reading.source} rather than Snapchat's Username row; refusing to log the account out. Check this slot's saved username and this device's Snapchat build.`,
+        `Snapchat account check failed: @${reading.value} does not match @${expectedUsername}, but that handle came from ${reading.source} rather than Snapchat's Username row; refusing to log the account out. Check this slot's saved username and this device's Snapchat build.`,
       );
       return false;
     }
@@ -205,7 +205,7 @@ export async function ensureSnapchatAccount(
     context.onLog(`Snapchat account check: @${expectedUsername} was selected and Camera is ready; starting this slot's tools without reopening the profile.`);
     return true;
   } catch (error) {
-    context.onLog(`Snapchat tools not started: account verification/switch failed (${error instanceof Error ? error.message : String(error)}).`);
+    context.onLog(`Snapchat account check failed: verification/switch failed (${error instanceof Error ? error.message : String(error)}).`);
     return false;
   }
 }

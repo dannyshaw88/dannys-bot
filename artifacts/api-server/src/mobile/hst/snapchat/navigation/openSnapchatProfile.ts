@@ -15,6 +15,7 @@ export function isSnapchatCameraSurface(state: UiState): boolean {
   return state.nodes.some(node => [
     "camera_page",
     "camera_capture_button",
+    "lenses_camera_carousel_list",
   ].includes(shortResourceId(node)));
 }
 

@@ -148,6 +148,16 @@ assert.equal(mentionOnly.value, "danny_test");
 assert.equal(reading.profileUsernameReading(state([node("profile_scroll_view", [0, 200, 720, 1500])])), null);
 assert.match(reading.profileSurfaceSignature(state([node("avatar", [10, 10, 90, 90])])), /avatar/);
 
+const snapchatProfileSource = await fs.readFile(
+  path.join(apiRoot, "src/mobile/hst/snapchat/navigation/openSnapchatProfile.ts"),
+  "utf8",
+);
+assert.match(
+  snapchatProfileSource,
+  /"camera_page",\s*"camera_capture_button",\s*"lenses_camera_carousel_list"/,
+  "Snapchat's live lens carousel is recognized as a Camera surface",
+);
+
 // 9. Older Snapchat layouts can expose the profile tabs and exact configured
 //    handle as plain text without the newer profile resource IDs.
 const olderProfile = state([
