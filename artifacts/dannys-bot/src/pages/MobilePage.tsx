@@ -350,7 +350,7 @@ type LogMarker = {
   label?: string;
 };
 type CalibrationPosition = { x: number; y: number; label: string; screen?: { w: number; h: number } } | null;
-type MirrorStatus = "connecting" | "waiting" | "live" | "asleep" | "error";
+type MirrorStatus = "connecting" | "waiting" | "live" | "error";
 
 type InspectNode = {
   index?: number;
@@ -415,8 +415,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
   const fpsCountRef  = useRef(0);
   const frameSeenRef = useRef(false);
   const lastDecodedAtRef = useRef(0);
-  const lastMirrorEvidenceAtRef = useRef(0);
-  const darkFrameSinceRef = useRef(0);
   // Video mode: true H.264 stream decoded with WebCodecs (near-instant).
   // Falls back to the legacy PNG-polling endpoint if screenrecord/WebCodecs
   // isn't available on this machine/device.
@@ -494,9 +492,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     return () => ro.disconnect();
   }, []);
 
-  // Expose clearToBlack() so PhoneSlot can immediately black out the canvas
-  // when the user presses Power — before the server has a chance to report
-  // the screen as asleep (which takes a second or two).
+  // Expose clearToBlack() so PhoneSlot can immediately blank the canvas when
+  // the user presses Power, before the next decoded frame arrives.
   useImperativeHandle(ref, () => ({
     clearToBlack() {
       const canvas = canvasRef.current;
@@ -536,19 +533,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     },
   }), []);
 
-  // Also clear the canvas automatically whenever the status transitions to
-  // "asleep" — this covers the Human Session Tool's automation-triggered
-  // end-of-cycle lock when the Power button wasn't pressed by the user directly.
-  useEffect(() => {
-    if (status !== "asleep") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }, [status]);
-
   // The debug log panel was moved off the phone screen itself — this just
   // forwards messages up to the parent, which renders them in a panel below
   // the automation settings on the right.
@@ -565,7 +549,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let noFrameTimer:   ReturnType<typeof setTimeout> | null = null;
     let noDecodedFrameTimer: ReturnType<typeof setTimeout> | null = null;
-    let h264UpgradeTimer: ReturnType<typeof setTimeout> | null = null;
     let clientHealthTimer: ReturnType<typeof setInterval> | null = null;
     let attemptCount = 0;
     let lastVideoResyncAt = 0;
@@ -586,7 +569,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let canvasDrawnFrames = 0;
     let decodeErrors = 0;
     let lastDecodeChunkErrorAt = 0;
-    let lastMirrorEvidencePostAt = 0;
     let firstDataLogged = false;
     let firstDecodedFrameLogged = false;
     let firstCanvasPaintLogged = false;
@@ -660,14 +642,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       const previous = statusRef.current;
       if (next === "error") setStatusMessage(reason);
       else if (next === "connecting" || next === "waiting") setStatusMessage("");
-      if (next === "asleep") {
-        // A stopped/black device can leave the last decoded frame painted on
-        // the canvas. Remove it as soon as the mirror is no longer considered
-        // live, rather than showing stale app content behind the asleep label.
-        const canvas = canvasRef.current;
-        const ctx = ctxRef.current;
-        if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      }
       if (previous === next) return;
       statusRef.current = next;
       setStatus(next);
@@ -767,100 +741,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       return ctxRef.current;
     };
 
-    const screenEvidenceCanvas = document.createElement("canvas");
-    screenEvidenceCanvas.width = 48;
-    screenEvidenceCanvas.height = 96;
-    const screenEvidenceCtx = screenEvidenceCanvas.getContext("2d", { willReadFrequently: true });
-
-    const reportMirrorFrameEvidence = (canvas: HTMLCanvasElement, videoW: number, videoH: number): boolean | null => {
-      const now = Date.now();
-      if (now - lastMirrorEvidenceAtRef.current < 1000) return null;
-      lastMirrorEvidenceAtRef.current = now;
-      try {
-        const rect = drawRectRef.current;
-        if (!rect || canvas.width < 1 || canvas.height < 1) return null;
-        // Avoid a full-resolution synchronous canvas readback on the renderer
-        // thread. The mirror only needs a coarse black-screen check, so
-        // downsample the phone image before reading pixels.
-        if (!screenEvidenceCtx) return null;
-        screenEvidenceCtx.drawImage(canvas, rect.dx, rect.dy, rect.dw, rect.dh, 0, 0, screenEvidenceCanvas.width, screenEvidenceCanvas.height);
-        const pixels = screenEvidenceCtx.getImageData(0, 0, screenEvidenceCanvas.width, screenEvidenceCanvas.height).data;
-        let sampled = 0;
-        let nearWhite = 0;
-        let nearBlack = 0;
-        let visiblePixels = 0;
-        let lumaSum = 0;
-        let lumaSquaredSum = 0;
-        for (let y = 0; y < screenEvidenceCanvas.height; y++) {
-          for (let x = 0; x < screenEvidenceCanvas.width; x++) {
-            const offset = (y * screenEvidenceCanvas.width + x) * 4;
-            const r = pixels[offset];
-            const g = pixels[offset + 1];
-            const b = pixels[offset + 2];
-            const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            sampled++;
-            if (r >= 245 && g >= 245 && b >= 245) nearWhite++;
-            if (r <= 10 && g <= 10 && b <= 10) nearBlack++;
-            if (Math.max(r, g, b) > 12) visiblePixels++;
-            lumaSum += luma;
-            lumaSquaredSum += luma * luma;
-          }
-        }
-        if (!sampled) return null;
-        const meanLuma = lumaSum / sampled;
-        const nearBlackPct = (nearBlack / sampled) * 100;
-        // The local asleep/live decision still runs once per second, but
-        // diagnostic telemetry does not need to generate a request and INFO
-        // log entry every second for every connected phone.
-        if (now - lastMirrorEvidencePostAt >= 10_000) {
-          lastMirrorEvidencePostAt = now;
-          void fetch(`/api/mobile/devices/${encodeURIComponent(serial)}/mirror-frame-evidence`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              source: useVideoRef.current ? "h264" : "png",
-              videoW,
-              videoH,
-              canvasW: canvas.width,
-              canvasH: canvas.height,
-              nearWhitePct: (nearWhite / sampled) * 100,
-              nearBlackPct,
-              meanLuma,
-              lumaVariance: Math.max(0, lumaSquaredSum / sampled - meanLuma * meanLuma),
-              decodedAgeMs: Math.max(0, now - lastDecodedAtRef.current),
-              fps: fpsCountRef.current,
-              automationActive: automationActiveRef.current,
-            }),
-          }).catch(() => {});
-        }
-        // Some devices continue returning decoded all-black frames after the
-        // display times out. Frame freshness alone then says "live" forever.
-        // Only classify a screen-off frame when the phone image (excluding
-        // letterbox padding) is effectively pure black.
-        return visiblePixels > 0;
-      } catch {
-        // Canvas readback can be unavailable during teardown or decoder reset.
-        return null;
-      }
-    };
-
-    const updateStatusFromScreenVisibility = (screenVisible: boolean | null) => {
-      const now = Date.now();
-      if (screenVisible === true) {
-        darkFrameSinceRef.current = 0;
-        setMirrorStatus("live", "decoded frame contains visible phone pixels");
-        return;
-      }
-      if (screenVisible === false && !darkFrameSinceRef.current) {
-        darkFrameSinceRef.current = now;
-      }
-      if (darkFrameSinceRef.current && now - darkFrameSinceRef.current >= 2_000) {
-        setMirrorStatus("asleep", "decoded frames stayed nearly black for at least 2 seconds");
-      } else {
-        setMirrorStatus("live", "decoded frame available; screen visibility is not yet classified as asleep");
-      }
-    };
-
     const drawFrame = (frame: VideoFrame) => {
       decodedFrames++;
       fpsCountRef.current++;
@@ -882,7 +762,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         frame.close();
         return;
       }
-      let screenVisible: boolean | null = null;
       // Track phone dimensions (used by mapToPhone for the final scale step).
       if (!phoneSizeRef.current || phoneSizeRef.current.w !== frame.displayWidth || phoneSizeRef.current.h !== frame.displayHeight) {
         const sz = { w: frame.displayWidth, h: frame.displayHeight };
@@ -912,13 +791,13 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             ctx.drawImage(frame, dx, dy, dw, dh);
             canvasDrawnFrames++;
             logFirstCanvasPaint("h264", frame.displayWidth, frame.displayHeight);
+            setMirrorStatus("live", "decoded frame painted to the mirror");
           } catch (error: any) {
             decodeErrors++;
             addLog(`[mirror] decoded frame could not be painted to canvas: ${error?.message ?? String(error)}`);
             frame.close();
             return;
           }
-          screenVisible = reportMirrorFrameEvidence(canvas, frame.displayWidth, frame.displayHeight);
         } else if (!canvasUnavailableLogged) {
           canvasUnavailableLogged = true;
           addLog("[mirror] decoder produced frames, but a 2D canvas context could not be created");
@@ -928,7 +807,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         addLog(`[mirror] decoder produced frames, but canvas has zero size (${cw}x${ch})`);
       }
       frame.close();
-      updateStatusFromScreenVisibility(screenVisible);
     };
 
     const ensureDecoder = () => {
@@ -961,9 +839,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       if (!active) return;
       frameSeenRef.current = false;
       lastDecodedAtRef.current = 0;
-      lastMirrorEvidenceAtRef.current = 0;
-      lastMirrorEvidencePostAt = 0;
-      darkFrameSinceRef.current = 0;
       phoneSizeRef.current = null;
       decodeQueueHighSince = 0;
       lastVideoResyncAt = 0;
@@ -1006,13 +881,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       const upgradeToH264AfterPreview = () => {
         if (!active || !videoBootstrapPending || !WEBCODECS_SUPPORTED) return;
         videoBootstrapPending = false;
-        if (h264UpgradeTimer) {
-          clearTimeout(h264UpgradeTimer);
-          h264UpgradeTimer = null;
-        }
         useVideoRef.current = true;
         reconnectToVideoImmediately = true;
-        addLog("[mirror] PNG preview is visible; starting H.264 while keeping the image on screen");
+        addLog("[mirror] PNG frame was painted; starting H.264 while keeping the frame on screen");
         if (ws.readyState === WebSocket.OPEN) {
           ws.close(4001, "PNG preview ready; starting H.264");
         } else {
@@ -1063,10 +934,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
 
       ws.onclose = (ev) => {
         addLog(`[mirror] WebSocket closed; code=${ev.code}, reason="${ev.reason || "none"}", clean=${ev.wasClean}, mode=${useVideoRef.current ? "h264" : "png"}, selectionToCloseMs=${elapsedSinceSelectionMs() ?? "unavailable"}, openForMs=${socketOpenedAt ? Date.now() - socketOpenedAt : "not-opened"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}`);
-        if (h264UpgradeTimer) {
-          clearTimeout(h264UpgradeTimer);
-          h264UpgradeTimer = null;
-        }
         if (noFrameTimer) { clearTimeout(noFrameTimer); noFrameTimer = null; }
         if (noDecodedFrameTimer) { clearTimeout(noDecodedFrameTimer); noDecodedFrameTimer = null; }
         if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
@@ -1074,7 +941,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         if (!active) return;
         if (reconnectToVideoImmediately && useVideoRef.current) {
           reconnectToVideoImmediately = false;
-          addLog("[mirror] PNG preview is visible; opening H.264 without clearing the phone image");
+          addLog("[mirror] PNG frame was painted; opening H.264 without clearing the canvas");
           reconnectTimer = setTimeout(connect, 0);
           return;
         }
@@ -1103,10 +970,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
                 useVideoRef.current = false;
                 reconnectToPngImmediately = true;
               }
-              setMirrorStatus(
-                /screen is off|locked/i.test(j.error) ? "asleep" : "error",
-                `server error: ${j.error}`,
-              );
+              setMirrorStatus("error", `server error: ${j.error}`);
             } else if (j.info) {
               addLog(j.info);
               // If the server reports a stream restart, flush the decoder and
@@ -1184,7 +1048,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             // identically regardless of which stream mode is active.
             const cw = canvas.width;
             const ch = canvas.height;
-            let screenVisible: boolean | null = null;
             if (cw > 0 && ch > 0 && phoneSizeRef.current) {
               const { w: phoneW, h: phoneH } = phoneSizeRef.current;
               const phoneRatio  = phoneW / phoneH;
@@ -1204,7 +1067,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
                   ctx.drawImage(img, dx, dy, dw, dh);
                   canvasDrawnFrames++;
                   logFirstCanvasPaint("png", img.naturalWidth, img.naturalHeight);
-                  screenVisible = reportMirrorFrameEvidence(canvas, img.naturalWidth, img.naturalHeight);
+                  setMirrorStatus("live", "decoded PNG frame painted to the mirror");
                 } catch (error: any) {
                   decodeErrors++;
                   addLog(`[mirror] decoded PNG image could not be painted to canvas: ${error?.message ?? String(error)}`);
@@ -1231,20 +1094,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
                 noDecodedFrameTimer = null;
               }
             }
-            updateStatusFromScreenVisibility(screenVisible);
             revoke();
             if (videoBootstrapPending && active && WEBCODECS_SUPPORTED) {
-              if (screenVisible === true) {
-                upgradeToH264AfterPreview();
-              } else if (!h264UpgradeTimer) {
-                // If the first captured frame is still black while the phone
-                // wakes, wait briefly for a visible screenshot before asking
-                // the video route to perform its own readiness check.
-                h264UpgradeTimer = setTimeout(() => {
-                  h264UpgradeTimer = null;
-                  upgradeToH264AfterPreview();
-                }, 1_200);
-              }
+              upgradeToH264AfterPreview();
             }
           };
           img.onerror = () => {
@@ -1344,10 +1196,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     };
 
     connect();
-    // A WebSocket can remain open while screenrecord is only emitting codec
-    // headers or while the phone has gone dark. Once a live mirror loses
-    // decoded frames, expose the asleep state so the Power control offers
-    // WAKEUP instead of incorrectly offering Power off.
+    // A missing decoded frame means the mirror stream is stale; it does not
+    // prove that the physical phone screen is asleep. Report a stream error,
+    // never infer device power state from mirror pixels or frame timing.
     const streamHealthTimer = setInterval(() => {
       if (!active || !frameSeenRef.current || !lastDecodedAtRef.current) return;
       // UIAutomator dumps and chained device actions can legitimately pause the
@@ -1358,8 +1209,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       const decodedGapMs = Date.now() - lastDecodedAtRef.current;
       if (decodedGapMs > staleFrameThresholdMs && statusRef.current === "live") {
         setMirrorStatus(
-          "asleep",
-          `no decoded frame for ${decodedGapMs}ms (threshold=${staleFrameThresholdMs}ms, mode=${useVideoRef.current ? "h264" : "png"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, queue=${decoderRef.current?.decodeQueueSize ?? "n/a"}, automationActive=${automationActiveRef.current})`,
+          "error",
+          `mirror stream stalled: no decoded frame for ${decodedGapMs}ms (threshold=${staleFrameThresholdMs}ms, mode=${useVideoRef.current ? "h264" : "png"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, queue=${decoderRef.current?.decodeQueueSize ?? "n/a"}, automationActive=${automationActiveRef.current})`,
         );
       }
     }, 1_000);
@@ -1369,7 +1220,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (noFrameTimer)   clearTimeout(noFrameTimer);
       if (noDecodedFrameTimer) clearTimeout(noDecodedFrameTimer);
-      if (h264UpgradeTimer) clearTimeout(h264UpgradeTimer);
       if (clientHealthTimer) clearInterval(clientHealthTimer);
       clearInterval(streamHealthTimer);
       wsRef.current?.close();
@@ -1820,7 +1670,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     addLog(`Gesture cancelled`);
   }, [addLog, endDrag]);
 
-  const clickable = status === "live" || status === "asleep" || status === "error";
+  const clickable = status === "live" || status === "error";
 
   // ── Clipboard context menu ───────────────────────────────────────────────
   const [clipMenu, setClipMenu] = useState<{ x: number; y: number } | null>(null);
@@ -1883,12 +1733,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 z-10 pointer-events-none">
           <Loader2 className="w-5 h-5 animate-spin text-white/30" />
           <span className="text-[10px] text-white/30 select-none">Waiting for screen data…</span>
-        </div>
-      )}
-      {status === "asleep" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 z-10 pointer-events-none">
-          <Loader2 className="w-5 h-5 animate-spin text-white/30" />
-          <span className="text-[10px] text-white/40 select-none">Screen is asleep — tap to wake</span>
         </div>
       )}
       {status === "error" && (
