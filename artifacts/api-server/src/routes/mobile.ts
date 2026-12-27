@@ -2251,7 +2251,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         }
         displayReadinessComplete = true;
         rearmCurrentInitialStall?.();
-        mirrorDiagnostic(serial, "display readiness check completed before stream start", {
+        mirrorDiagnostic(serial, "display readiness check completed", {
           elapsedMs: elapsed(),
           durationMs: Date.now() - readinessStartedAt,
           screenProbeDurationMs,
@@ -2264,7 +2264,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         });
         logger.info(
           { serial, elapsedMs: elapsed(), screenWasAlreadyOn: screenOnBefore === true },
-          "[mobile-video] timing: display ready before screenrecord",
+          "[mobile-video] timing: display ready for H.264 capture",
         );
       })();
 
@@ -2787,7 +2787,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           if (!running) return;
           if (!sessionProducedRealFrame) {
             if (!displayReadinessComplete) {
-              mirrorDiagnostic(serial, "screenrecord exited before display readiness; waiting for wake before fallback", {
+              mirrorDiagnostic(serial, "screenrecord exited before display readiness; waiting for screen wake before H.264 retry", {
                 exitCode: code,
                 signal,
                 restartReason,
@@ -3088,7 +3088,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       logger.info({ serial, elapsedMs: elapsed(), adbPath }, "[mobile-video] timing: about to spawn screenrecord");
       spawnStream();
       await displayReadinessPromise;
-      logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: display readiness resolved after stream start");
+      logger.info({ serial, elapsedMs: elapsed() }, "[mobile-video] timing: display readiness resolved after H.264 stream start");
     });
   });
 

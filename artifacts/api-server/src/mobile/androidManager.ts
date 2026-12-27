@@ -5878,29 +5878,49 @@ export async function wakeScreenVerified(
   let wakeRequestError: unknown;
   let screenOn: boolean | null;
   if (options.verifyWhileWakeRequestRuns) {
+    let wakeRequestSettled = false;
     const wakeRequest = wakeScreen(serial).then(
-      () => ({ ok: true as const }),
+      () => {
+        wakeRequestSettled = true;
+        return { ok: true as const };
+      },
       error => {
+        wakeRequestSettled = true;
         wakeRequestError = error;
         return { ok: false as const };
       },
     );
-    screenOn = await waitForScreenOn(serial, 2500);
-    if (screenOn === true) {
-      // The screen is already verified on. Don't hold mirror startup on a
-      // UiAutomator2 response that may arrive after the panel has lit.
-      void wakeRequest.then(result => {
-        if (!result.ok) {
-          logger.warn(
-            { serial, error: wakeRequestError instanceof Error ? wakeRequestError.message : String(wakeRequestError) },
-            "[mobile-screen-state] screen_on request failed after the display was confirmed on",
-          );
-        }
-      });
-      return { screenOn, powerFallbackUsed: false };
+    const readinessDeadline = Date.now() + 7_000;
+    do {
+      screenOn = await isScreenOn(serial);
+      if (screenOn === true) {
+        // The screen is already verified on. Don't hold mirror startup on a
+        // UiAutomator2 response that may arrive after the panel has lit.
+        void wakeRequest.then(result => {
+          if (!result.ok) {
+            logger.warn(
+              { serial, error: wakeRequestError instanceof Error ? wakeRequestError.message : String(wakeRequestError) },
+              "[mobile-screen-state] screen_on request failed after the display was confirmed on",
+            );
+          }
+        });
+        return { screenOn, powerFallbackUsed: false };
+      }
+      if (screenOn === null || wakeRequestSettled) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    } while (Date.now() < readinessDeadline);
+
+    const wakeResult = await wakeRequest;
+    if (!wakeResult.ok) {
+      const screenOnAfterError = await isScreenOn(serial);
+      if (screenOnAfterError === true) {
+        return { screenOn: true, powerFallbackUsed: false };
+      }
+      throw wakeRequestError;
     }
-    await wakeRequest;
-    if (wakeRequestError) throw wakeRequestError;
+    // Re-read after the request completes so a slow poll or a slow screen
+    // transition cannot trigger a power-key press against a live display.
+    screenOn = await isScreenOn(serial);
   } else {
     await wakeScreen(serial);
     screenOn = await waitForScreenOn(serial, 2500);
