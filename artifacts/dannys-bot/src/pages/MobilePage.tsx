@@ -1200,24 +1200,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     };
 
     connect();
-    // A missing decoded frame means the mirror stream is stale; it does not
-    // prove that the physical phone screen is asleep. Report a stream error,
-    // never infer device power state from mirror pixels or frame timing.
-    const streamHealthTimer = setInterval(() => {
-      if (!active || !frameSeenRef.current || !lastDecodedAtRef.current) return;
-      // UIAutomator dumps and chained device actions can legitimately pause the
-      // decoder for several seconds while the phone remains awake. Keep the
-      // existing automation-aware grace period and record the exact cause
-      // whenever the live display becomes stale.
-      const staleFrameThresholdMs = automationActiveRef.current ? 30_000 : 10_000;
-      const decodedGapMs = Date.now() - lastDecodedAtRef.current;
-      if (decodedGapMs > staleFrameThresholdMs && statusRef.current === "live") {
-        setMirrorStatus(
-          "error",
-          `mirror stream stalled: no decoded frame for ${decodedGapMs}ms (threshold=${staleFrameThresholdMs}ms, mode=${useVideoRef.current ? "h264" : "png"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, queue=${decoderRef.current?.decodeQueueSize ?? "n/a"}, automationActive=${automationActiveRef.current})`,
-        );
-      }
-    }, 1_000);
     return () => {
       addLog(`[mirror] LiveCanvas stream effect cleaned up; live=${live}, active=${active}, status=${statusRef.current}, mode=${useVideoRef.current ? "h264" : "png"}, wsState=${wsRef.current?.readyState ?? "none"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}, decodeErrors=${decodeErrors}`);
       active = false;
@@ -1225,7 +1207,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       if (noFrameTimer)   clearTimeout(noFrameTimer);
       if (noDecodedFrameTimer) clearTimeout(noDecodedFrameTimer);
       if (clientHealthTimer) clearInterval(clientHealthTimer);
-      clearInterval(streamHealthTimer);
       wsRef.current?.close();
       closeDecoder();
     };

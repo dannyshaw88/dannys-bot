@@ -21,8 +21,8 @@ After H.264 has produced a usable frame, do not treat a replacement `screenrecor
 
 **How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame and preserve the existing client transition to PNG fallback.
 
-When the client reports a stale decoded-frame gap while the active transport is H.264, make the server end that H.264 session as a fatal stream error so the existing client handler switches to PNG immediately. Do not classify it as a sleeping phone or wake the device.
+When a user selects a Farm device, keep its mirror session open until the user closes it. A decoded-frame gap alone must not change the mirror to error or close the H.264 session; leave the last frame displayed while the transport remains active.
 
-**Why:** The Windows mirror screenshot showed the client only marking H.264 as stalled while leaving the same socket open, so it never reached the already-supported PNG fallback.
+**Why:** The user explicitly wants the selected mirror to stay active until closed and does not want frame-gap checks to show errors or force a transport switch.
 
-**How to apply:** Match only the client's explicit H.264 `mirror stream stalled: no decoded frame` status, include both client decoder and server screenrecord counters in the diagnostic, then send the fatal response and close the stream.
+**How to apply:** Remove the decoded-frame health timer and any server action triggered solely by that client status. Keep explicit close behavior; do not infer phone sleep or wake the device from missing frames.

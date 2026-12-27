@@ -2418,27 +2418,6 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               serverRestartCount: restartCount,
               wsBufferedBytes: ws.bufferedAmount,
             });
-            const clientReportedH264Stall =
-              msg.to === "error" &&
-              msg.transportMode === "h264" &&
-              /^mirror stream stalled: no decoded frame for \d+ms\b/.test(clientReason);
-            if (clientReportedH264Stall && running && ws.readyState === 1) {
-              const reason = `H.264 mirror stopped producing decoded frames (${finiteNumber(msg.lastDecodedAgeMs) ?? "unknown"}ms); switching to PNG screenshots`;
-              mirrorDiagnostic(serial, "client-reported H.264 decode stall; switching to PNG", {
-                clientReason,
-                clientDecodedFrames: finiteNumber(msg.decodedFrames),
-                clientDecodeErrors: finiteNumber(msg.decodeErrors),
-                clientDecoderState: typeof msg.decoderState === "string" ? msg.decoderState : "unknown",
-                clientDecodeQueueSize: finiteNumber(msg.decodeQueueSize),
-                clientLastInboundAgeMs: finiteNumber(msg.lastInboundAgeMs),
-                clientLastDecodedAgeMs: finiteNumber(msg.lastDecodedAgeMs),
-                serverSourceBytes: sourceBytesTotal,
-                serverLastSourceAgeMs: lastSourceByteAt ? Date.now() - lastSourceByteAt : null,
-                serverRestartCount: restartCount,
-              }, `[mobile-video] ${reason}; client=${clientReason}`);
-              ws.send(JSON.stringify({ error: reason, fatal: true }));
-              ws.close(4002, "H.264 decoder stalled; PNG fallback");
-            }
             return;
           }
           if ((msg.clientLag || msg.type === "client-lag") && running) {
