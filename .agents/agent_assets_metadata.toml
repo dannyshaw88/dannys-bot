@@ -1499,3 +1499,17 @@ mtime_ms = 1798401335445
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8c24224b-e7a4-4d82-8800-3c60ae66fed1/5d078130-1714-45dd-bf93-c01f4794d739"
 storage_version_token = "1798401340724081"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ZI7ibGhcaro87Bq2_L6ws"
+uri = "file://generated-artifacts/aura-farming-mass-snap-location-denial-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap location prompt hotpatch"
+description = "API-only patch that detects Snapchat’s live location permission prompt, taps Don't Allow once, and preserves the five-second capture wait."
+logical_id = "f94fced2-be76-4109-adb7-b4cf00e898d3"
+content_hash = "sha256:b3abf04d67bbebd5d1c6d725ed658ac9ad144b64b0b8eed86723c7805fa1360c"
+size = 2093499
+mtime_ms = 1798401925458
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f94fced2-be76-4109-adb7-b4cf00e898d3/2fec9abb-7de2-4d0e-86ba-aaa2d5285a76"
+storage_version_token = "1798401948980037"
+content_type = "application/octet-stream"

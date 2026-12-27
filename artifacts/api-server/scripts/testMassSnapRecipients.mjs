@@ -513,8 +513,11 @@ try {
   const captureFunction = massSnapSource.match(
     /async function captureMassSnapPhoto\(context: SnapchatContext\): Promise<boolean> \{[\s\S]*?\n\}\n\nasync function openSendTo/,
   )?.[0] ?? "";
-  assert.match(captureFunction, /await tapNode\(context, shutter,[\s\S]*?await context\.sleep\(5_000, "exact"\)/,
-    "Mass Snap waits exactly five seconds after its single shutter tap");
+  assert.match(
+    captureFunction,
+    /await tapNode\(context, shutter,[\s\S]*?const capturedAt = Date\.now\(\);[\s\S]*?await dismissLocationPermissionIfPresent\(context, editorState\)[\s\S]*?const remainingCaptureWait = Math\.max\(0, 5_000 - \(Date\.now\(\) - capturedAt\)\);[\s\S]*?await context\.sleep\(remainingCaptureWait, "exact"\)/,
+    "Mass Snap dismisses a live location prompt and still waits five seconds from its shutter tap",
+  );
   assert.doesNotMatch(massSnapSource, /waitForSnapchatPageSettle\(context, "Mass Snap camera-captured photo editor"\)/,
     "the capture step does not add a second randomized page-settle delay");
   assert.doesNotMatch(massSnapSource, /directoryPath|selectAtRandom|pickLocalFolderImage|pushFileToDevice|Camera Roll/,

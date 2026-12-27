@@ -48,8 +48,65 @@ function isCameraReady(state: UiState): boolean {
   );
 }
 
+function isLocationDenyLabel(value: string): boolean {
+  const normalized = value.trim().replace(/[‘’]/g, "'").replace(/\s+/g, " ").toLowerCase();
+  return normalized === "don't allow" || normalized === "dont allow";
+}
+
+function hasLocationPermissionPrompt(state: UiState): boolean {
+  const visibleNodes = state.nodes.filter(node => node.visibleToUser !== false);
+  const visibleText = visibleNodes.map(node => `${node.text} ${node.desc}`).join(" ");
+  const hasLocationRequest = /snapchat\s+wants\s+to\s+use\s+your\s+location/i.test(visibleText);
+  const hasDenyButton = visibleNodes.some(node =>
+    [node.text, node.desc].some(isLocationDenyLabel),
+  );
+  return hasLocationRequest && hasDenyButton;
+}
+
+function findLocationDenyButton(nodes: UiNode[]): UiNode | undefined {
+  const visibleNodes = nodes.filter(node => node.visibleToUser !== false);
+  const labelNode = visibleNodes.find(node => [node.text, node.desc].some(isLocationDenyLabel));
+  if (!labelNode || labelNode.clickable) return labelNode;
+  const point = center(labelNode);
+  return visibleNodes
+    .filter(node =>
+      node.clickable &&
+      point.x >= node.bounds[0] && point.x <= node.bounds[2] &&
+      point.y >= node.bounds[1] && point.y <= node.bounds[3],
+    )
+    .sort((a, b) =>
+      (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
+      (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
+    )[0] ?? labelNode;
+}
+
+async function dismissLocationPermissionIfPresent(
+  context: SnapchatContext,
+  state: UiState,
+): Promise<UiState | null> {
+  if (!hasLocationPermissionPrompt(state)) return state;
+  const denyButton = findLocationDenyButton(state.nodes);
+  if (!denyButton) {
+    context.onLog("Mass Snap stopped: Snapchat's location prompt was visible without its live Don't Allow control.");
+    return null;
+  }
+  context.onLog("Mass Snap: Snapchat's location prompt was visible; tapping its live Don't Allow control.");
+  if (!await tapNode(context, denyButton, "deny Snapchat location permission for Mass Snap", 250, true)) {
+    return null;
+  }
+  const freshState = await dump(context.serial);
+  if (hasLocationPermissionPrompt(freshState)) {
+    context.onLog("Mass Snap stopped: Snapchat's location prompt remained after the single Don't Allow tap.");
+    return null;
+  }
+  context.onLog("Mass Snap: the location prompt cleared after Don't Allow.");
+  return freshState;
+}
+
 async function openCamera(context: SnapchatContext): Promise<UiState | null> {
-  let state = await dump(context.serial);
+  let state: UiState | null = await dump(context.serial);
+  state = await dismissLocationPermissionIfPresent(context, state);
+  if (!state) return null;
   if (isCameraReady(state)) return state;
   const cameraTab = state.nodes.find(node =>
     node.clickable && shortResourceId(node) === "ngs_camera_icon_container",
@@ -61,10 +118,12 @@ async function openCamera(context: SnapchatContext): Promise<UiState | null> {
   await waitForSnapchatPageSettle(context, "Mass Snap Camera");
   for (let read = 0; read < 10 && !context.isAborted(); read++) {
     state = await dump(context.serial);
+    state = await dismissLocationPermissionIfPresent(context, state);
+    if (!state) return null;
     if (isCameraReady(state)) return state;
     if (read < 9) await context.sleep(500, "exact");
   }
-  context.onLog("Mass Snap stopped: Camera did not expose its live shutter and Memories controls.");
+  context.onLog("Mass Snap stopped: Camera did not expose its live shutter.");
   return null;
 }
 
@@ -82,8 +141,12 @@ async function captureMassSnapPhoto(context: SnapchatContext): Promise<boolean> 
   if (!await tapNode(context, shutter, "take a Mass Snap photo with Snapchat Camera", 0, true, "Snapchat photo editor")) {
     return false;
   }
+  const capturedAt = Date.now();
   context.onLog("Mass Snap: took a photo using Snapchat's live Camera.");
-  await context.sleep(5_000, "exact");
+  const editorState = await dump(context.serial);
+  if (!await dismissLocationPermissionIfPresent(context, editorState)) return false;
+  const remainingCaptureWait = Math.max(0, 5_000 - (Date.now() - capturedAt));
+  if (remainingCaptureWait > 0) await context.sleep(remainingCaptureWait, "exact");
   if (context.isAborted()) return false;
   context.onLog("Mass Snap: waited 5 seconds after capture before using the enabled editor control.");
   return true;
