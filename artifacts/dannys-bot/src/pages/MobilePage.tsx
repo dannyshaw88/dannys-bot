@@ -5150,10 +5150,6 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadSnap,
             ...(incomingSnapchatTools.uploadSnap ?? {}),
           },
-          uploadSnap: {
-            ...AUTOMATION_DEFAULTS.snapchatTools.uploadSnap,
-            ...(incomingSnapchatTools.uploadSnap ?? {}),
-          },
           uploadVideo: {
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadVideo,
             ...(incomingSnapchatTools.uploadVideo ?? {}),
@@ -5161,6 +5157,26 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
           massSnap: {
             ...AUTOMATION_DEFAULTS.snapchatTools.massSnap,
             ...(incomingSnapchatTools.massSnap ?? {}),
+          },
+          addFriends: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.addFriends,
+            ...(incomingSnapchatTools.addFriends ?? {}),
+          },
+          replyUnreadChats: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.replyUnreadChats,
+            ...(incomingSnapchatTools.replyUnreadChats ?? {}),
+          },
+          viewStories: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.viewStories,
+            ...(incomingSnapchatTools.viewStories ?? {}),
+          },
+          viewDiscover: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.viewDiscover,
+            ...(incomingSnapchatTools.viewDiscover ?? {}),
+          },
+          viewSnaps: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.viewSnaps,
+            ...(incomingSnapchatTools.viewSnaps ?? {}),
           },
         },
         makePostLocalFolderEnabled: true,

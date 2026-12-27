@@ -30,9 +30,12 @@ export function SnapchatSettingsPanel({
   onShuffleChange,
   onToolUpdate,
 }: SnapchatSettingsPanelProps) {
-  // Existing slots may have been saved before Upload a Video was introduced.
-  // Fill its defaults locally as well as during hydration so legacy records
-  // cannot crash the entire Farm page.
+  // Older slots may not have the newly added weekly schedule fields. Merge
+  // per-tool defaults locally as well as during hydration so they still render.
+  const uploadSnapSettings = {
+    ...snapchatToolSettingsDefaults.uploadSnap,
+    ...settings.uploadSnap,
+  };
   const uploadVideoSettings = {
     ...snapchatToolSettingsDefaults.uploadVideo,
     ...settings.uploadVideo,
@@ -65,6 +68,18 @@ export function SnapchatSettingsPanel({
     ...snapchatToolSettingsDefaults.replyUnreadChats,
     ...settings.replyUnreadChats,
   };
+  const viewStoriesSettings = {
+    ...snapchatToolSettingsDefaults.viewStories,
+    ...settings.viewStories,
+  };
+  const viewDiscoverSettings = {
+    ...snapchatToolSettingsDefaults.viewDiscover,
+    ...settings.viewDiscover,
+  };
+  const viewSnapsSettings = {
+    ...snapchatToolSettingsDefaults.viewSnaps,
+    ...settings.viewSnaps,
+  };
 
   return (
     <div className="bg-card border border-border rounded-xl p-5 space-y-5">
@@ -80,7 +95,7 @@ export function SnapchatSettingsPanel({
         </div>
       </div>
       <UploadSnapSetting
-        value={settings.uploadSnap}
+        value={uploadSnapSettings}
         loading={loading}
         phoneSerial={phoneSerial}
         slotIdx={slotIdx}
@@ -108,17 +123,17 @@ export function SnapchatSettingsPanel({
         onUpdate={patch => onToolUpdate("addFriends", patch as Record<string, unknown>)}
       />
       <ViewSpotlightsSetting
-        value={settings.viewStories}
+        value={viewStoriesSettings}
         loading={loading}
         onUpdate={patch => onToolUpdate("viewStories", patch as Record<string, unknown>)}
       />
       <ViewDiscoverSetting
-        value={settings.viewDiscover}
+        value={viewDiscoverSettings}
         loading={loading}
         onUpdate={patch => onToolUpdate("viewDiscover", patch as Record<string, unknown>)}
       />
       <ViewSnapsSetting
-        value={settings.viewSnaps}
+        value={viewSnapsSettings}
         loading={loading}
         onUpdate={patch => onToolUpdate("viewSnaps", patch as Record<string, unknown>)}
       />

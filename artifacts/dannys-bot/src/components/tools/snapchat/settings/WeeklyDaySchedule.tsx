@@ -23,8 +23,11 @@ export function WeeklyDaySchedule({
   testId,
   onChange,
 }: WeeklyDayScheduleProps) {
+  const safeDaysOfWeek = Array.isArray(daysOfWeek)
+    ? daysOfWeek
+    : WEEKDAY_OPTIONS.map(option => option.day);
   const selectedDays = new Set(
-    daysOfWeek.filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
+    safeDaysOfWeek.filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
   );
 
   const toggleDay = (day: number, checked: boolean) => {
@@ -70,7 +73,7 @@ export function WeeklyDaySchedule({
       >
         <input
           type="checkbox"
-          checked={randomizeDays}
+          checked={randomizeDays === true}
           onChange={event => onChange({ randomizeDays: event.target.checked })}
           disabled={disabled}
           className="h-3 w-3 accent-primary"
