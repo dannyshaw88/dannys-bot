@@ -15,11 +15,11 @@ Preserve a 30-second no-output watchdog after a real frame has streamed. Manual 
 
 **How to apply:** Keep the first-frame and automation-aware stall handling intact; use the longer threshold only after the stream has already produced a real frame.
 
-After H.264 has produced a usable frame, do not treat a replacement `screenrecord` process that emits only codec headers and exits as a healthy restart. Allow one replacement without a usable frame, then fall back to PNG screenshots; reset the counter only after a usable frame returns.
+After H.264 has produced a usable frame, do not treat a replacement `screenrecord` process that emits only codec headers and exits as a healthy restart. Allow one replacement without a usable frame, then close that H.264 session so the client reconnects using H.264; reset the counter only after a usable frame returns.
 
 **Why:** A Windows capture showed the phone awake while replacement processes exited normally after about 200 ms with only 61 bytes, causing an unbounded H.264 restart loop and a black mirror.
 
-**How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame and preserve the existing client transition to PNG fallback.
+**How to apply:** Keep H.264 enabled for healthy streams, but bound repeated post-frame exits without a usable frame. Never switch the mirror to PNG; close the failed H.264 session and let the client reconnect using H.264.
 
 When a user selects a Farm device, keep its mirror session open until the user closes it. A decoded-frame gap alone must not change the mirror to error or close the H.264 session; leave the last frame displayed while the transport remains active.
 
@@ -27,8 +27,8 @@ When a user selects a Farm device, keep its mirror session open until the user c
 
 **How to apply:** Remove the decoded-frame health timer and any server action triggered solely by that client status. Keep explicit close behavior; do not infer phone sleep or wake the device from missing frames.
 
-On WebCodecs-capable clients, open H.264 as the first stream. Do not serialize an initial PNG preview before H.264; retain PNG only for unsupported WebCodecs or a real H.264 fallback. Do not close the client socket solely because no initial binary frame arrived within a fixed timeout.
+The mirror is H.264-only. On WebCodecs-capable clients, open H.264 as the first and only stream. Do not serialize an initial PNG preview, switch to PNG on server/decoder errors, or close the client socket solely because no initial binary frame arrived within a fixed timeout.
 
-**Why:** The PNG bootstrap added a screenshot wait and a second WebSocket startup before the live stream, delaying the first H.264 frame. A client-side no-bytes timeout also interrupted the selected mirror while the phone or encoder was still waking.
+**Why:** The PNG bootstrap added a screenshot wait and a second WebSocket startup before the live stream, delaying the first H.264 frame. The user explicitly requested no mirror fallback, and a client-side no-bytes timeout interrupted the selected mirror while the phone or encoder was still waking.
 
-**How to apply:** Start H.264 on initial connect; keep the server's device wake, screen-timeout protection, stale encoder cleanup, and capture recovery behavior. Avoid browser-side fixed startup deadlines that close an otherwise open mirror session.
+**How to apply:** Start H.264 on initial connect; keep the server's device wake, screen-timeout protection, stale encoder cleanup, and H.264-only capture recovery behavior. Avoid browser-side fixed startup deadlines that close an otherwise open mirror session. If WebCodecs is unavailable, report that H.264 decoding is unsupported rather than switching formats.

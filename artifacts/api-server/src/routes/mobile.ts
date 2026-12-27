@@ -2822,8 +2822,8 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 ? 750
                 : 2_500;
             const reason = restartReason === "stall"
-              ? `screenrecord produced no usable H.264 frame within ${firstFrameDeadlineMs}ms; switching to PNG`
-              : `screenrecord exited before producing a usable H.264 frame; switching to PNG`;
+              ? `screenrecord produced no usable H.264 frame within ${firstFrameDeadlineMs}ms`
+              : "screenrecord exited before producing a usable H.264 frame";
             logger.warn(
               {
                 serial,
@@ -2839,9 +2839,9 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 displayScreenOn,
                 stderr: stderrOut.trim(),
               },
-              "[mobile-video] screenrecord ended before the first frame; switching to screenshot fallback",
+              "[mobile-video] screenrecord ended before the first frame; closing this H.264 attempt",
             );
-            mirrorDiagnostic(serial, "screenrecord exited before first usable frame; switching to PNG", {
+            mirrorDiagnostic(serial, "screenrecord exited before first usable frame; closing this H.264 attempt", {
               exitCode: code,
               signal,
               restartReason,
@@ -2860,7 +2860,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             // then stall without stderr. Sample informational as well as
             // warning/error messages from the encoder, display and surface
             // components so the next failure can be tied to a device-side
-            // cause. This is fire-and-forget and never delays PNG fallback.
+            // cause. This is fire-and-forget and never delays H.264 reconnect.
             void execFileP(adbPath, [
               "-s", serial, "shell", "logcat", "-d", "-t", "500", "-v", "time", "-s",
               "ScreenRecord:I", "screenrecord:I", "MediaCodec:I", "CCodec:I",
@@ -2921,7 +2921,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               return;
             }
 
-            const reason = `screenrecord replacements exited without a usable frame (${processAgeMs}ms, ${bytesTotal} bytes); switching to PNG`;
+            const reason = `screenrecord replacements exited without a usable H.264 frame (${processAgeMs}ms, ${bytesTotal} bytes)`;
             logger.warn({
               serial,
               processAgeMs,
@@ -2931,7 +2931,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               postFrameNoUsableFrameExitCount,
               restartReason,
             }, `[mobile-video] ${reason}`);
-            mirrorDiagnostic(serial, "repeated H.264 replacement failures; switching to screenshot fallback", {
+            mirrorDiagnostic(serial, "repeated H.264 replacement failures; closing this H.264 session", {
               reason,
               processAgeMs,
               processBytes: bytesTotal,
@@ -2971,13 +2971,13 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               return;
             }
             // A natural no-output exit may mean H.264 is unsupported. A
-            // watchdog/client-requested stop gets one bounded restart first;
-            // only after that recovery attempt do we use the PNG fallback.
+            // watchdog/client-requested stop gets one bounded H.264 restart;
+            // after that, close this session so the client reconnects H.264.
             logger.warn(
               { serial, code, signal, restartReason, noDataRestartCount, stderr: stderrOut.trim() },
-              "[mobile-video] screenrecord produced no data; switching to screenshot fallback",
+              "[mobile-video] screenrecord produced no data; closing this H.264 session",
             );
-            mirrorDiagnostic(serial, "screenrecord exited without any stdout; switching to screenshot fallback", {
+            mirrorDiagnostic(serial, "screenrecord exited without any stdout; closing this H.264 session", {
               exitCode: code,
               signal,
               restartReason,

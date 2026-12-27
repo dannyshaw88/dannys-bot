@@ -418,10 +418,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
   useEffect(() => { onExpectedTapRef.current = onExpectedTap; }, [onExpectedTap]);
   const fpsCountRef  = useRef(0);
   const lastDecodedAtRef = useRef(0);
-  // Video mode: true H.264 stream decoded with WebCodecs (near-instant).
-  // Falls back to the legacy PNG-polling endpoint if screenrecord/WebCodecs
-  // isn't available on this machine/device.
-  const useVideoRef  = useRef(WEBCODECS_SUPPORTED);
   const demuxerRef   = useRef<AnnexBDemuxer | null>(null);
   const decoderRef   = useRef<VideoDecoder | null>(null);
   const configuredRef = useRef(false);
@@ -553,7 +549,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let clientHealthTimer: ReturnType<typeof setInterval> | null = null;
     let attemptCount = 0;
     let lastVideoResyncAt = 0;
-    let reconnectToPngImmediately = false;
     let waitingForKeyFrame = true;
     let decodeQueueHighSince = 0;
     const sessionStartedAt = Date.now();
@@ -574,7 +569,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let canvasUnavailableLogged = false;
 
     const diagnosticSnapshot = () => ({
-      transportMode: useVideoRef.current ? "h264" : "png",
+      transportMode: "h264",
       status: statusRef.current,
       inboundBytes,
       binaryMessages,
@@ -614,11 +609,11 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       ) return null;
       return Math.round(now - selectionStartedAtPerf);
     };
-    const logFirstCanvasPaint = (mode: "h264" | "png", videoW: number, videoH: number) => {
+    const logFirstCanvasPaint = (videoW: number, videoH: number) => {
       if (firstCanvasPaintLogged) return;
       firstCanvasPaintLogged = true;
       const details = {
-        mode,
+        mode: "h264",
         selectionToPaintMs: elapsedSinceSelectionMs(),
         canvasMountToPaintMs: Math.round(performance.now() - canvasEffectStartedAtPerf),
         socketOpenToPaintMs: socketOpenedAt ? Date.now() - socketOpenedAt : null,
@@ -631,7 +626,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         event: "first-frame-painted",
         from: statusRef.current,
         to: statusRef.current,
-        reason: `first ${mode} frame painted`,
+        reason: "first H.264 frame painted",
         elapsedMs: Date.now() - sessionStartedAt,
         ...details,
       });
@@ -656,10 +651,6 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       });
     };
 
-    // Start with the live H.264 stream on the first connection. PNG remains
-    // available for browsers without WebCodecs and as a server-error fallback.
-    useVideoRef.current = WEBCODECS_SUPPORTED;
-
     // Mounting/navigating to a device must not start a real Android mirror.
     // Opening the stream performs ADB/scrcpy work and can wake or otherwise
     // contend with the device while the user is only selecting it. The
@@ -669,6 +660,12 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       return () => { active = false; };
     }
     addLog(`[mirror] stream startup began — selectionToCanvasMs=${elapsedSinceSelectionMs() ?? "unavailable"} canvas=${canvasRef.current?.width ?? 0}x${canvasRef.current?.height ?? 0} webCodecs=${WEBCODECS_SUPPORTED} visibility=${document.visibilityState}`);
+    if (!WEBCODECS_SUPPORTED) {
+      const reason = "H.264 decoding is unavailable in this browser";
+      addLog(`[mirror] ${reason}`);
+      setMirrorStatus("error", reason);
+      return () => { active = false; };
+    }
     if (/^adb-[\w.-]+\.?_adb-tls-connect\._tcp$/i.test(serial)) {
       const reason = "This slot uses a temporary Wi-Fi discovery name. Pair the phone to its original Phone Farm slot instead of mirroring this extra slot.";
       addLog(`[mirror] refusing unstable ADB mDNS slot serial=${serial}; ${reason}`);
@@ -694,7 +691,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     // WebCodecs work, then wait for the new stream's SPS/IDR. Keep the
     // WebSocket open so a temporary decode backlog is not a disconnect cycle.
     const requestVideoResync = (reason: string) => {
-      if (!active || !useVideoRef.current) return;
+      if (!active) return;
       const now = Date.now();
       if (now - lastVideoResyncAt < 3_000) return;
       lastVideoResyncAt = now;
@@ -780,7 +777,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
           try {
             ctx.drawImage(frame, dx, dy, dw, dh);
             canvasDrawnFrames++;
-            logFirstCanvasPaint("h264", frame.displayWidth, frame.displayHeight);
+      logFirstCanvasPaint(frame.displayWidth, frame.displayHeight);
             setMirrorStatus("live", "decoded frame painted to the mirror");
           } catch (error: any) {
             decodeErrors++;
@@ -848,16 +845,15 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
       closeDecoder();
       attemptCount++;
-      const socketMode = useVideoRef.current ? "h264" : "png";
-      const url = socketMode === "h264" ? makeVideoWsUrl(serial) : makeWsUrl(serial);
-      setMirrorStatus("connecting", `opening ${socketMode === "h264" ? "H.264" : "PNG"} WebSocket attempt ${attemptCount}`);
-      addLog(`[mirror] opening ${socketMode === "h264" ? "H.264" : "PNG"} WebSocket attempt ${attemptCount}; selectionToConnectMs=${elapsedSinceSelectionMs() ?? "unavailable"}; canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
+      const url = makeVideoWsUrl(serial);
+      setMirrorStatus("connecting", `opening H.264 WebSocket attempt ${attemptCount}`);
+      addLog(`[mirror] opening H.264 WebSocket attempt ${attemptCount}; selectionToConnectMs=${elapsedSinceSelectionMs() ?? "unavailable"}; canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
 
       let ws: WebSocket;
       try {
         ws = new WebSocket(url);
       } catch (e: any) {
-        addLog(`[mirror] WebSocket constructor failed (attempt ${attemptCount}, mode=${useVideoRef.current ? "h264" : "png"}): ${e?.message ?? String(e)}`);
+        addLog(`[mirror] H.264 WebSocket constructor failed (attempt ${attemptCount}): ${e?.message ?? String(e)}`);
         setMirrorStatus("error", `WebSocket constructor failed: ${e?.message ?? String(e)}`);
         if (active) reconnectTimer = setTimeout(connect, 3_000);
         return;
@@ -867,15 +863,15 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       wsRef.current = ws;
       setTimeout(() => {
         if (active && ws.readyState === WebSocket.CONNECTING) {
-          addLog(`[mirror] WebSocket handshake still pending after 2s; mode=${useVideoRef.current ? "h264" : "png"}, attempt=${attemptCount}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
+          addLog(`[mirror] H.264 WebSocket handshake still pending after 2s; attempt=${attemptCount}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
         }
       }, 2_000);
 
       ws.onopen = () => {
         if (!active) { ws.close(); return; }
         socketOpenedAt = Date.now();
-        addLog(`[mirror] WebSocket open; mode=${useVideoRef.current ? "h264" : "png"}, attempt=${attemptCount}, selectionToOpenMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountToOpenMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, waiting for first binary data`);
-        setMirrorStatus("waiting", `WebSocket open; waiting for first ${useVideoRef.current ? "H.264" : "PNG"} bytes`);
+        addLog(`[mirror] H.264 WebSocket open; attempt=${attemptCount}, selectionToOpenMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountToOpenMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, waiting for first binary data`);
+        setMirrorStatus("waiting", "H.264 stream connected; waiting for video data");
         sendClientReport("client-health", {
           reportReason: "socket-open",
           documentVisibility: document.visibilityState,
@@ -891,22 +887,15 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       };
 
       ws.onerror = () => {
-        addLog(`[mirror] WebSocket error: readyState=${ws.readyState}, mode=${useVideoRef.current ? "h264" : "png"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, decodedFrames=${decodedFrames}`);
+        addLog(`[mirror] H.264 WebSocket error: readyState=${ws.readyState}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, decodedFrames=${decodedFrames}`);
         setMirrorStatus("error", `WebSocket error (readyState=${ws.readyState})`);
       };
 
       ws.onclose = (ev) => {
-        addLog(`[mirror] WebSocket closed; code=${ev.code}, reason="${ev.reason || "none"}", clean=${ev.wasClean}, mode=${useVideoRef.current ? "h264" : "png"}, selectionToCloseMs=${elapsedSinceSelectionMs() ?? "unavailable"}, openForMs=${socketOpenedAt ? Date.now() - socketOpenedAt : "not-opened"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}`);
+        addLog(`[mirror] H.264 WebSocket closed; code=${ev.code}, reason="${ev.reason || "none"}", clean=${ev.wasClean}, selectionToCloseMs=${elapsedSinceSelectionMs() ?? "unavailable"}, openForMs=${socketOpenedAt ? Date.now() - socketOpenedAt : "not-opened"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}`);
         if (clientHealthTimer) { clearInterval(clientHealthTimer); clientHealthTimer = null; }
         closeDecoder();
         if (!active) return;
-        if (reconnectToPngImmediately && !useVideoRef.current) {
-          reconnectToPngImmediately = false;
-          addLog("[mirror] opening PNG fallback immediately after H.264 produced no first frame");
-          setMirrorStatus("connecting", "switching directly to PNG screenshot mirroring");
-          reconnectTimer = setTimeout(connect, 0);
-          return;
-        }
         setMirrorStatus("connecting", `WebSocket closed (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}); reconnecting`);
         reconnectTimer = setTimeout(connect, 2_000);
       };
@@ -917,14 +906,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             const j = JSON.parse(ev.data as string);
             if (j.error) {
               addLog(`[mirror] server error: ${j.error}; fatal=${!!j.fatal}, selectionElapsedMs=${elapsedSinceSelectionMs() ?? "unavailable"}, canvasMountElapsedMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}, elapsedMs=${Date.now() - sessionStartedAt}`);
-              if (j.fatal && socketMode === "h264" && useVideoRef.current) {
-                // Video path failed before producing the first usable frame —
-                // drop to screenshot mode without the normal reconnect pause.
-                addLog("[mirror] server marked H.264 unavailable; switching to PNG screenshot mirroring");
-                useVideoRef.current = false;
-                reconnectToPngImmediately = true;
-              }
-              setMirrorStatus("error", `server error: ${j.error}`);
+              setMirrorStatus("connecting", "H.264 stream reconnecting");
             } else if (j.info) {
               addLog(j.info);
               // If the server reports a stream restart, flush the decoder and
@@ -949,101 +931,8 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         if (!firstDataLogged) {
           firstDataLogged = true;
           firstBinaryAt = Date.now();
-          addLog(`[mirror] first binary data arrived ${socketOpenedAt ? Date.now() - socketOpenedAt : "unknown"}ms after WebSocket open; bytes=${messageBytes}, mode=${useVideoRef.current ? "h264" : "png"}`);
+          addLog(`[mirror] first H.264 data arrived ${socketOpenedAt ? Date.now() - socketOpenedAt : "unknown"}ms after WebSocket open; bytes=${messageBytes}`);
           addLog(`[mirror] first binary timing; selectionToBinaryMs=${elapsedSinceSelectionMs() ?? "unavailable"}; canvasMountToBinaryMs=${Math.round(performance.now() - canvasEffectStartedAtPerf)}`);
-        }
-
-        if (socketMode === "png") {
-          // Legacy PNG-per-frame path.
-          fpsCountRef.current++;
-          const canvas = canvasRef.current;
-          if (!canvas) {
-            if (!canvasUnavailableLogged) {
-              canvasUnavailableLogged = true;
-              addLog("[mirror] PNG bytes are arriving, but the canvas element is unavailable");
-              sendClientReport("client-status", {
-                event: "png-canvas-unavailable",
-                from: statusRef.current,
-                to: statusRef.current,
-                reason: "canvas element missing while PNG bytes arrived",
-              });
-            }
-            return;
-          }
-          const blob = new Blob([ev.data as ArrayBuffer], { type: "image/png" });
-          const url  = URL.createObjectURL(blob);
-          const img  = new Image();
-          const revoke = () => URL.revokeObjectURL(url);
-          img.onload = () => {
-            if (!active) { revoke(); return; }
-            decodedFrames++;
-            if (!phoneSizeRef.current) {
-              const sz = { w: img.naturalWidth, h: img.naturalHeight };
-              phoneSizeRef.current = sz;
-              onDimensions?.(sz.w, sz.h);
-            }
-            // Same letterbox-draw as the H.264 path so mapToPhone() works
-            // identically regardless of which stream mode is active.
-            const cw = canvas.width;
-            const ch = canvas.height;
-            if (cw > 0 && ch > 0 && phoneSizeRef.current) {
-              const { w: phoneW, h: phoneH } = phoneSizeRef.current;
-              const phoneRatio  = phoneW / phoneH;
-              const canvasRatio = cw / ch;
-              let dw: number, dh: number, dx: number, dy: number;
-              if (canvasRatio > phoneRatio) {
-                dh = ch; dw = Math.round(dh * phoneRatio); dx = Math.round((cw - dw) / 2); dy = 0;
-              } else {
-                dw = cw; dh = Math.round(dw / phoneRatio); dx = 0; dy = Math.round((ch - dh) / 2);
-              }
-              drawRectRef.current = { dx, dy, dw, dh };
-              const ctx = getCtx();
-              if (ctx) {
-                ctx.fillStyle = "#000";
-                ctx.fillRect(0, 0, cw, ch);
-                try {
-                  ctx.drawImage(img, dx, dy, dw, dh);
-                  canvasDrawnFrames++;
-                  logFirstCanvasPaint("png", img.naturalWidth, img.naturalHeight);
-                  setMirrorStatus("live", "decoded PNG frame painted to the mirror");
-                } catch (error: any) {
-                  decodeErrors++;
-                  addLog(`[mirror] decoded PNG image could not be painted to canvas: ${error?.message ?? String(error)}`);
-                  sendClientReport("client-status", {
-                    event: "png-canvas-draw-failed",
-                    from: statusRef.current,
-                    to: statusRef.current,
-                    reason: error?.message ?? String(error),
-                  });
-                }
-              } else if (!canvasUnavailableLogged) {
-                canvasUnavailableLogged = true;
-                addLog("[mirror] PNG image decoded, but a 2D canvas context could not be created");
-              }
-            } else if (!canvasUnavailableLogged) {
-              canvasUnavailableLogged = true;
-              addLog(`[mirror] PNG image decoded, but canvas has zero size (${cw}x${ch})`);
-            }
-            lastDecodedAtRef.current = Date.now();
-            if (!firstDecodedFrameLogged) {
-              firstDecodedFrameLogged = true;
-            }
-            revoke();
-          };
-          img.onerror = () => {
-            decodeErrors++;
-            const reason = `Image.onerror while decoding ${messageBytes} PNG bytes`;
-            addLog(`[mirror] PNG image decode failed #${decodeErrors}; ${reason}`);
-            sendClientReport("client-status", {
-              event: "png-decode-failed",
-              from: statusRef.current,
-              to: statusRef.current,
-              reason,
-            });
-            revoke();
-          };
-          img.src = url;
-          return;
         }
 
         // Real H.264 stream: demux Annex-B bytes into access units and feed
@@ -1081,14 +970,13 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
             } catch (e: any) {
               decodeErrors++;
               const reason = e?.message ?? String(e);
-              addLog(`[mirror] WebCodecs configure failed: ${reason}; SPS-bytes=${sps.length} — switching to PNG fallback`);
+              addLog(`[mirror] H.264 WebCodecs configure failed: ${reason}; SPS-bytes=${sps.length}; reconnecting H.264`);
               sendClientReport("client-status", {
                 event: "decoder-configure-failed",
                 from: statusRef.current,
                 to: statusRef.current,
                 reason,
               });
-              useVideoRef.current = false;
               closeDecoder();
               ws.close();
               return;
@@ -1128,7 +1016,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
 
     connect();
     return () => {
-      addLog(`[mirror] LiveCanvas stream effect cleaned up; live=${live}, active=${active}, status=${statusRef.current}, mode=${useVideoRef.current ? "h264" : "png"}, wsState=${wsRef.current?.readyState ?? "none"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}, decodeErrors=${decodeErrors}`);
+      addLog(`[mirror] LiveCanvas stream effect cleaned up; live=${live}, active=${active}, status=${statusRef.current}, mode=h264, wsState=${wsRef.current?.readyState ?? "none"}, inboundBytes=${inboundBytes}, binaryMessages=${binaryMessages}, accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, canvasDrawnFrames=${canvasDrawnFrames}, decodeErrors=${decodeErrors}`);
       active = false;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (clientHealthTimer) clearInterval(clientHealthTimer);
