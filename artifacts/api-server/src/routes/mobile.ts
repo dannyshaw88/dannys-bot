@@ -2597,21 +2597,12 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
           adbPath,
         });
 
-        // screenrecord on some OEM builds (MIUI especially) will hand back
-        // SPS/PPS and then go completely silent — no more stdout, no exit,
-        // no error — if the virtual display it's mirroring stops producing
-        // new frames (keyguard re-engaging, always-on-display swallowing the
-        // real screen, DRM/secure-surface blocking, etc). That looks exactly
-        // like "connected but frozen forever" from the client's side. Watch
-        // for a stall and force a fresh screenrecord + re-poke the device
-        // rather than hanging indefinitely.
-        // Only surface the "stalled" notice once per stall episode — every
-        // restart re-arms the timer, and if the screen genuinely stays off
-        // the old code kept logging/sending the same message every 6s
-        // forever (this is what filled the Log panel with endless "Tap the
-        // mirror to wake" lines). Reset the flag only when real data flows
-        // again, so the client still gets a single fresh notice per episode.
-        // Stall threshold — three tiers:
+        // Before the first usable frame, a bounded stall timer can recover a
+        // capture that began while the panel was still waking. After a frame
+        // has arrived, silence is not a failure: Android may stop emitting
+        // H.264 while a lock screen is static. Keep the socket and last frame
+        // alive until new screen content arrives or the user closes the mirror.
+        // Stall threshold — initial frame only:
         //
         //  1. No real frame yet: allow up to 10 s while display readiness is
         //     unresolved. After wake, give the initial capture 2.5 s and its
@@ -2620,30 +2611,26 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
         //     retry stalls, close this H.264 attempt. Never switch this mirror
         //     to PNG or keep restarting a stream that emits only codec headers.
         //
-        //  2. Real frames were flowing:
-        //     Wait 30 s whether or not automation is active. Accessibility
-        //     dumps and manual phone use can both pause output; a short quiet
-        //     interval must not repeatedly kill an otherwise usable stream.
-        //
         // A complete IDR is definitive frame evidence. The size check below
         // remains as a fallback for non-IDR frame streams and transport chunks.
-        const stallThresholdMs = () => {
+        const stallThresholdMs = (): number | null => {
+          // Once this session has a real frame, a static screen is still a
+          // valid mirror state; never restart solely because stdout is quiet.
+          if (sessionProducedRealFrame || sawRealFrame) return null;
           // Give the panel time to wake before restarting a capture that
           // started concurrently. The first capture gets a short deadline;
-          // the one post-wake retry gets a shorter deadline because a stalled
-          // second encoder adds delay without helping a device that cannot
-          // produce its first frame from screenrecord.
+          // the one post-wake retry gets a shorter deadline.
           if (!sawRealFrame) {
             if (!displayReadinessComplete || displayScreenOn !== true) return 10_000;
             return displayReadinessRecoveryStarted ? 750 : 2_500;
           }
-          // Once real frames have flowed, allow pauses for automation dumps or
-          // manual phone use before forcing screenrecord recovery.
-          return 30_000;
+          return null;
         };
         let stallTimer: NodeJS.Timeout | null = null;
-        const armStall = (ms: number) => {
+        const armStall = (ms: number | null) => {
           if (stallTimer) clearTimeout(stallTimer);
+          stallTimer = null;
+          if (ms === null || !running) return;
           stallTimer = setTimeout(() => {
             mirrorDiagnostic(serial, "screenrecord stdout stalled", {
               stallThresholdMs: ms,

@@ -15,11 +15,17 @@ While a manual mirror WebSocket is open, also hold Android's USB `stay_on_while_
 
 **How to apply:** Acquire the USB stay-awake lease with the mirror timeout lease before waking the panel. Restore the exact previous setting on normal final WebSocket close, and never make this a persistent setting or apply it to HST-only leases.
 
-Preserve a 30-second no-output watchdog after a real frame has streamed. Manual phone use may happen outside the app's automation scheduler, so a six-second watchdog can repeatedly interrupt an active mirror.
+After the first usable H.264 frame, do not restart or close the mirror solely because screenrecord emits no more bytes. A static Android screen can legitimately stay quiet; keep the socket open and leave the last painted frame visible until new image data arrives or the user closes the mirror. Keep bounded startup recovery only before the first usable frame.
 
-**Why:** The mirror cannot reliably tell when a person is using the phone directly, outside a scheduled automation cycle. A six-second no-output threshold caused repeated screenrecord SIGTERM/restart cycles during manual mirror use.
+**Why:** A real-device capture showed one H.264 IDR followed by a static-screen pause. The 30-second silence watchdog killed the encoder and cleared the mirror even though the phone and session remained usable.
 
-**How to apply:** Keep the first-frame and automation-aware stall handling intact; use the longer threshold only after the stream has already produced a real frame.
+**How to apply:** Keep the startup timeout and one post-wake H.264 recovery before any frame arrives. Once the session has emitted a usable frame, silence alone must not trigger a restart, error, or canvas clear.
+
+The browser demuxer must flush its buffered final access unit after a short quiet period. It normally waits for the next picture boundary to emit a frame, but a static lock screen may not produce that boundary for many seconds.
+
+**Why:** The captured session's server sent an IDR at 4.5 seconds, but the browser did not paint the buffered frame until 32 seconds later, when the encoder restarted.
+
+**How to apply:** After 120 ms without new H.264 bytes, flush the current buffered access unit if it contains a slice. Keep the prior canvas image visible during encoder resync.
 
 After H.264 has produced a usable frame, do not treat a replacement `screenrecord` process that emits only codec headers and exits as a healthy restart. Allow one replacement without a usable frame, then close that H.264 session so the client reconnects using H.264; reset the counter only after a usable frame returns.
 

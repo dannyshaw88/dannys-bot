@@ -149,6 +149,30 @@ export class AnnexBDemuxer {
     return units;
   }
 
+  /**
+   * Flush the final access unit after the byte stream has gone quiet. A
+   * screenrecord stream can emit one frame for a static lock screen and then
+   * wait for the next display change; waiting for the next picture boundary
+   * would leave that complete frame buffered indefinitely.
+   */
+  flush(): { data: Uint8Array; keyFrame: boolean }[] {
+    const starts = findStartCodes(this.pending);
+    if (starts.length === 0) return [];
+
+    let hasSlice = false;
+    let keyFrame = false;
+    for (const start of starts) {
+      const nalType = this.pending[start + 3] & 0x1f;
+      if (nalType === 1 || nalType === 5) hasSlice = true;
+      if (nalType === 5) keyFrame = true;
+    }
+    if (!hasSlice) return [];
+
+    const unit = this.pending.slice(starts[0]);
+    this.pending = new Uint8Array(0);
+    return [{ data: unit, keyFrame }];
+  }
+
   /** The most recently seen SPS NAL payload, if any — used to build the WebCodecs codec string once. */
   getSps(): Uint8Array | null {
     return this.sps;

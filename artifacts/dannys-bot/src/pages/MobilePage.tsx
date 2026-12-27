@@ -547,6 +547,7 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     let active = true;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let clientHealthTimer: ReturnType<typeof setInterval> | null = null;
+    let demuxIdleFlushTimer: ReturnType<typeof setTimeout> | null = null;
     let attemptCount = 0;
     let lastVideoResyncAt = 0;
     let waitingForKeyFrame = true;
@@ -674,6 +675,10 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
     }
 
     const closeDecoder = (clearCanvas = false) => {
+      if (demuxIdleFlushTimer) {
+        clearTimeout(demuxIdleFlushTimer);
+        demuxIdleFlushTimer = null;
+      }
       try { decoderRef.current?.close(); } catch { /* ignore */ }
       decoderRef.current = null;
       configuredRef.current = false;
@@ -822,6 +827,74 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
       return decoder;
     };
 
+    const consumeAccessUnits = (
+      decoder: VideoDecoder,
+      demuxer: AnnexBDemuxer,
+      units: { data: Uint8Array; keyFrame: boolean }[],
+    ) => {
+      for (const unit of units) {
+        if (typeof decoder.decodeQueueSize === "number") {
+          const queueSize = decoder.decodeQueueSize;
+          if (queueSize > 24) {
+            if (!decodeQueueHighSince) decodeQueueHighSince = performance.now();
+            if (performance.now() - decodeQueueHighSince > 2_000) {
+              requestVideoResync(`decoder queue stayed at ${queueSize}+ frames`);
+              return;
+            }
+          } else if (queueSize < 8) {
+            decodeQueueHighSince = 0;
+          }
+        }
+        if (!configuredRef.current) {
+          const sps = demuxer.getSps();
+          if (!sps) continue;
+          try {
+            const codec = spsToCodecString(sps);
+            decoder.configure({ codec, optimizeForLatency: true });
+            configuredRef.current = true;
+            addLog(`[mirror] WebCodecs configured codec=${codec}, SPS-bytes=${sps.length}`);
+          } catch (e: any) {
+            decodeErrors++;
+            const reason = e?.message ?? String(e);
+            addLog(`[mirror] H.264 WebCodecs configure failed: ${reason}; SPS-bytes=${sps.length}; reconnecting H.264`);
+            sendClientReport("client-status", {
+              event: "decoder-configure-failed",
+              from: statusRef.current,
+              to: statusRef.current,
+              reason,
+            });
+            closeDecoder();
+            wsRef.current?.close();
+            return;
+          }
+        }
+        if (!configuredRef.current) continue;
+        if (waitingForKeyFrame && !unit.keyFrame) continue;
+        if (unit.keyFrame) waitingForKeyFrame = false;
+        try {
+          decoder.decode(new EncodedVideoChunk({
+            type: unit.keyFrame ? "key" : "delta",
+            timestamp: performance.now() * 1000,
+            data: unit.data,
+          }));
+        } catch (e: any) {
+          decodeErrors++;
+          const now = Date.now();
+          if (decodeErrors === 1 || now - lastDecodeChunkErrorAt >= 5_000) {
+            lastDecodeChunkErrorAt = now;
+            const reason = e?.message ?? String(e);
+            addLog(`[mirror] EncodedVideoChunk rejected: ${reason}; accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, queue=${decoder.decodeQueueSize}, keyFrame=${unit.keyFrame}`);
+            sendClientReport("client-status", {
+              event: "decode-chunk-rejected",
+              from: statusRef.current,
+              to: statusRef.current,
+              reason,
+            });
+          }
+        }
+      }
+    };
+
     const connect = () => {
       if (!active) return;
       lastDecodedAtRef.current = 0;
@@ -913,7 +986,9 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
               // clear the canvas so we don't keep playing old queued frames.
               if (/resync|fell behind/i.test(j.info)) {
                 waitingForKeyFrame = true;
-                closeDecoder(true /* clearCanvas */);
+                // Keep the last painted frame visible while the restarted
+                // H.264 encoder sends a fresh keyframe.
+                closeDecoder();
               }
             }
           } catch (error: any) {
@@ -942,75 +1017,20 @@ const LiveCanvas = React.memo(React.forwardRef<LiveCanvasHandle, { serial: strin
         const demuxer = demuxerRef.current!;
         const units = demuxer.push(new Uint8Array(ev.data as ArrayBuffer));
         accessUnits += units.length;
-        for (const unit of units) {
-          if (typeof decoder.decodeQueueSize === "number") {
-            const queueSize = decoder.decodeQueueSize;
-            // A queue of a few frames is normal while the software decoder
-            // catches up. Only reset the decoder when the backlog stays
-            // materially high; a one-sample spike must never interrupt the
-            // live transport.
-            if (queueSize > 24) {
-              if (!decodeQueueHighSince) decodeQueueHighSince = performance.now();
-              if (performance.now() - decodeQueueHighSince > 2_000) {
-                requestVideoResync(`decoder queue stayed at ${queueSize}+ frames`);
-                return;
-              }
-            } else if (queueSize < 8) {
-              decodeQueueHighSince = 0;
-            }
-          }
-          if (!configuredRef.current) {
-            const sps = demuxer.getSps();
-            if (!sps) continue; // wait for an SPS before configuring
-            try {
-              const codec = spsToCodecString(sps);
-              decoder.configure({ codec, optimizeForLatency: true });
-              configuredRef.current = true;
-              addLog(`[mirror] WebCodecs configured codec=${codec}, SPS-bytes=${sps.length}`);
-            } catch (e: any) {
-              decodeErrors++;
-              const reason = e?.message ?? String(e);
-              addLog(`[mirror] H.264 WebCodecs configure failed: ${reason}; SPS-bytes=${sps.length}; reconnecting H.264`);
-              sendClientReport("client-status", {
-                event: "decoder-configure-failed",
-                from: statusRef.current,
-                to: statusRef.current,
-                reason,
-              });
-              closeDecoder();
-              ws.close();
-              return;
-            }
-          }
-          if (!configuredRef.current) continue;
-          // A stream/decoder reset may expose delta frames before the next
-          // IDR. They cannot be decoded without the previous reference frame.
-          if (waitingForKeyFrame && !unit.keyFrame) continue;
-          if (unit.keyFrame) waitingForKeyFrame = false;
-          try {
-            decoder.decode(new EncodedVideoChunk({
-              type: unit.keyFrame ? "key" : "delta",
-              timestamp: performance.now() * 1000,
-              data: unit.data,
-            }));
-          } catch (e: any) {
-            // A stray non-key chunk before the first keyframe, or a decoder
-            // hiccup after a stream restart — safe to drop and keep going.
-            decodeErrors++;
-            const now = Date.now();
-            if (decodeErrors === 1 || now - lastDecodeChunkErrorAt >= 5_000) {
-              lastDecodeChunkErrorAt = now;
-              const reason = e?.message ?? String(e);
-              addLog(`[mirror] EncodedVideoChunk rejected: ${reason}; accessUnits=${accessUnits}, decodedFrames=${decodedFrames}, queue=${decoder.decodeQueueSize}, keyFrame=${unit.keyFrame}`);
-              sendClientReport("client-status", {
-                event: "decode-chunk-rejected",
-                from: statusRef.current,
-                to: statusRef.current,
-                reason,
-              });
-            }
-          }
-        }
+        consumeAccessUnits(decoder, demuxer, units);
+
+        // screenrecord can emit a complete frame and then stay quiet until
+        // the display changes. Flush that final access unit after a brief
+        // quiet window instead of waiting 30 seconds for the next picture.
+        if (demuxIdleFlushTimer) clearTimeout(demuxIdleFlushTimer);
+        demuxIdleFlushTimer = setTimeout(() => {
+          demuxIdleFlushTimer = null;
+          if (!active || decoderRef.current !== decoder || demuxerRef.current !== demuxer) return;
+          const finalUnits = demuxer.flush();
+          if (finalUnits.length === 0) return;
+          accessUnits += finalUnits.length;
+          consumeAccessUnits(decoder, demuxer, finalUnits);
+        }, 120);
       };
     };
 
