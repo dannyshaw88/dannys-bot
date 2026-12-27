@@ -1569,3 +1569,17 @@ mtime_ms = 1798406837743
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/fa19ed32-c904-4f75-9012-e703b60963a7/6625c6ac-bed4-49e2-8797-2a7fa0cb4336"
 storage_version_token = "1798406854202405"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "cq9nIddBPrn99N01fCk_O"
+uri = "file://generated-artifacts/aura-farming-mass-snap-package-scoped-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap status-bar filtering hotfix"
+description = "Use this latest replacement API bundle. It matches the inspected Snapchat card only and excludes Android system UI candidates."
+logical_id = "ee18bdc0-bb24-45b9-bdd0-9e23be5e9c60"
+content_hash = "sha256:a99b590e8502d750fed449c82feac1f3c790c8903c9853fc8c36331110b5c79e"
+size = 2093862
+mtime_ms = 1798407226090
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ee18bdc0-bb24-45b9-bdd0-9e23be5e9c60/b7325486-ae60-473d-b243-e7cab5c2ec1b"
+storage_version_token = "1798407244761227"
+content_type = "application/octet-stream"

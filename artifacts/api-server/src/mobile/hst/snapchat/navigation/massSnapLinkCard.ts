@@ -5,7 +5,7 @@ export type MassSnapLinkCard = {
 };
 
 type Bounds = [number, number, number, number];
-type LinkTreeNode = { className: string; bounds?: Bounds; children: LinkTreeNode[] };
+type LinkTreeNode = { className: string; packageName: string; bounds?: Bounds; children: LinkTreeNode[] };
 
 function parseLinkTree(xml: string): LinkTreeNode[] {
   const roots: LinkTreeNode[] = [];
@@ -31,8 +31,9 @@ function parseLinkTree(xml: string): LinkTreeNode[] {
     const bounds = values?.length === 4 && values.every(Number.isFinite)
       ? values.map(Math.round) as Bounds
       : undefined;
-    const node = className ? { className, bounds, children: [] as LinkTreeNode[] } : null;
     const parent = [...stack].reverse().find(entry => entry.node)?.node;
+    const packageName = attribute(raw, "package") || parent?.packageName || "";
+    const node = className ? { className, packageName, bounds, children: [] as LinkTreeNode[] } : null;
     if (node) {
       if (parent) parent.children.push(node);
       else roots.push(node);
@@ -73,7 +74,12 @@ export function findMassSnapLinkCardCenter(xml: string): MassSnapLinkCard | null
 
   for (const candidate of allNodes) {
     const bounds = candidate.bounds;
-    if (!/LinearLayout/i.test(candidate.className) || !bounds || candidate.children.length !== 2) continue;
+    if (
+      candidate.packageName !== "com.snapchat.android" ||
+      !/LinearLayout/i.test(candidate.className) ||
+      !bounds ||
+      candidate.children.length !== 2
+    ) continue;
 
     const imageBranches = candidate.children.filter(containsImage);
     const contentBranches = candidate.children.filter(child => !containsImage(child));

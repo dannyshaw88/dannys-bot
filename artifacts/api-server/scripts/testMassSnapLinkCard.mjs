@@ -29,44 +29,54 @@ try {
     const cardBounds = scaleBounds([190, 640 + offset, 491, 776 + offset], width, height);
     const imageBounds = scaleBounds([190, 640 + offset, 326, 776 + offset], width, height);
     const contentBounds = scaleBounds([326, 640 + offset, 491, 776 + offset], width, height);
-    const card = `<node class="android.widget.LinearLayout" bounds="${rect(cardBounds)}">` +
-      `<node class="android.widget.FrameLayout" bounds="${rect(imageBounds)}"><node class="android.widget.ImageView" bounds="${rect(imageBounds)}"/></node>` +
-      `<node class="android.view.ViewGroup" bounds="${rect(contentBounds)}">` +
-      `<node class="android.widget.TextView" bounds="${rect(scaleBounds([326, 658 + offset, 491, 720 + offset], width, height))}"/>` +
-      `<node class="android.widget.TextView" bounds="${rect(scaleBounds([326, 720 + offset, 479, 758 + offset], width, height))}"/>` +
+    const snapchat = 'package="com.snapchat.android"';
+    const card = `<node class="android.widget.LinearLayout" ${snapchat} bounds="${rect(cardBounds)}">` +
+      `<node class="android.widget.FrameLayout" ${snapchat} bounds="${rect(imageBounds)}"><node class="android.widget.ImageView" ${snapchat} bounds="${rect(imageBounds)}"/></node>` +
+      `<node class="android.view.ViewGroup" ${snapchat} bounds="${rect(contentBounds)}">` +
+      `<node class="android.widget.TextView" ${snapchat} bounds="${rect(scaleBounds([326, 658 + offset, 491, 720 + offset], width, height))}"/>` +
+      `<node class="android.widget.TextView" ${snapchat} bounds="${rect(scaleBounds([326, 720 + offset, 479, 758 + offset], width, height))}"/>` +
       `</node></node>`;
     return { xml: card, cardBounds };
   }
 
-  const musicPill = `<node class="android.view.View" bounds="[168,80][552,160]">` +
-    `<node class="android.widget.TextView" bounds="[244,103][482,136]"/>` +
-    `<node class="android.widget.ImageView" bounds="[512,108][536,132]"/>` +
+  const musicPill = `<node class="android.view.View" package="com.snapchat.android" bounds="[168,80][552,160]">` +
+    `<node class="android.widget.TextView" package="com.snapchat.android" bounds="[244,103][482,136]"/>` +
+    `<node class="android.widget.ImageView" package="com.snapchat.android" bounds="[512,108][536,132]"/>` +
+    `</node>`;
+  const systemStatusPill = `<node class="android.widget.LinearLayout" package="com.android.systemui" bounds="[47,5][214,68]">` +
+    `<node class="android.widget.TextView" package="com.android.systemui" bounds="[47,20][126,53]"/>` +
+    `<node class="android.widget.FrameLayout" package="com.android.systemui" bounds="[126,5][214,68]">` +
+    `<node class="android.widget.ImageView" package="com.android.systemui" bounds="[126,5][170,68]"/></node>` +
     `</node>`;
   const card720 = makeCard(720, 1650);
-  const dumpTree = `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]">${musicPill}${card720.xml}</node></hierarchy>`;
+  const dumpTree = `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">${systemStatusPill}${musicPill}${card720.xml}</node></hierarchy>`;
   const actualDumpMatch = findMassSnapLinkCardCenter(dumpTree);
   assert.deepEqual(actualDumpMatch?.bounds, [190, 640, 491, 776],
-    "the actual inspected card wrapper is selected while the nearby music pill is ignored");
+    "the Snapchat card row is selected while matching SystemUI status and Snapchat music pills are ignored");
   assert.deepEqual(actualDumpMatch && { x: actualDumpMatch.x, y: actualDumpMatch.y }, { x: 341, y: 708 },
     "the drag point is the actual live card-wrapper center from the inspect dump");
 
   const smallerResolution = makeCard(360, 825);
   const smallerMatch = findMassSnapLinkCardCenter(
-    `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][360,825]">${smallerResolution.xml}</node></hierarchy>`,
+    `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][360,825]">${smallerResolution.xml}</node></hierarchy>`,
   );
   assert.deepEqual(smallerMatch?.bounds, smallerResolution.cardBounds,
     "the same exact card structure is found when rendered smaller on a lower-resolution phone");
 
   const secondCard = makeCard(720, 1650, 260);
-  const twoCards = `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]">${card720.xml}${secondCard.xml}</node></hierarchy>`;
+  const twoCards = `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">${card720.xml}${secondCard.xml}</node></hierarchy>`;
   assert.equal(findMassSnapLinkCardCenter(twoCards), null,
     "multiple actual card rows remain ambiguous and are not dragged");
 
   assert.equal(findMassSnapLinkCardCenter(
-    '<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]"><node class="android.widget.TextView" bounds="[10,20][200,80]"/></node></hierarchy>',
+    '<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]"><node class="android.widget.TextView" package="com.snapchat.android" bounds="[10,20][200,80]"/></node></hierarchy>',
   ), null, "a screen without an image-and-content card is rejected");
 
-  console.log("PASS: Mass Snap finds the inspected two-child link-card row at its live bounds, ignores the nearby music pill, and scales down across resolutions.");
+  assert.equal(findMassSnapLinkCardCenter(
+    `<hierarchy>${systemStatusPill}</hierarchy>`,
+  ), null, "a system UI status-bar row is never treated as a Snapchat link card");
+
+  console.log("PASS: Mass Snap isolates Snapchat's two-child card from SystemUI and nearby controls, and accepts smaller proportional bounds.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }
