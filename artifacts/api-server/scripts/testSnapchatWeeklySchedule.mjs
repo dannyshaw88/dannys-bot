@@ -59,6 +59,21 @@ try {
     firstWeek,
     "the randomized set remains fixed across cycles in the same PC-local week",
   );
+  const copiedSlotSettings = {
+    daysOfWeek: [...randomized.daysOfWeek],
+    randomizeDays: randomized.randomizeDays,
+  };
+  const copiedSlotA = getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-a", monday);
+  const copiedSlotB = getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-b", monday);
+  assert.equal(copiedSlotA.length, randomized.daysOfWeek.length);
+  assert.equal(copiedSlotB.length, randomized.daysOfWeek.length);
+  assert.deepEqual(
+    getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-a", monday),
+    copiedSlotA,
+    "the same copied account slot keeps its own weekly schedule",
+  );
+  assert.notDeepEqual(copiedSlotA, copiedSlotB,
+    "copied account slots use their own slot identity to randomize independently");
   assert.equal(
     getWeeklyScheduledDays(randomized, "massSnap", "slot-a", nextMonday).length,
     3,

@@ -38,7 +38,7 @@ export function MassSnapSetting({
       loading={loading}
       onUpdate={onUpdate}
       childrenBelow={
-        <>
+        <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
           <WeeklyDaySchedule
             daysOfWeek={value.daysOfWeek}
             randomizeDays={value.randomizeDays}
@@ -46,7 +46,7 @@ export function MassSnapSetting({
             testId="mass-snap"
             onChange={onUpdate}
           />
-          <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-1">
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
               <input
@@ -94,8 +94,8 @@ export function MassSnapSetting({
                 data-testid="input-mass-snap-link-drag-pixels"
               />
             </div>
-            </div>
-            <div className="grid w-full gap-1">
+          </div>
+          <div className="grid w-full gap-1">
             <label htmlFor={captionFieldId} className="text-xs text-muted-foreground">
               Caption
             </label>
@@ -108,9 +108,9 @@ export function MassSnapSetting({
               className="min-h-[56px] resize-y text-xs"
               disabled={loading || !value.enabled}
             />
-            </div>
           </div>
-        </>
+          </div>
+        </div>
       }
     >
       <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -201,7 +201,7 @@ export function MassSnapSetting({
           variant="ghost"
           size="icon"
           className="h-6 w-6 text-muted-foreground"
-          aria-label={showAdvancedOptions ? "Collapse Mass Snap link and caption options" : "Expand Mass Snap link and caption options"}
+          aria-label={showAdvancedOptions ? "Collapse Mass Snap options" : "Expand Mass Snap options"}
           aria-expanded={showAdvancedOptions}
           aria-controls={advancedOptionsId}
           onClick={() => setShowAdvancedOptions(open => !open)}

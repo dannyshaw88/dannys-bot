@@ -13,4 +13,4 @@ Add Friends and Mass Snap also have independent weekday schedules. Their optiona
 
 **Why:** The user requested seven day checkboxes and a Randomiser for each of these tools, using the local PC clock and the checked-day count.
 
-**How to apply:** Preserve all-seven-days defaults for older slots, evaluate Add Friends and Mass Snap independently using the active PC-local date, and derive randomized days from slot, tool, week, and checked count so restarts do not reshuffle the current week.
+**How to apply:** Preserve all-seven-days defaults for older slots. Keep weekday controls inside each tool's settings chevron. Copy the checked-day list and Randomiser flag to target slots, then derive each slot's stable weekly set from its persistent slot ID, tool, local week, and checked count; the result must contain exactly that count.

@@ -26,7 +26,6 @@ export function WeeklyDaySchedule({
   const selectedDays = new Set(
     daysOfWeek.filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
   );
-  const checkedDayCount = selectedDays.size;
 
   const toggleDay = (day: number, checked: boolean) => {
     const next = new Set(selectedDays);
@@ -67,7 +66,7 @@ export function WeeklyDaySchedule({
       ))}
       <label
         className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2 text-[10px] text-muted-foreground cursor-pointer select-none"
-        title="Choose a different set of days each PC-local week. The number of checked day boxes sets how many days are chosen."
+        title="Choose a new set of days each PC-local week."
       >
         <input
           type="checkbox"
@@ -80,11 +79,6 @@ export function WeeklyDaySchedule({
         />
         Randomiser
       </label>
-      {randomizeDays && (
-        <span className="w-full text-[9px] text-muted-foreground">
-          Chooses {checkedDayCount} day{checkedDayCount === 1 ? "" : "s"} each PC-local week.
-        </span>
-      )}
     </div>
   );
 }
