@@ -50,104 +50,57 @@ function containsImage(node: LinkTreeNode): boolean {
   return /ImageView|ImageButton/i.test(node.className) || node.children.some(containsImage);
 }
 
-function unionBounds(boundsList: Bounds[]): Bounds | undefined {
-  if (!boundsList.length) return undefined;
-  return [
-    Math.min(...boundsList.map(bounds => bounds[0])),
-    Math.min(...boundsList.map(bounds => bounds[1])),
-    Math.max(...boundsList.map(bounds => bounds[2])),
-    Math.max(...boundsList.map(bounds => bounds[3])),
-  ];
-}
-
-function nodeBounds(node: LinkTreeNode): Bounds | undefined {
-  return node.bounds ?? unionBounds(node.children.flatMap(walk).flatMap(child => child.bounds ? [child.bounds] : []));
-}
-
 function area(bounds: Bounds): number {
   return Math.max(0, bounds[2] - bounds[0]) * Math.max(0, bounds[3] - bounds[1]);
 }
 
-function overlapRatio(a: Bounds, b: Bounds): number {
+function verticalOverlapRatio(a: Bounds, b: Bounds): number {
   const overlap = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
   const shorter = Math.min(a[3] - a[1], b[3] - b[1]);
   return shorter > 0 ? overlap / shorter : 0;
 }
 
-function horizontalGap(a: Bounds, b: Bounds): number {
-  return Math.max(0, Math.max(a[0], b[0]) - Math.min(a[2], b[2]));
-}
-
-function containsBounds(outer: Bounds, inner: Bounds, tolerance: number): boolean {
-  return inner[0] >= outer[0] - tolerance &&
-    inner[1] >= outer[1] - tolerance &&
-    inner[2] <= outer[2] + tolerance &&
-    inner[3] <= outer[3] + tolerance;
-}
-
 /**
- * Find the smallest live wrapper around Snapchat's attached link card.
- * Layout classes and child counts vary by device; identify the wrapper by its
- * image/content arrangement and compare its geometry relative to the live tree.
+ * Find Snapchat's existing image-plus-content link-card row.
+ * Keep the original LinearLayout/two-child signature so nearby controls such
+ * as the music pill cannot be mistaken for a card. Size checks are proportional
+ * and deliberately allow a smaller rendering on lower-resolution phones.
  */
 export function findMassSnapLinkCardCenter(xml: string): MassSnapLinkCard | null {
   const roots = parseLinkTree(xml);
   const allNodes = roots.flatMap(walk);
-  const screenBounds = allNodes
-    .map(node => node.bounds)
-    .filter((bounds): bounds is Bounds => Boolean(bounds))
-    .sort((a, b) => area(b) - area(a))[0];
-  if (!screenBounds) return null;
-
-  const screenArea = area(screenBounds);
-  if (screenArea <= 0) return null;
   const candidates: Array<{ bounds: Bounds; imageBounds: Bounds }> = [];
 
   for (const candidate of allNodes) {
     const bounds = candidate.bounds;
-    if (!bounds || candidate.children.length < 2) continue;
-    const width = bounds[2] - bounds[0];
-    const height = bounds[3] - bounds[1];
-    const candidateArea = area(bounds);
-    if (width <= 0 || height <= 0 || width <= height || candidateArea >= screenArea * 0.8) continue;
+    if (!/LinearLayout/i.test(candidate.className) || !bounds || candidate.children.length !== 2) continue;
 
     const imageBranches = candidate.children.filter(containsImage);
-    if (!imageBranches.length) continue;
-    const imageNodes = imageBranches
-      .flatMap(walk)
-      .filter(node => /ImageView|ImageButton/i.test(node.className) && node.bounds);
-    if (!imageNodes.length) continue;
-    const imageNode = imageNodes.sort((a, b) => area(b.bounds!) - area(a.bounds!))[0];
-    const imageBounds = imageNode.bounds!;
+    const contentBranches = candidate.children.filter(child => !containsImage(child));
+    if (imageBranches.length !== 1 || contentBranches.length !== 1 || !imageBranches[0].bounds || !contentBranches[0].bounds) continue;
 
-    const imageBranchesSet = new Set(imageBranches);
-    const contentBounds = candidate.children
-      .filter(child => !imageBranchesSet.has(child))
-      .map(nodeBounds)
-      .filter((childBounds): childBounds is Bounds => Boolean(childBounds))
-      .filter(childBounds =>
-        overlapRatio(imageBounds, childBounds) >= 0.4 &&
-        horizontalGap(imageBounds, childBounds) <= width * 0.22 &&
-        childBounds[2] - childBounds[0] >= width * 0.08,
-      );
-    const content = unionBounds(contentBounds);
-    if (!content) continue;
+    const width = bounds[2] - bounds[0];
+    const height = bounds[3] - bounds[1];
+    const imageBounds = imageBranches[0].bounds;
+    const contentBounds = contentBranches[0].bounds;
+    if (width <= 0 || height <= 0 || width < height * 1.5) continue;
 
-    const cardContent = unionBounds([imageBounds, content]);
-    if (!cardContent) continue;
-    const geometryTolerance = Math.max(width * 0.06, height * 0.06);
-    if (!containsBounds(bounds, cardContent, geometryTolerance)) continue;
-    if (horizontalGap(imageBounds, content) > width * 0.22) continue;
-    if (overlapRatio(imageBounds, content) < 0.4) continue;
-    if (content[2] - content[0] < width * 0.08) continue;
+    const imageWidth = imageBounds[2] - imageBounds[0];
+    const contentWidth = contentBounds[2] - contentBounds[0];
+    const gap = Math.max(0, Math.max(imageBounds[0], contentBounds[0]) - Math.min(imageBounds[2], contentBounds[2]));
+    const overlap = verticalOverlapRatio(imageBounds, contentBounds);
+    if (imageWidth < width * 0.06 ||
+        contentWidth < width * 0.18 ||
+        gap > width * 0.15 ||
+        overlap < 0.6) continue;
 
     candidates.push({ bounds, imageBounds });
   }
 
   if (!candidates.length) return null;
 
-  // Nested wrappers around the same thumbnail represent one card. Separate
-  // thumbnail regions indicate multiple possible cards, so fail closed.
+  // Nested copies of the same card are one target. Separate thumbnails remain
+  // ambiguous, so never choose one just because it is smaller.
   const imageKeys = new Set(candidates.map(candidate => candidate.imageBounds.join(",")));
   if (imageKeys.size !== 1) return null;
 

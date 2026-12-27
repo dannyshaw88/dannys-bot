@@ -21,54 +21,52 @@ try {
   const { findMassSnapLinkCardCenter } = await import(pathToFileURL(bundlePath).href);
 
   const scaleBounds = (bounds, width, height) => bounds.map((value, index) =>
-    Math.round(value * (index % 2 === 0 ? width / 1080 : height / 2460)),
+    Math.round(value * (index % 2 === 0 ? width / 720 : height / 1650)),
   );
   const rect = bounds => `[${bounds[0]},${bounds[1]}][${bounds[2]},${bounds[3]}]`;
 
-  function makeCard(width, height, { wrapperClass = "android.widget.LinearLayout", nested = false, extra = false, offset = 0 } = {}) {
-    const cardBounds = scaleBounds([103, 971 + offset, 978, 1158 + offset], width, height);
-    const imageBounds = scaleBounds([103, 971 + offset, 290, 1158 + offset], width, height);
-    const contentBounds = scaleBounds([290, 971 + offset, 978, 1158 + offset], width, height);
-    const image = `<node class="android.widget.FrameLayout" bounds="${rect(imageBounds)}"><node class="android.widget.ImageView" bounds="${rect(imageBounds)}"/></node>`;
-    const content = `<node class="android.view.ViewGroup" bounds="${rect(contentBounds)}"><node class="android.widget.TextView" bounds="${rect(contentBounds)}"/></node>`;
-    const accessory = extra
-      ? `<node class="android.view.View" bounds="${rect(scaleBounds([920, 980 + offset, 950, 1010 + offset], width, height))}"/>`
-      : "";
-    const card = `<node class="${wrapperClass}" bounds="${rect(cardBounds)}">${image}${content}${accessory}</node>`;
-    const wrapper = nested
-      ? `<node class="android.widget.FrameLayout" bounds="${rect(scaleBounds([80, 950 + offset, 1000, 1180 + offset], width, height))}">${card}</node>`
-      : card;
-    return { xml: `<hierarchy><node class="android.widget.FrameLayout" bounds="${rect([0, 0, width, height])}">${wrapper}</node></hierarchy>`, cardBounds };
+  function makeCard(width, height, offset = 0) {
+    const cardBounds = scaleBounds([190, 640 + offset, 491, 776 + offset], width, height);
+    const imageBounds = scaleBounds([190, 640 + offset, 326, 776 + offset], width, height);
+    const contentBounds = scaleBounds([326, 640 + offset, 491, 776 + offset], width, height);
+    const card = `<node class="android.widget.LinearLayout" bounds="${rect(cardBounds)}">` +
+      `<node class="android.widget.FrameLayout" bounds="${rect(imageBounds)}"><node class="android.widget.ImageView" bounds="${rect(imageBounds)}"/></node>` +
+      `<node class="android.view.ViewGroup" bounds="${rect(contentBounds)}">` +
+      `<node class="android.widget.TextView" bounds="${rect(scaleBounds([326, 658 + offset, 491, 720 + offset], width, height))}"/>` +
+      `<node class="android.widget.TextView" bounds="${rect(scaleBounds([326, 720 + offset, 479, 758 + offset], width, height))}"/>` +
+      `</node></node>`;
+    return { xml: card, cardBounds };
   }
 
-  const standard = makeCard(1080, 2460);
-  const standardMatch = findMassSnapLinkCardCenter(standard.xml);
-  assert.deepEqual(standardMatch?.bounds, standard.cardBounds,
-    "the existing two-child card layout remains detectable");
+  const musicPill = `<node class="android.view.View" bounds="[168,80][552,160]">` +
+    `<node class="android.widget.TextView" bounds="[244,103][482,136]"/>` +
+    `<node class="android.widget.ImageView" bounds="[512,108][536,132]"/>` +
+    `</node>`;
+  const card720 = makeCard(720, 1650);
+  const dumpTree = `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]">${musicPill}${card720.xml}</node></hierarchy>`;
+  const actualDumpMatch = findMassSnapLinkCardCenter(dumpTree);
+  assert.deepEqual(actualDumpMatch?.bounds, [190, 640, 491, 776],
+    "the actual inspected card wrapper is selected while the nearby music pill is ignored");
+  assert.deepEqual(actualDumpMatch && { x: actualDumpMatch.x, y: actualDumpMatch.y }, { x: 341, y: 708 },
+    "the drag point is the actual live card-wrapper center from the inspect dump");
 
-  const smallerWrapper = makeCard(720, 1650, {
-    wrapperClass: "android.widget.RelativeLayout",
-    nested: true,
-    extra: true,
-  });
-  const smallerWrapperMatch = findMassSnapLinkCardCenter(smallerWrapper.xml);
-  assert.deepEqual(smallerWrapperMatch?.bounds, smallerWrapper.cardBounds,
-    "a smaller nested wrapper with extra children is selected at a different phone resolution");
-  assert.deepEqual(smallerWrapperMatch && { x: smallerWrapperMatch.x, y: smallerWrapperMatch.y }, {
-    x: Math.round((smallerWrapper.cardBounds[0] + smallerWrapper.cardBounds[2]) / 2),
-    y: Math.round((smallerWrapper.cardBounds[1] + smallerWrapper.cardBounds[3]) / 2),
-  }, "the drag point comes from the selected wrapper's live bounds");
+  const smallerResolution = makeCard(360, 825);
+  const smallerMatch = findMassSnapLinkCardCenter(
+    `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][360,825]">${smallerResolution.xml}</node></hierarchy>`,
+  );
+  assert.deepEqual(smallerMatch?.bounds, smallerResolution.cardBounds,
+    "the same exact card structure is found when rendered smaller on a lower-resolution phone");
 
-  const secondCard = makeCard(720, 1650, { offset: 260 });
-  const twoCards = `<hierarchy><node class="android.widget.FrameLayout" bounds="${rect([0, 0, 720, 1650])}">${smallerWrapper.xml.replace(/^<hierarchy><node[^>]*>|<\/node><\/hierarchy>$/g, "")}${secondCard.xml.replace(/^<hierarchy><node[^>]*>|<\/node><\/hierarchy>$/g, "")}</node></hierarchy>`;
+  const secondCard = makeCard(720, 1650, 260);
+  const twoCards = `<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]">${card720.xml}${secondCard.xml}</node></hierarchy>`;
   assert.equal(findMassSnapLinkCardCenter(twoCards), null,
-    "multiple separate card thumbnails remain ambiguous and are not dragged");
+    "multiple actual card rows remain ambiguous and are not dragged");
 
   assert.equal(findMassSnapLinkCardCenter(
     '<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1650]"><node class="android.widget.TextView" bounds="[10,20][200,80]"/></node></hierarchy>',
   ), null, "a screen without an image-and-content card is rejected");
 
-  console.log("PASS: Mass Snap finds the smallest live link-card wrapper across layouts and resolutions, while rejecting ambiguity.");
+  console.log("PASS: Mass Snap finds the inspected two-child link-card row at its live bounds, ignores the nearby music pill, and scales down across resolutions.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }
