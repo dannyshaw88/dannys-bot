@@ -5150,6 +5150,10 @@ function useAutomationSettings(phone: UsbPhone | null, onLog?: (msg: string) => 
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadSnap,
             ...(incomingSnapchatTools.uploadSnap ?? {}),
           },
+          uploadSnap: {
+            ...AUTOMATION_DEFAULTS.snapchatTools.uploadSnap,
+            ...(incomingSnapchatTools.uploadSnap ?? {}),
+          },
           uploadVideo: {
             ...AUTOMATION_DEFAULTS.snapchatTools.uploadVideo,
             ...(incomingSnapchatTools.uploadVideo ?? {}),
