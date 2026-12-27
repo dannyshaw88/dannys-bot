@@ -526,6 +526,8 @@ try {
     path.join(apiRoot, "src/mobile/hst/snapchat/navigation/massSnapSnapEditor.ts"),
     "utf8",
   );
+  assert.equal((massSnapEditorSource.match(/findMassSnapLinkCardCenter\(state\.xml\)/g) ?? []).length, 2,
+    "Mass Snap uses the wider live-wrapper matcher before and after the drag");
   assert.match(massSnapEditorSource, /"snapchatClickPaperclip"/,
     "Mass Snap uses the same Paperclip calibration position as Upload a Video");
   assert.doesNotMatch(massSnapEditorSource, /"snapchatUploadSnapClickPaperclip"/,

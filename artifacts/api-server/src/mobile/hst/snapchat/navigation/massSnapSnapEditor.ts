@@ -2,7 +2,7 @@ import * as android from "../../../androidManager";
 import type { ScreenPixels } from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { center, dump, tapNode, waitForSnapchatPageSettle } from "../runtime";
-import { decodeXmlText } from "../xmlText";
+import { findMassSnapLinkCardCenter } from "./massSnapLinkCard";
 
 function normalized(value: string): string {
   return value.trim().toLowerCase().replace(/[·•–—-]/g, " ").replace(/\s+/g, " ");
@@ -125,76 +125,6 @@ function scanAttachButton(image: ScreenPixels): { match?: BlueButtonMatch; count
   return matches.length === 1 ? { match: matches[0], count: 1 } : { count: matches.length };
 }
 
-type LinkTreeNode = { className: string; bounds?: [number, number, number, number]; children: LinkTreeNode[] };
-
-function parseLinkTree(xml: string): LinkTreeNode[] {
-  const roots: LinkTreeNode[] = [];
-  const stack: Array<{ tag: string; node: LinkTreeNode | null }> = [];
-  const tags = /<\s*(\/?)\s*([A-Za-z_][\w.:-]*)\b([^<>]*?)>/g;
-  const attr = (source: string, name: string) => {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = source.match(new RegExp(`(?:^|\\s)${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`));
-    return decodeXmlText(match?.[1] ?? match?.[2] ?? "");
-  };
-  let match: RegExpExecArray | null;
-  while ((match = tags.exec(xml)) !== null) {
-    const [, closing, tag, raw] = match;
-    if (closing) {
-      for (let index = stack.length - 1; index >= 0; index--) {
-        const entry = stack.pop();
-        if (entry?.tag === tag) break;
-      }
-      continue;
-    }
-    const className = attr(raw, "class") || (tag === "node" ? "" : tag);
-    const values = attr(raw, "bounds").match(/-?\d+(?:\.\d+)?/g)?.map(Number);
-    const bounds = values?.length === 4 && values.every(Number.isFinite)
-      ? values.map(Math.round) as [number, number, number, number]
-      : undefined;
-    const node = className ? { className, bounds, children: [] as LinkTreeNode[] } : null;
-    const parent = [...stack].reverse().find(entry => entry.node)?.node;
-    if (node) {
-      if (parent) parent.children.push(node);
-      else roots.push(node);
-    }
-    if (!raw.trimEnd().endsWith("/")) stack.push({ tag, node });
-  }
-  return roots;
-}
-
-function containsLinkImage(node: LinkTreeNode): boolean {
-  return /ImageView|ImageButton/i.test(node.className) || node.children.some(containsLinkImage);
-}
-
-function findLinkCardCenter(xml: string): { x: number; y: number; bounds: [number, number, number, number] } | null {
-  const candidates: Array<[number, number, number, number]> = [];
-  const visit = (node: LinkTreeNode) => {
-    const bounds = node.bounds;
-    if (/LinearLayout/i.test(node.className) && bounds && node.children.length === 2) {
-      const images = node.children.filter(containsLinkImage);
-      const content = node.children.filter(child => !containsLinkImage(child));
-      const width = bounds[2] - bounds[0];
-      const height = bounds[3] - bounds[1];
-      if (images.length === 1 && content.length === 1 && width > height * 2 && images[0].bounds && content[0].bounds) {
-        const image = images[0].bounds;
-        const text = content[0].bounds;
-        const overlap = Math.max(0, Math.min(image[3], text[3]) - Math.max(image[1], text[1]));
-        const shortest = Math.min(image[3] - image[1], text[3] - text[1]);
-        const adjacent = Math.min(image[2], text[2]) >= Math.max(image[0], text[0]) - width * 0.08;
-        if (image[2] - image[0] > width * 0.08 &&
-            text[2] - text[0] > width * 0.4 &&
-            shortest > 0 && overlap / shortest >= 0.7 && adjacent) candidates.push(bounds);
-      }
-    }
-    node.children.forEach(visit);
-  };
-  parseLinkTree(xml).forEach(visit);
-  const unique = [...new Map(candidates.map(bounds => [bounds.join(","), bounds])).values()];
-  if (unique.length !== 1) return null;
-  const bounds = unique[0];
-  return { x: Math.round((bounds[0] + bounds[2]) / 2), y: Math.round((bounds[1] + bounds[3]) / 2), bounds };
-}
-
 async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, dragSetting: number | null): Promise<boolean> {
   const url = rawUrl.trim();
   if (!url) {
@@ -283,18 +213,19 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
   );
   await waitForSnapchatPageSettle(context, "Mass Snap editor after link attachment");
   state = await dump(context.serial);
-  const card = findLinkCardCenter(state.xml);
+  const card = findMassSnapLinkCardCenter(state.xml);
   if (!card) {
     context.onLog("Mass Snap stopped: no unique live link-card container was found; no drag was sent.");
     return false;
   }
+  context.onLog(`Mass Snap: found the smallest live link-card wrapper [${card.bounds.join(",")}]; dragging from its center.`);
   const distance = Number.isInteger(dragSetting) && dragSetting !== null && dragSetting >= 1 && dragSetting <= 9999
     ? dragSetting
     : 500;
   await android.swipe(context.serial, card.x, card.y, card.x, card.y + distance, 300, false);
   await waitForSnapchatPageSettle(context, "Mass Snap editor after link-card drag");
   state = await dump(context.serial);
-  const moved = findLinkCardCenter(state.xml);
+  const moved = findMassSnapLinkCardCenter(state.xml);
   if (!moved || Math.abs((moved.y - card.y) - distance) > 20) {
     context.onLog("Mass Snap stopped: the configured link-card drag was not verified; Send To was not opened.");
     return false;

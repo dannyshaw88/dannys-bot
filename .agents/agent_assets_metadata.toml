@@ -1541,3 +1541,17 @@ mtime_ms = 1798403394911
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/88a90ea6-96c2-484c-b4da-6c8f9bd03d46/8f777707-53d5-4087-ac4d-d674b33ded1f"
 storage_version_token = "1798403411879740"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Y0oLNJMGGoNZcnP2C22jk"
+uri = "file://generated-artifacts/aura-farming-mass-snap-link-wrapper-hotfix.zip"
+type = "unspecified"
+title = "Mass Snap link-card hotfix"
+description = "Replacement API bundle. The archive contains only index.mjs."
+logical_id = "b8dc7193-4fa8-4668-a687-23e389bf2ca5"
+content_hash = "sha256:7b004f67aa3bfadd16b2410210dda1e0caa48da411e86d7ab7943081f0e171c1"
+size = 2094172
+mtime_ms = 1798405906234
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b8dc7193-4fa8-4668-a687-23e389bf2ca5/a1a64c26-6ec2-4001-8f55-eecc7a846068"
+storage_version_token = "1798405925657354"
+content_type = "application/octet-stream"
