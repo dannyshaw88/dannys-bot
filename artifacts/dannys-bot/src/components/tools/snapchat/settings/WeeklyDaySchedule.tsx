@@ -62,7 +62,7 @@ export function WeeklyDaySchedule({
             checked={selectedDays.has(day)}
             onChange={event => toggleDay(day, event.target.checked)}
             disabled={disabled}
-            className="h-3 w-3 accent-primary"
+            className="h-[15px] w-[15px] accent-primary"
             aria-label={full}
             data-testid={`${testId}-day-${day}`}
           />
@@ -78,7 +78,7 @@ export function WeeklyDaySchedule({
           checked={randomizeDays === true}
           onChange={event => onChange({ randomizeDays: event.target.checked })}
           disabled={disabled}
-          className="h-3 w-3 accent-primary"
+          className="h-[15px] w-[15px] accent-primary"
           aria-label="Randomiser"
           data-testid={`${testId}-randomiser`}
         />

@@ -39,13 +39,6 @@ export function MassSnapSetting({
       onUpdate={onUpdate}
       childrenBelow={
         <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
-          <WeeklyDaySchedule
-            daysOfWeek={value.daysOfWeek}
-            randomizeDays={value.randomizeDays}
-            disabled={loading || !value.enabled}
-            testId="mass-snap"
-            onChange={onUpdate}
-          />
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-1">
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
@@ -110,6 +103,13 @@ export function MassSnapSetting({
             />
           </div>
           </div>
+          <WeeklyDaySchedule
+            daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
+            disabled={loading || !value.enabled}
+            testId="mass-snap"
+            onChange={onUpdate}
+          />
         </div>
       }
     >

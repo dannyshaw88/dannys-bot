@@ -142,13 +142,6 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
       }
       childrenBelow={
         <div id={additionalOptionsId} hidden={!showAdditionalOptions} className="min-w-0 space-y-1">
-          <WeeklyDaySchedule
-            daysOfWeek={value.daysOfWeek}
-            randomizeDays={value.randomizeDays}
-            disabled={loading || !value.enabled}
-            testId="add-friends"
-            onChange={onUpdate}
-          />
           <div className="ml-[163px] min-w-0">
             <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5">
             <label
@@ -270,6 +263,13 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
             </div>
             {fileError && <span role="alert" className="mt-1 block text-xs text-destructive">{fileError}</span>}
           </div>
+          <WeeklyDaySchedule
+            daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
+            disabled={loading || !value.enabled}
+            testId="add-friends"
+            onChange={onUpdate}
+          />
         </div>
       }
     />
