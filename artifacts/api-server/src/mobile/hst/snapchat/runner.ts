@@ -230,7 +230,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       tool.name === "Add Friends"
     ) return false;
     if (
-      (tool.name === "Upload a Snap" || tool.name === "Upload a Video" || tool.name === "Mass Snap") &&
+      (tool.key === "uploadSnap" || tool.key === "uploadVideo") &&
       !tool.settings.directoryPath?.trim()
     ) return false;
     const min = Math.max(0, Math.min(100, Math.round(tool.settings.activatePctMin)));

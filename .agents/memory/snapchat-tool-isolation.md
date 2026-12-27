@@ -142,6 +142,12 @@ Mass Snap takes one photo with Snapchat's live Camera shutter, waits exactly fiv
 
 **How to apply:** Keep the one shutter tap and fixed wait in Mass Snap. Preserve its existing per-setting Paperclip/Text order and abort safely if the run is cancelled during the wait.
 
+Mass Snap is camera-captured and must never be filtered out by the dispatcher for a missing `directoryPath`. Its first phone action is to confirm the live Camera shutter; tap the shutter node's live center once.
+
+**Why:** Its UI and implementation no longer import media, so the old shared upload-directory gate silently skipped the activated tool before it could run.
+
+**How to apply:** Apply the directory requirement only to Upload a Snap and Upload a Video. Confirm Camera using the live `camera_capture_button` node; do not require Memories to be exposed before tapping the shutter.
+
 On the video Snap editor, Snapchat initially hides the paperclip under the right-side downward chevron. Upload a Video must find and tap that live More node, wait 2.5 seconds for the toolbar transition, and only then use the saved Paperclip point.
 
 **Why:** The link tap missed because it targeted the paperclip position while the toolbar was still collapsed.

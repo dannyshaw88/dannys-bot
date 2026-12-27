@@ -45,9 +45,6 @@ function isCameraReady(state: UiState): boolean {
   return state.nodes.some(node =>
     shortResourceId(node) === "camera_capture_button" &&
     node.desc.trim().toLowerCase() === "camera capture",
-  ) && state.nodes.some(node =>
-    shortResourceId(node) === "ngs_memories_icon" ||
-    node.desc.trim().toLowerCase() === "memories",
   );
 }
 

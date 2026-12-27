@@ -1485,3 +1485,17 @@ mtime_ms = 1798384795106
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b54186ff-1370-48cb-8032-0695ea06d7c5/44499156-19d7-4410-9847-e6bb8967aa1a"
 storage_version_token = "1798384841430011"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "NS7mOZJRoPH3yGuQUNnsk"
+uri = "file://generated-artifacts/aura-farming-mass-snap-camera-fix-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap camera fix hotpatch"
+description = "API-only hotpatch: removes the missing-directory dispatch gate and proceeds to the live Snapchat Camera shutter."
+logical_id = "8c24224b-e7a4-4d82-8800-3c60ae66fed1"
+content_hash = "sha256:c9ad3bed0075cc030ea12e68cb4dace37487ce4f714b589f98f10c84b7fd586f"
+size = 2093039
+mtime_ms = 1798401335445
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8c24224b-e7a4-4d82-8800-3c60ae66fed1/5d078130-1714-45dd-bf93-c01f4794d739"
+storage_version_token = "1798401340724081"
+content_type = "application/octet-stream"
