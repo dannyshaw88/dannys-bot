@@ -8,7 +8,7 @@ import { NumField } from "@/components/ui/num-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Users, Ban, Shield, ShieldAlert, CheckCircle2, XCircle, Loader2, RefreshCw, Database, KeyRound, Timer, FileText, AlertCircle, ScrollText, HardDrive, FolderOpen, RotateCcw, Trash2, Palette, Moon, Sun, BookOpen, ChevronRight, Phone, Power, Terminal, Download, Pencil, X, Crown, LogOut, UserCircle, Camera, Upload, Plus, Settings, Activity, Globe, MessageCircle, Ghost } from "lucide-react";
 import type { GlobalSettings } from "@shared/schema";
 import { useTheme, THEME_COLORS } from "@/hooks/use-theme";
@@ -458,7 +458,6 @@ async function saveSettings(body: Partial<GlobalSettings>): Promise<GlobalSettin
 export function SettingsPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const search = useSearch();
   const [testingHiker, setTestingHiker] = useState(false);
   const [hikerStatus, setHikerStatus] = useState<"idle" | "ok" | "fail">("idle");
   const [waveSpeedStatus, setWaveSpeedStatus] = useState<"idle" | "loading" | "ok" | "fail">("idle");
@@ -486,12 +485,6 @@ export function SettingsPage() {
     } catch {}
     return "my account";
   });
-  useEffect(() => {
-    const tab = new URLSearchParams(search).get("tab");
-    if (tab && SETTINGS_TABS.some(item => item.label.toLowerCase() === tab)) {
-      setSettingsTab(tab);
-    }
-  }, [search]);
   const setTab = (slug: string) => {
     setSettingsTab(slug);
     try { window.history.replaceState(null, "", `?tab=${encodeURIComponent(slug)}`); } catch {}

@@ -21,6 +21,7 @@ const TrustScoreDetailPage = lazy(() => import("@/pages/TrustScoreDetailPage").t
 const ToolsPage = lazy(() => import("@/pages/ToolsPage").then((module) => ({ default: module.ToolsPage })));
 const EbAuditPage = lazy(() => import("@/pages/EbAuditPage").then((module) => ({ default: module.EbAuditPage })));
 const JarveeBinaryViewerPage = lazy(() => import("@/pages/JarveeBinaryViewerPage"));
+const GoogleChromePage = lazy(() => import("@/pages/GoogleChromePage").then((module) => ({ default: module.GoogleChromePage })));
 import { BrowserWindowsProvider, useBrowserWindows } from "@/contexts/BrowserWindowsContext";
 import { SidebarSlotProvider } from "@/contexts/SidebarSlotContext";
 import { NavigationHistoryProvider } from "@/contexts/NavigationHistoryContext";
@@ -122,6 +123,7 @@ function Router() {
         <Route path="/stats" component={StatsPage} />
         <Route path="/profiles/:id" component={ProfileDetailsPage} />
         <Route path="/proxies" component={ProxiesPage} />
+        <Route path="/fb-outreach" component={GoogleChromePage} />
         <Route path="/settings" component={SettingsPage} />
         <Route path="/luna-test"><Redirect to="/settings?tab=prompt%20test" /></Route>
         <Route path="/prompt-test"><Redirect to="/settings?tab=prompt%20test" /></Route>

@@ -1,4 +1,4 @@
-import { useLocation, useSearch } from "wouter";
+import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { useSidebarSlot } from "@/contexts/SidebarSlotContext";
 import { useNavigationHistory } from "@/contexts/NavigationHistoryContext";
@@ -112,7 +112,6 @@ export function FilledFarmIcon({ className, style }: { className?: string; style
 
 export function Sidebar() {
   const [location, setLocation] = useLocation();
-  const search = useSearch();
   const slot = useSidebarSlot();
   const { pushLocation } = useNavigationHistory();
   const queryClient = useQueryClient();
@@ -130,7 +129,7 @@ export function Sidebar() {
   const navItems = [
     { name: "Dashboard",       shortLabel: "DASHBOARD",      path: "/dashboard",    icon: FilledDashboardIcon   },
     { name: "Phone Farm",      shortLabel: "PHONE FARM",     path: "/mobile",       icon: FilledFarmIcon        },
-    { name: "FB Outreach",     shortLabel: "FB OUTREACH",    path: "/settings",     icon: FilledFIcon            },
+    { name: "FB Outreach",     shortLabel: "FB OUTREACH",    path: "/fb-outreach",  icon: FilledFIcon            },
     { name: "Statistics",      shortLabel: "STATISTICS",     path: "/stats",        icon: FilledBarChartIcon },
     { name: "Settings",        shortLabel: "SETTINGS",       path: "/settings",     icon: FilledSettingsIcon  },
   ];
@@ -151,12 +150,10 @@ export function Sidebar() {
         <div>
           {navItems.map((item) => {
           const isActive = (() => {
-            const settingsTab = new URLSearchParams(search).get("tab");
             if (item.path === "/dashboard") return location === "/dashboard";
             if (item.path === "/profiles") return location === "/profiles" || location.startsWith("/profiles/");
             if (item.path === "/mobile") return location === "/mobile" || location.startsWith("/mobile/");
-            if (item.name === "FB Outreach") return location === "/settings" && settingsTab === "google chrome";
-            if (item.path === "/settings") return location === "/settings" && settingsTab !== "google chrome";
+            if (item.path === "/fb-outreach") return location === item.path;
              if (item.path === "/stats") return location === "/stats";
              if (item.path === "/settings/jarvee-binary") return location === "/settings/jarvee-binary" || location === "/settings/jarvee-binary-viewer";
             return location.startsWith(item.path);
@@ -167,7 +164,7 @@ export function Sidebar() {
           return (
             <div key={item.name}>
               <button
-                onClick={() => setLocation(item.name === "FB Outreach" ? "/settings?tab=google%20chrome" : item.path)}
+                onClick={() => setLocation(item.path)}
                 aria-label={item.name}
                 data-testid={item.name === "FB Outreach" ? "nav-fb-outreach" : undefined}
                 className={cn(
