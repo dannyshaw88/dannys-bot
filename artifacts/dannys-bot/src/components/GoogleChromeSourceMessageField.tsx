@@ -48,6 +48,7 @@ export function GoogleChromeSourceMessageField({
   onEnabledChange,
   value,
   onValueChange,
+  messageLabel = "Message to DM",
 }: {
   id: string;
   sourceName: string;
@@ -55,17 +56,18 @@ export function GoogleChromeSourceMessageField({
   onEnabledChange: (enabled: boolean) => void;
   value: string;
   onValueChange: (value: string) => void;
+  messageLabel?: string;
 }) {
   return (
-    <div className="space-y-2 border-l pl-3">
-      <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2">
         <Checkbox
           id={`${id}-enabled`}
           checked={enabled}
           onCheckedChange={checked => onEnabledChange(checked === true)}
         />
-        <label htmlFor={`${id}-enabled`} className="text-sm">
-          Message to DM
+        <label htmlFor={`${id}-enabled`} className="whitespace-nowrap text-sm">
+          {messageLabel}
         </label>
       </div>
       <Input
@@ -73,8 +75,9 @@ export function GoogleChromeSourceMessageField({
         onChange={event => onValueChange(event.target.value)}
         placeholder="Message 1!!Message 2"
         disabled={!enabled}
-        aria-label={`${sourceName} message to DM`}
+        aria-label={`${sourceName} ${messageLabel.toLowerCase()}`}
         data-testid={`input-${id}`}
+        className="min-w-0 flex-1"
       />
     </div>
   );

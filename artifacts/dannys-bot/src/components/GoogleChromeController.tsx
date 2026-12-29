@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, ChevronRight } from "lucide-react";
+import { SiFacebook } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,158 @@ const parsePositive = (value: string) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
+
+function PersistedSourceSection({
+  sourceKey,
+  label,
+  enabledControl,
+  targetUrl,
+  children,
+}: {
+  sourceKey: string;
+  label: string;
+  enabledControl: ReactNode;
+  targetUrl: ReactNode;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = usePersistentBrowserSetting<boolean>(
+    `aura.googleChrome.sendDms.source.${sourceKey}.expanded`,
+    true,
+  );
+  const contentId = `google-chrome-source-${sourceKey}-content`;
+
+  return (
+    <section className="space-y-2 rounded-md border p-3">
+      <div className="flex min-h-8 items-center gap-2">
+        <div className="shrink-0">{enabledControl}</div>
+        <div className="min-w-0 flex-1">{targetUrl}</div>
+        <button
+          type="button"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-muted"
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${label} source`}
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          data-testid={`toggle-google-chrome-source-${sourceKey}`}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`} />
+        </button>
+      </div>
+      <div id={contentId} hidden={!expanded} className="space-y-2">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function PersistedSettingsGroup({
+  storageKey,
+  title,
+  children,
+}: {
+  storageKey: string;
+  title: string;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = usePersistentBrowserSetting<boolean>(
+    `aura.googleChrome.settingsGroup.${storageKey}.expanded`,
+    true,
+  );
+  const contentId = `google-chrome-settings-${storageKey}-content`;
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-2xl leading-7 font-semibold">{title}</h3>
+        <button
+          type="button"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-muted"
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${title} settings`}
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          data-testid={`toggle-google-chrome-settings-${storageKey}`}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`} />
+        </button>
+      </div>
+      <div id={contentId} hidden={!expanded} className="space-y-4">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const GOOGLE_CHROME_REPLY_SOURCES = [
+  { key: "followers", label: "Followers", placeholder: "https://www.facebook.com/…" },
+  { key: "likes", label: "Likes", placeholder: "https://www.facebook.com/…" },
+  {
+    key: "groupMembers",
+    label: "Group Members",
+    placeholder: "https://www.facebook.com/groups/…/members",
+    description: "Scans only users under the “New to the group” heading.",
+  },
+  {
+    key: "groupPosts",
+    label: "Group Posts",
+    placeholder: "https://www.facebook.com/groups/…/permalink/…",
+    description: "Scans the post author, people who reacted, commenters, and reply authors.",
+  },
+  {
+    key: "search",
+    label: "Search",
+    placeholder: "https://www.facebook.com/search/top?…",
+    description: "Uses the post author’s name, whether it appears below a group name or as the post heading.",
+  },
+] as const;
+
+function GoogleChromeReplySourceSettings({
+  source,
+}: {
+  source: (typeof GOOGLE_CHROME_REPLY_SOURCES)[number];
+}) {
+  const settingKey = `aura.googleChrome.replyToComments.sources.${source.key}`;
+  const [enabled, setEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.enabled`, false);
+  const [url, setUrl] = usePersistentBrowserSetting<string>(`${settingKey}.url`, "");
+  const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.messageEnabled`, false);
+  const [message, setMessage] = usePersistentBrowserSetting<string>(`${settingKey}.message`, "");
+  const enabledId = `chrome-reply-${source.key}-enabled`;
+
+  return (
+    <PersistedSourceSection
+      sourceKey={`reply-${source.key}`}
+      label={source.label}
+      enabledControl={
+        <div className="flex items-center gap-3">
+          <Checkbox id={enabledId} checked={enabled} onCheckedChange={value => setEnabled(value === true)} />
+          <label htmlFor={enabledId} className="text-sm">{source.label}</label>
+        </div>
+      }
+      targetUrl={
+        <Input
+          type="url"
+          value={url}
+          onChange={event => setUrl(event.target.value)}
+          placeholder={source.placeholder}
+          disabled={!enabled}
+          aria-label={`${source.label} reply source URL`}
+          className="min-w-0 w-full"
+        />
+      }
+    >
+      {source.description && <p className="text-xs text-muted-foreground">{source.description}</p>}
+      <GoogleChromeSourceMessageField
+        id={`chrome-reply-${source.key}-message`}
+        sourceName={source.label}
+        enabled={messageEnabled}
+        onEnabledChange={setMessageEnabled}
+        value={message}
+        onValueChange={setMessage}
+        messageLabel="Message to Reply"
+      />
+    </PersistedSourceSection>
+  );
+}
 
 export function GoogleChromeController() {
   const { toast } = useToast();
@@ -719,154 +872,186 @@ export function GoogleChromeController() {
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-h-[88vh] max-w-3xl overflow-hidden flex flex-col">
-          <DialogHeader className="shrink-0">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="flex items-center gap-2">
-                <Settings className="h-4 w-4" />
-                Google Chrome settings
-              </DialogTitle>
-            </div>
+          <DialogHeader className="shrink-0 items-center text-center sm:text-center">
+            <DialogTitle className="flex items-center justify-center gap-3 text-center text-4xl leading-10">
+              Facebook Outreach
+              <SiFacebook className="h-8 w-8 text-[#1877F2]" aria-hidden="true" />
+            </DialogTitle>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto space-y-5 pr-1">
-            <section className="space-y-4">
-              <h3 className="text-sm font-semibold">Send DMs</h3>
+            <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
               <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
-                    Followers
-                  </CheckRow>
-                  <Input
-                    type="url"
-                    value={url}
-                    onChange={event => setUrl(event.target.value)}
-                    placeholder="https://www.facebook.com/…"
-                    disabled={!urlEnabled}
-                    aria-label="Followers URL"
-                    className="min-w-0 flex-1"
-                  />
-                </div>
-                <GoogleChromeSourceMessageField
-                  id="chrome-dm-followers-message"
-                  sourceName="Followers"
-                  enabled={followersMessageEnabled}
-                  onEnabledChange={setFollowersMessageEnabled}
-                  value={followersMessage}
-                  onValueChange={setFollowersMessage}
-                />
+                {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
+                  <GoogleChromeReplySourceSettings key={source.key} source={source} />
+                ))}
               </div>
+            </PersistedSettingsGroup>
+            <PersistedSettingsGroup storageKey="sendDms" title="Send DMs">
+              <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
-                    Likes
-                  </CheckRow>
-                  <Input
-                    type="url"
-                    value={likesUrl}
-                    onChange={event => setLikesUrl(event.target.value)}
-                    placeholder="https://www.facebook.com/…"
-                    disabled={!likesUrlEnabled}
-                    aria-label="Likes URL"
-                    className="min-w-0 flex-1"
+                <PersistedSourceSection
+                  sourceKey="followers"
+                  label="Followers"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
+                      Followers
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={url}
+                      onChange={event => setUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/…"
+                      disabled={!urlEnabled}
+                      aria-label="Followers URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-followers-message"
+                    sourceName="Followers"
+                    enabled={followersMessageEnabled}
+                    onEnabledChange={setFollowersMessageEnabled}
+                    value={followersMessage}
+                    onValueChange={setFollowersMessage}
                   />
-                </div>
-                <GoogleChromeSourceMessageField
-                  id="chrome-dm-likes-message"
-                  sourceName="Likes"
-                  enabled={likesMessageEnabled}
-                  onEnabledChange={setLikesMessageEnabled}
-                  value={likesMessage}
-                  onValueChange={setLikesMessage}
-                />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <CheckRow
-                    id="chrome-dm-group-members-url-enabled"
-                    checked={groupMembersUrlEnabled}
-                    onCheckedChange={setGroupMembersUrlEnabled}
-                  >
-                    Group Members
-                  </CheckRow>
-                  <Input
-                    type="url"
-                    value={groupMembersUrl}
-                    onChange={event => setGroupMembersUrl(event.target.value)}
-                    placeholder="https://www.facebook.com/groups/…/members"
-                    disabled={!groupMembersUrlEnabled}
-                    aria-label="Group Members URL"
-                    className="min-w-0 flex-1"
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="likes"
+                  label="Likes"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
+                      Likes
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={likesUrl}
+                      onChange={event => setLikesUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/…"
+                      disabled={!likesUrlEnabled}
+                      aria-label="Likes URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-likes-message"
+                    sourceName="Likes"
+                    enabled={likesMessageEnabled}
+                    onEnabledChange={setLikesMessageEnabled}
+                    value={likesMessage}
+                    onValueChange={setLikesMessage}
                   />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Scans only users under the “New to the group” heading.
-                </p>
-                <GoogleChromeSourceMessageField
-                  id="chrome-dm-group-members-message"
-                  sourceName="Group Members"
-                  enabled={groupMembersMessageEnabled}
-                  onEnabledChange={setGroupMembersMessageEnabled}
-                  value={groupMembersMessage}
-                  onValueChange={setGroupMembersMessage}
-                />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <CheckRow
-                    id="chrome-dm-group-posts-url-enabled"
-                    checked={groupPostsUrlEnabled}
-                    onCheckedChange={setGroupPostsUrlEnabled}
-                  >
-                    Group Posts
-                  </CheckRow>
-                  <Input
-                    type="url"
-                    value={groupPostsUrl}
-                    onChange={event => setGroupPostsUrl(event.target.value)}
-                    placeholder="https://www.facebook.com/groups/…/permalink/…"
-                    disabled={!groupPostsUrlEnabled}
-                    aria-label="Group Posts URL"
-                    className="min-w-0 flex-1"
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="group-members"
+                  label="Group Members"
+                  enabledControl={
+                    <CheckRow
+                      id="chrome-dm-group-members-url-enabled"
+                      checked={groupMembersUrlEnabled}
+                      onCheckedChange={setGroupMembersUrlEnabled}
+                    >
+                      Group Members
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={groupMembersUrl}
+                      onChange={event => setGroupMembersUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/groups/…/members"
+                      disabled={!groupMembersUrlEnabled}
+                      aria-label="Group Members URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Scans only users under the “New to the group” heading.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-group-members-message"
+                    sourceName="Group Members"
+                    enabled={groupMembersMessageEnabled}
+                    onEnabledChange={setGroupMembersMessageEnabled}
+                    value={groupMembersMessage}
+                    onValueChange={setGroupMembersMessage}
                   />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Scans the post author, people who reacted, commenters, and reply authors.
-                </p>
-                <GoogleChromeSourceMessageField
-                  id="chrome-dm-group-posts-message"
-                  sourceName="Group Posts"
-                  enabled={groupPostsMessageEnabled}
-                  onEnabledChange={setGroupPostsMessageEnabled}
-                  value={groupPostsMessage}
-                  onValueChange={setGroupPostsMessage}
-                />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
-                    Search
-                  </CheckRow>
-                  <Input
-                    type="url"
-                    value={searchUrl}
-                    onChange={event => setSearchUrl(event.target.value)}
-                    placeholder="https://www.facebook.com/search/top?…"
-                    disabled={!searchUrlEnabled}
-                    aria-label="Search URL"
-                    className="min-w-0 flex-1"
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="group-posts"
+                  label="Group Posts"
+                  enabledControl={
+                    <CheckRow
+                      id="chrome-dm-group-posts-url-enabled"
+                      checked={groupPostsUrlEnabled}
+                      onCheckedChange={setGroupPostsUrlEnabled}
+                    >
+                      Group Posts
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={groupPostsUrl}
+                      onChange={event => setGroupPostsUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/groups/…/permalink/…"
+                      disabled={!groupPostsUrlEnabled}
+                      aria-label="Group Posts URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Scans the post author, people who reacted, commenters, and reply authors.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-group-posts-message"
+                    sourceName="Group Posts"
+                    enabled={groupPostsMessageEnabled}
+                    onEnabledChange={setGroupPostsMessageEnabled}
+                    value={groupPostsMessage}
+                    onValueChange={setGroupPostsMessage}
                   />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Uses the post author’s name, whether it appears below a group name or as the post heading.
-                </p>
-                <GoogleChromeSourceMessageField
-                  id="chrome-dm-search-message"
-                  sourceName="Search"
-                  enabled={searchMessageEnabled}
-                  onEnabledChange={setSearchMessageEnabled}
-                  value={searchMessage}
-                  onValueChange={setSearchMessage}
-                />
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="search"
+                  label="Search"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
+                      Search
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={searchUrl}
+                      onChange={event => setSearchUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/search/top?…"
+                      disabled={!searchUrlEnabled}
+                      aria-label="Search URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Uses the post author’s name, whether it appears below a group name or as the post heading.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-search-message"
+                    sourceName="Search"
+                    enabled={searchMessageEnabled}
+                    onEnabledChange={setSearchMessageEnabled}
+                    value={searchMessage}
+                    onValueChange={setSearchMessage}
+                  />
+                </PersistedSourceSection>
               </div>
               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
               <p className="text-xs text-muted-foreground">
@@ -971,7 +1156,7 @@ export function GoogleChromeController() {
                   Press Stop to cancel the next batch or end the active one.
                 </p>
               )}
-            </section>
+            </PersistedSettingsGroup>
             {!isDesktopApp && (
               <p className="text-xs text-muted-foreground">
                 The web preview cannot open a browser on your computer. Use the Aura Farming desktop app to run Google Chrome.
