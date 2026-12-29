@@ -46,8 +46,10 @@ import {
   clearGoogleChromeDmVideo,
   getGoogleChromeDmVideo,
   GOOGLE_CHROME_DM_VIDEO_MAX_BYTES,
+  isGoogleChromeDmVideoSource,
   listGoogleChromeDmVideoFiles,
   saveGoogleChromeDmVideo,
+  type GoogleChromeDmVideoSource,
 } from "../instagram/googleChromeDmVideoLibrary";
 import {
   hasGoogleChromeDmSendContent,
@@ -425,9 +427,11 @@ async function executeGoogleChromeDmRequest(
   if (body.attachVideo !== undefined && typeof body.attachVideo !== "boolean") {
     throw new Error("The video attachment setting is invalid.");
   }
-  const selectedVideo = body.attachVideo === true ? getGoogleChromeDmVideo() : null;
+  const selectedVideo = body.attachVideo === true
+    ? getGoogleChromeDmVideo(sourceType as GoogleChromeDmVideoSource)
+    : null;
   if (body.attachVideo === true && !selectedVideo) {
-    throw new Error("Choose a video in Google Chrome settings before enabling video attachments.");
+    throw new Error("Choose a video for the selected source before enabling its video attachment.");
   }
   if (!hasGoogleChromeDmSendContent(messages, selectedVideo?.filePath)) {
     throw new Error("Enter a message or enable the saved video before starting.");
@@ -5278,7 +5282,12 @@ export async function registerInstagramRoutes(
       return;
     }
     res.setHeader("Cache-Control", "no-store");
-    const video = getGoogleChromeDmVideo();
+    const sourceKey = req.query.sourceKey;
+    if (sourceKey !== undefined && !isGoogleChromeDmVideoSource(sourceKey)) {
+      res.status(400).json({ ok: false, error: "Choose a valid source for the video attachment." });
+      return;
+    }
+    const video = getGoogleChromeDmVideo(sourceKey as GoogleChromeDmVideoSource | undefined);
     res.json({
       ok: true,
       available: !!video,
@@ -5325,6 +5334,11 @@ export async function registerInstagramRoutes(
       res.status(400).json({ ok: false, error: "Choose videos from the installed Aura Farming desktop app." });
       return;
     }
+    const sourceKey = req.body?.sourceKey;
+    if (sourceKey !== undefined && !isGoogleChromeDmVideoSource(sourceKey)) {
+      res.status(400).json({ ok: false, error: "Choose a valid source for the video attachment." });
+      return;
+    }
     if (isGoogleChromeDmRunActive(profileId) || getGoogleChromeDmScheduleDetails()) {
       res.status(409).json({ ok: false, error: "Stop the active or scheduled Send DMs run before replacing the saved video." });
       return;
@@ -5335,7 +5349,7 @@ export async function registerInstagramRoutes(
       return;
     }
     try {
-      const video = await saveGoogleChromeDmVideo(filePath);
+      const video = await saveGoogleChromeDmVideo(filePath, sourceKey as GoogleChromeDmVideoSource | undefined);
       res.json({
         ok: true,
         available: true,
@@ -5361,12 +5375,17 @@ export async function registerInstagramRoutes(
       res.status(400).json({ ok: false, error: "Remove saved videos from the installed Aura Farming desktop app." });
       return;
     }
+    const sourceKey = req.query.sourceKey;
+    if (sourceKey !== undefined && !isGoogleChromeDmVideoSource(sourceKey)) {
+      res.status(400).json({ ok: false, error: "Choose a valid source for the video attachment." });
+      return;
+    }
     if (isGoogleChromeDmRunActive(profileId) || getGoogleChromeDmScheduleDetails()) {
       res.status(409).json({ ok: false, error: "Stop the active or scheduled Send DMs run before removing the saved video." });
       return;
     }
     try {
-      await clearGoogleChromeDmVideo();
+      await clearGoogleChromeDmVideo(sourceKey as GoogleChromeDmVideoSource | undefined);
       res.json({ ok: true, available: false, fileName: null, sizeBytes: null });
     } catch (error: any) {
       res.status(500).json({

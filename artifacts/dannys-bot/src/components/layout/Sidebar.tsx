@@ -5,6 +5,7 @@ import { useNavigationHistory } from "@/contexts/NavigationHistoryContext";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, FileSearch } from "lucide-react";
+import { SiFacebook } from "react-icons/si";
 
 function FilledDashboardIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
   return (
@@ -45,14 +46,6 @@ function FilledBarChartIcon({ className, style }: { className?: string; style?: 
       <rect fill="currentColor" x="2" y="14" width="6" height="8" rx="1.2"/>
       <rect fill="currentColor" x="9" y="8"  width="6" height="14" rx="1.2"/>
       <rect fill="currentColor" x="16" y="2" width="6" height="20" rx="1.2"/>
-    </svg>
-  );
-}
-
-function FilledFIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
-  return (
-    <svg className={className} style={style} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-      <path fill="currentColor" d="M5 2h15v5H10v4h8v5h-8v6H5z" />
     </svg>
   );
 }
@@ -129,7 +122,7 @@ export function Sidebar() {
   const navItems = [
     { name: "Dashboard",       shortLabel: "DASHBOARD",      path: "/dashboard",    icon: FilledDashboardIcon   },
     { name: "Phone Farm",      shortLabel: "PHONE FARM",     path: "/mobile",       icon: FilledFarmIcon        },
-    { name: "FB Outreach",     shortLabel: "FB OUTREACH",    path: "/fb-outreach",  icon: FilledFIcon            },
+    { name: "FB Outreach",     shortLabel: "FB OUTREACH",    path: "/fb-outreach",  icon: SiFacebook             },
     { name: "Statistics",      shortLabel: "STATISTICS",     path: "/stats",        icon: FilledBarChartIcon },
     { name: "Settings",        shortLabel: "SETTINGS",       path: "/settings",     icon: FilledSettingsIcon  },
   ];

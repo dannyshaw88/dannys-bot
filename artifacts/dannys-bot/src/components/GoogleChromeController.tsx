@@ -13,12 +13,27 @@ import {
   googleChromeDmMessagesForSource,
   googleChromeDmSourceMessageKey,
   GoogleChromeSourceMessageField,
+  type GoogleChromeDmSourceType,
 } from "@/components/GoogleChromeSourceMessageField";
 
 const PROFILE_ID = 10_000_000;
 type DebugKind = "step" | "ok" | "fail" | "error" | "stop";
 type DebugEntry = { at: number; kind: DebugKind; message: string };
 type SavedVideo = { fileName: string; sizeBytes: number };
+type GoogleChromeVideoSource = GoogleChromeDmSourceType | `reply-${GoogleChromeDmSourceType}`;
+type SavedVideos = Partial<Record<GoogleChromeVideoSource, SavedVideo>>;
+
+const GOOGLE_CHROME_DM_SOURCE_TYPES: GoogleChromeDmSourceType[] = [
+  "followers",
+  "likes",
+  "groupMembers",
+  "groupPosts",
+  "search",
+];
+const GOOGLE_CHROME_VIDEO_SOURCE_KEYS: GoogleChromeVideoSource[] = [
+  ...GOOGLE_CHROME_DM_SOURCE_TYPES,
+  ...GOOGLE_CHROME_DM_SOURCE_TYPES.map(source => `reply-${source}` as const),
+];
 
 function formatVideoSize(sizeBytes: number): string {
   return `${(sizeBytes / 1_000_000).toFixed(2)} MB`;
@@ -138,6 +153,143 @@ function PersistedSettingsGroup({
   );
 }
 
+function GoogleChromeSourceVideoAttachment({
+  sourceKey,
+  sourceName,
+  savedVideo,
+  enabled,
+  onEnabledChange,
+  onSavedVideoChange,
+  disabled,
+}: {
+  sourceKey: GoogleChromeVideoSource;
+  sourceName: string;
+  savedVideo: SavedVideo | null;
+  enabled: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+  onSavedVideoChange: (sourceKey: GoogleChromeVideoSource, video: SavedVideo | null) => void;
+  disabled: boolean;
+}) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const isDesktopApp = typeof (window as any).electronAPI?.openMediaFileDialog === "function";
+  const sourceQuery = `sourceKey=${encodeURIComponent(sourceKey)}`;
+
+  const chooseAndSaveVideo = async () => {
+    const electronApi = (window as any).electronAPI;
+    if (typeof electronApi?.openMediaFileDialog !== "function") {
+      toast({
+        title: "Open Aura Farming on your PC",
+        description: "Choose a source-specific video from the installed Windows app.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setBusy(true);
+    try {
+      const selection = await electronApi.openMediaFileDialog({ videoOnly: true });
+      if (selection?.canceled) return;
+      const filePath = typeof selection?.filePath === "string"
+        ? selection.filePath
+        : typeof selection?.files?.[0]?.filePath === "string"
+          ? selection.files[0].filePath
+          : "";
+      if (!filePath) throw new Error("The video file picker did not return a selected file.");
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath, sourceKey }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The video could not be saved.");
+      const video = { fileName: data.fileName as string, sizeBytes: data.sizeBytes as number };
+      onSavedVideoChange(sourceKey, video);
+      onEnabledChange(true);
+      toast({
+        title: "Source video saved and enabled",
+        description: `${video.fileName} will be used only for ${sourceName}.`,
+      });
+    } catch (error: any) {
+      toast({
+        title: "Could not save source video",
+        description: error?.message ?? "The selected video could not be saved.",
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeSavedVideo = async () => {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video?${sourceQuery}`, { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The source video could not be removed.");
+      onSavedVideoChange(sourceKey, null);
+      onEnabledChange(false);
+    } catch (error: any) {
+      toast({
+        title: "Could not remove source video",
+        description: error?.message ?? "The source video could not be removed.",
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkboxId = `chrome-video-${sourceKey}-enabled`;
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-1.5" data-testid={`video-attachment-${sourceKey}`}>
+      <Checkbox
+        id={checkboxId}
+        checked={enabled}
+        onCheckedChange={value => onEnabledChange(value === true)}
+        disabled={!savedVideo || disabled}
+        aria-label={`Attach video for ${sourceName}`}
+      />
+      <label htmlFor={checkboxId} className="whitespace-nowrap text-xs">Video</label>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 gap-1 px-2"
+        onClick={() => void chooseAndSaveVideo()}
+        disabled={!isDesktopApp || busy || disabled}
+        title={savedVideo ? `Replace video for ${sourceName}` : `Choose a video for ${sourceName}`}
+        aria-label={`${savedVideo ? "Replace" : "Attach"} video for ${sourceName}`}
+        data-testid={`choose-video-${sourceKey}`}
+      >
+        <Paperclip className="h-3.5 w-3.5" />
+        <span>{savedVideo ? "Change" : "Add"}</span>
+      </Button>
+      {savedVideo && (
+        <>
+          <span
+            className="max-w-20 truncate text-xs text-muted-foreground"
+            title={`${savedVideo.fileName} · ${formatVideoSize(savedVideo.sizeBytes)}`}
+          >
+            {savedVideo.fileName}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0"
+            onClick={() => void removeSavedVideo()}
+            disabled={busy || disabled}
+            aria-label={`Remove video for ${sourceName}`}
+            data-testid={`remove-video-${sourceKey}`}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 const GOOGLE_CHROME_REPLY_SOURCES = [
   { key: "followers", label: "Followers", placeholder: "https://www.facebook.com/…" },
   { key: "likes", label: "Likes", placeholder: "https://www.facebook.com/…" },
@@ -163,14 +315,22 @@ const GOOGLE_CHROME_REPLY_SOURCES = [
 
 function GoogleChromeReplySourceSettings({
   source,
+  savedVideos,
+  onSavedVideoChange,
+  videoControlsDisabled,
 }: {
   source: (typeof GOOGLE_CHROME_REPLY_SOURCES)[number];
+  savedVideos: SavedVideos;
+  onSavedVideoChange: (sourceKey: GoogleChromeVideoSource, video: SavedVideo | null) => void;
+  videoControlsDisabled: boolean;
 }) {
   const settingKey = `aura.googleChrome.replyToComments.sources.${source.key}`;
   const [enabled, setEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.enabled`, false);
   const [url, setUrl] = usePersistentBrowserSetting<string>(`${settingKey}.url`, "");
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.messageEnabled`, false);
   const [message, setMessage] = usePersistentBrowserSetting<string>(`${settingKey}.message`, "");
+  const sourceVideoKey = `reply-${source.key}` as GoogleChromeVideoSource;
+  const [videoEnabled, setVideoEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.videoEnabled`, false);
   const enabledId = `chrome-reply-${source.key}-enabled`;
 
   return (
@@ -204,6 +364,17 @@ function GoogleChromeReplySourceSettings({
         value={message}
         onValueChange={setMessage}
         messageLabel="Message to Reply"
+        videoControl={
+          <GoogleChromeSourceVideoAttachment
+            sourceKey={sourceVideoKey}
+            sourceName={`Reply to Comments ${source.label}`}
+            savedVideo={savedVideos[sourceVideoKey] ?? null}
+            enabled={videoEnabled}
+            onEnabledChange={setVideoEnabled}
+            onSavedVideoChange={onSavedVideoChange}
+            disabled={videoControlsDisabled}
+          />
+        }
       />
     </PersistedSourceSection>
   );
@@ -279,11 +450,14 @@ export function GoogleChromeController() {
   const [amountMax, setAmountMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMax", "");
   const [delayMin, setDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
   const [delayMax, setDelayMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMaxSeconds", "60");
-  const [attachVideoEnabled, setAttachVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.attachVideo", false);
+  const [followersVideoEnabled, setFollowersVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.followers.videoEnabled", false);
+  const [likesVideoEnabled, setLikesVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.likes.videoEnabled", false);
+  const [groupMembersVideoEnabled, setGroupMembersVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.groupMembers.videoEnabled", false);
+  const [groupPostsVideoEnabled, setGroupPostsVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.groupPosts.videoEnabled", false);
+  const [searchVideoEnabled, setSearchVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.search.videoEnabled", false);
   const [progress, setProgress] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.progress", "");
   const [nextRunAt, setNextRunAt] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.nextRunAt", "");
-  const [savedVideo, setSavedVideo] = useState<SavedVideo | null>(null);
-  const [videoBusy, setVideoBusy] = useState(false);
+  const [savedVideos, setSavedVideos] = useState<SavedVideos>({});
 
   const runLock = useRef(false);
   const debugScrollRef = useRef<HTMLDivElement>(null);
@@ -292,85 +466,49 @@ export function GoogleChromeController() {
   const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
   const chromeRunActive = running || serverRunActive;
 
-  const refreshSavedVideo = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, { cache: "no-store" });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || data?.ok !== true) return;
-      setSavedVideo(data.available && typeof data.fileName === "string" && Number.isFinite(data.sizeBytes)
-        ? { fileName: data.fileName, sizeBytes: data.sizeBytes }
-        : null);
-    } catch {}
+  const updateSavedVideo = useCallback((sourceKey: GoogleChromeVideoSource, video: SavedVideo | null) => {
+    setSavedVideos(current => {
+      const next = { ...current };
+      if (video) next[sourceKey] = video;
+      else delete next[sourceKey];
+      return next;
+    });
+  }, []);
+
+  const refreshSavedVideos = useCallback(async () => {
+    const results = await Promise.all(GOOGLE_CHROME_VIDEO_SOURCE_KEYS.map(async sourceKey => {
+      try {
+        const response = await fetch(
+          `/api/browser/${PROFILE_ID}/send-dms/video?sourceKey=${encodeURIComponent(sourceKey)}`,
+          { cache: "no-store" },
+        );
+        const data = await response.json().catch(() => null);
+        if (!response.ok || data?.ok !== true) return null;
+        const video = data.available && typeof data.fileName === "string" && Number.isFinite(data.sizeBytes)
+          ? { fileName: data.fileName, sizeBytes: data.sizeBytes as number }
+          : null;
+        return [sourceKey, video] as const;
+      } catch {
+        return null;
+      }
+    }));
+    setSavedVideos(current => {
+      const next = { ...current };
+      for (const entry of results) {
+        if (!entry) continue;
+        const [sourceKey, video] = entry;
+        if (video) next[sourceKey] = video;
+        else delete next[sourceKey];
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
-    void refreshSavedVideo();
-    window.addEventListener("focus", refreshSavedVideo);
-    return () => window.removeEventListener("focus", refreshSavedVideo);
-  }, [refreshSavedVideo]);
-
-  const chooseAndSaveVideo = useCallback(async () => {
-    const electronApi = (window as any).electronAPI;
-    if (typeof electronApi?.openMediaFileDialog !== "function") {
-      toast({
-        title: "Open Aura Farming on your PC",
-        description: "Choose a reusable video from the installed Windows app.",
-        variant: "destructive",
-      });
-      return;
-    }
-    setVideoBusy(true);
-    try {
-      const selection = await electronApi.openMediaFileDialog({ videoOnly: true });
-      if (selection?.canceled) return;
-      const filePath = typeof selection?.filePath === "string"
-        ? selection.filePath
-        : typeof selection?.files?.[0]?.filePath === "string"
-          ? selection.files[0].filePath
-          : "";
-      if (!filePath) throw new Error("The video file picker did not return a selected file.");
-      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filePath }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The video could not be saved.");
-      setSavedVideo({ fileName: data.fileName, sizeBytes: data.sizeBytes });
-      setAttachVideoEnabled(true);
-      toast({
-        title: "Video saved and enabled",
-        description: `${data.fileName} will be attached to each new Send DMs message.`,
-      });
-    } catch (error: any) {
-      toast({
-        title: "Could not save video",
-        description: error?.message ?? "The selected video could not be saved.",
-        variant: "destructive",
-      });
-    } finally {
-      setVideoBusy(false);
-    }
-  }, [setAttachVideoEnabled, toast]);
-
-  const removeSavedVideo = useCallback(async () => {
-    setVideoBusy(true);
-    try {
-      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/video`, { method: "DELETE" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok !== true) throw new Error(data.error ?? "The saved video could not be removed.");
-      setSavedVideo(null);
-      setAttachVideoEnabled(false);
-    } catch (error: any) {
-      toast({
-        title: "Could not remove saved video",
-        description: error?.message ?? "The saved video could not be removed.",
-        variant: "destructive",
-      });
-    } finally {
-      setVideoBusy(false);
-    }
-  }, [setAttachVideoEnabled, toast]);
+    void refreshSavedVideos();
+    window.addEventListener("focus", refreshSavedVideos);
+    return () => window.removeEventListener("focus", refreshSavedVideos);
+  }, [refreshSavedVideos]);
 
   useEffect(() => {
     let mounted = true;
@@ -512,35 +650,42 @@ export function GoogleChromeController() {
       return;
     }
     const enabledSources: Array<{
-      type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
+      type: GoogleChromeDmSourceType;
       name: string;
       value: string;
       messageEnabled: boolean;
       message: string;
+      videoEnabled: boolean;
+      savedVideo: SavedVideo | null;
     }> = [
       ...(urlEnabled ? [{
         type: "followers" as const, name: "Followers", value: url,
         messageEnabled: followersMessageEnabled, message: followersMessage,
+        videoEnabled: followersVideoEnabled, savedVideo: savedVideos.followers ?? null,
       }] : []),
       ...(likesUrlEnabled ? [{
         type: "likes" as const, name: "Likes", value: likesUrl,
         messageEnabled: likesMessageEnabled, message: likesMessage,
+        videoEnabled: likesVideoEnabled, savedVideo: savedVideos.likes ?? null,
       }] : []),
       ...(groupMembersUrlEnabled
         ? [{
           type: "groupMembers" as const, name: "Group Members", value: groupMembersUrl,
           messageEnabled: groupMembersMessageEnabled, message: groupMembersMessage,
+          videoEnabled: groupMembersVideoEnabled, savedVideo: savedVideos.groupMembers ?? null,
         }]
         : []),
       ...(groupPostsUrlEnabled
         ? [{
           type: "groupPosts" as const, name: "Group Posts", value: groupPostsUrl,
           messageEnabled: groupPostsMessageEnabled, message: groupPostsMessage,
+          videoEnabled: groupPostsVideoEnabled, savedVideo: savedVideos.groupPosts ?? null,
         }]
         : []),
       ...(searchUrlEnabled ? [{
         type: "search" as const, name: "Search", value: searchUrl,
         messageEnabled: searchMessageEnabled, message: searchMessage,
+        videoEnabled: searchVideoEnabled, savedVideo: savedVideos.search ?? null,
       }] : []),
     ];
     if (!enabledSources.length) {
@@ -555,12 +700,18 @@ export function GoogleChromeController() {
       setSettingsOpen(true);
       return;
     }
-    if (!attachVideoEnabled && enabledSources.some(source =>
-      !source.messageEnabled || !source.message.trim(),
+    if (enabledSources.some(source => source.videoEnabled && !source.savedVideo)) {
+      await writeDebugLog("Run blocked: an enabled source video has not been saved.", "fail");
+      toast({ title: "Choose a video for each enabled source attachment", variant: "destructive" });
+      setSettingsOpen(true);
+      return;
+    }
+    if (enabledSources.some(source =>
+      (!source.messageEnabled || !source.message.trim()) && !(source.videoEnabled && source.savedVideo),
     )) {
       await writeDebugLog("Run blocked: at least one enabled source has no message configured.", "fail");
       toast({
-        title: "Enter a message for each enabled source",
+        title: "Enter a message or attach a video for each enabled source",
         variant: "destructive",
       });
       setSettingsOpen(true);
@@ -568,12 +719,6 @@ export function GoogleChromeController() {
     }
     const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
     const selectedUrl = selectedSource.value.trim();
-    if (attachVideoEnabled && !savedVideo) {
-      await writeDebugLog("Run blocked: video attachments are enabled but no reusable video is saved.", "fail");
-      toast({ title: "Choose a video in Settings first", variant: "destructive" });
-      setSettingsOpen(true);
-      return;
-    }
 
     let target: URL;
     try {
@@ -618,17 +763,17 @@ export function GoogleChromeController() {
       selectedSource.messageEnabled,
       selectedSource.message,
     );
-    if (!messageOptions.length && !attachVideoEnabled) {
+    if (!messageOptions.length && !selectedSource.videoEnabled) {
       await writeDebugLog("Run blocked: no caption is enabled and video attachment is off.", "fail");
       toast({
-        title: `Enter a message for ${selectedSource.name} or enable the saved video`,
+        title: `Enter a message for ${selectedSource.name} or enable its video`,
         variant: "destructive",
       });
       setSettingsOpen(true);
       return;
     }
     await writeDebugLog(
-      `Run settings: video attachment enabled=${attachVideoEnabled}; saved video available=${!!savedVideo}.`,
+      `Run settings for ${selectedSource.name}: video attachment enabled=${selectedSource.videoEnabled}; source video available=${!!selectedSource.savedVideo}.`,
       "step",
     );
 
@@ -674,7 +819,7 @@ export function GoogleChromeController() {
           url: target.href,
           sourceType: selectedSource.type,
           messages: messageOptions,
-          attachVideo: attachVideoEnabled,
+          attachVideo: selectedSource.videoEnabled,
           amount,
           amountMin: minAmount,
           amountMax: maxAmount,
@@ -727,16 +872,17 @@ export function GoogleChromeController() {
       setRunning(false);
     }
   }, [
-    amountMax, amountMin, attachVideoEnabled, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
+    amountMax, amountMin, continueWhereLeftOff, delayMax, delayMin, girlsOnly, groupMembersUrl, groupMembersUrlEnabled,
     groupPostsUrl, groupPostsUrlEnabled,
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, progress, scheduleEnabled,
     setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
-    savedVideo, stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
+    savedVideos, stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
     followersMessage, followersMessageEnabled, groupMembersMessage, groupMembersMessageEnabled,
     groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
     searchMessage, searchMessageEnabled,
+    followersVideoEnabled, likesVideoEnabled, groupMembersVideoEnabled, groupPostsVideoEnabled, searchVideoEnabled,
   ]);
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
@@ -883,233 +1029,17 @@ export function GoogleChromeController() {
               <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
                 {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
-                  <GoogleChromeReplySourceSettings key={source.key} source={source} />
+                  <GoogleChromeReplySourceSettings
+                    key={source.key}
+                    source={source}
+                    savedVideos={savedVideos}
+                    onSavedVideoChange={updateSavedVideo}
+                    videoControlsDisabled={chromeRunActive || hasScheduledRun}
+                  />
                 ))}
               </div>
             </PersistedSettingsGroup>
             <PersistedSettingsGroup storageKey="sendDms" title="Send DMs">
-              <h4 className="text-sm font-medium">Source</h4>
-              <div className="space-y-2">
-                <PersistedSourceSection
-                  sourceKey="followers"
-                  label="Followers"
-                  enabledControl={
-                    <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
-                      Followers
-                    </CheckRow>
-                  }
-                  targetUrl={
-                    <Input
-                      type="url"
-                      value={url}
-                      onChange={event => setUrl(event.target.value)}
-                      placeholder="https://www.facebook.com/…"
-                      disabled={!urlEnabled}
-                      aria-label="Followers URL"
-                      className="min-w-0 w-full"
-                    />
-                  }
-                >
-                  <GoogleChromeSourceMessageField
-                    id="chrome-dm-followers-message"
-                    sourceName="Followers"
-                    enabled={followersMessageEnabled}
-                    onEnabledChange={setFollowersMessageEnabled}
-                    value={followersMessage}
-                    onValueChange={setFollowersMessage}
-                  />
-                </PersistedSourceSection>
-                <PersistedSourceSection
-                  sourceKey="likes"
-                  label="Likes"
-                  enabledControl={
-                    <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
-                      Likes
-                    </CheckRow>
-                  }
-                  targetUrl={
-                    <Input
-                      type="url"
-                      value={likesUrl}
-                      onChange={event => setLikesUrl(event.target.value)}
-                      placeholder="https://www.facebook.com/…"
-                      disabled={!likesUrlEnabled}
-                      aria-label="Likes URL"
-                      className="min-w-0 w-full"
-                    />
-                  }
-                >
-                  <GoogleChromeSourceMessageField
-                    id="chrome-dm-likes-message"
-                    sourceName="Likes"
-                    enabled={likesMessageEnabled}
-                    onEnabledChange={setLikesMessageEnabled}
-                    value={likesMessage}
-                    onValueChange={setLikesMessage}
-                  />
-                </PersistedSourceSection>
-                <PersistedSourceSection
-                  sourceKey="group-members"
-                  label="Group Members"
-                  enabledControl={
-                    <CheckRow
-                      id="chrome-dm-group-members-url-enabled"
-                      checked={groupMembersUrlEnabled}
-                      onCheckedChange={setGroupMembersUrlEnabled}
-                    >
-                      Group Members
-                    </CheckRow>
-                  }
-                  targetUrl={
-                    <Input
-                      type="url"
-                      value={groupMembersUrl}
-                      onChange={event => setGroupMembersUrl(event.target.value)}
-                      placeholder="https://www.facebook.com/groups/…/members"
-                      disabled={!groupMembersUrlEnabled}
-                      aria-label="Group Members URL"
-                      className="min-w-0 w-full"
-                    />
-                  }
-                >
-                  <p className="text-xs text-muted-foreground">
-                    Scans only users under the “New to the group” heading.
-                  </p>
-                  <GoogleChromeSourceMessageField
-                    id="chrome-dm-group-members-message"
-                    sourceName="Group Members"
-                    enabled={groupMembersMessageEnabled}
-                    onEnabledChange={setGroupMembersMessageEnabled}
-                    value={groupMembersMessage}
-                    onValueChange={setGroupMembersMessage}
-                  />
-                </PersistedSourceSection>
-                <PersistedSourceSection
-                  sourceKey="group-posts"
-                  label="Group Posts"
-                  enabledControl={
-                    <CheckRow
-                      id="chrome-dm-group-posts-url-enabled"
-                      checked={groupPostsUrlEnabled}
-                      onCheckedChange={setGroupPostsUrlEnabled}
-                    >
-                      Group Posts
-                    </CheckRow>
-                  }
-                  targetUrl={
-                    <Input
-                      type="url"
-                      value={groupPostsUrl}
-                      onChange={event => setGroupPostsUrl(event.target.value)}
-                      placeholder="https://www.facebook.com/groups/…/permalink/…"
-                      disabled={!groupPostsUrlEnabled}
-                      aria-label="Group Posts URL"
-                      className="min-w-0 w-full"
-                    />
-                  }
-                >
-                  <p className="text-xs text-muted-foreground">
-                    Scans the post author, people who reacted, commenters, and reply authors.
-                  </p>
-                  <GoogleChromeSourceMessageField
-                    id="chrome-dm-group-posts-message"
-                    sourceName="Group Posts"
-                    enabled={groupPostsMessageEnabled}
-                    onEnabledChange={setGroupPostsMessageEnabled}
-                    value={groupPostsMessage}
-                    onValueChange={setGroupPostsMessage}
-                  />
-                </PersistedSourceSection>
-                <PersistedSourceSection
-                  sourceKey="search"
-                  label="Search"
-                  enabledControl={
-                    <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
-                      Search
-                    </CheckRow>
-                  }
-                  targetUrl={
-                    <Input
-                      type="url"
-                      value={searchUrl}
-                      onChange={event => setSearchUrl(event.target.value)}
-                      placeholder="https://www.facebook.com/search/top?…"
-                      disabled={!searchUrlEnabled}
-                      aria-label="Search URL"
-                      className="min-w-0 w-full"
-                    />
-                  }
-                >
-                  <p className="text-xs text-muted-foreground">
-                    Uses the post author’s name, whether it appears below a group name or as the post heading.
-                  </p>
-                  <GoogleChromeSourceMessageField
-                    id="chrome-dm-search-message"
-                    sourceName="Search"
-                    enabled={searchMessageEnabled}
-                    onEnabledChange={setSearchMessageEnabled}
-                    value={searchMessage}
-                    onValueChange={setSearchMessage}
-                  />
-                </PersistedSourceSection>
-              </div>
-              <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
-              <p className="text-xs text-muted-foreground">
-                Each source uses its own message. Leave a source’s message blank to send only the saved video.
-              </p>
-              <div className="space-y-3 rounded-md border p-3">
-                <h4 className="text-sm font-medium">Video attachment</h4>
-                <CheckRow
-                  id="chrome-dm-attach-video"
-                  checked={attachVideoEnabled}
-                  onCheckedChange={setAttachVideoEnabled}
-                  disabled={!savedVideo || chromeRunActive || hasScheduledRun}
-                >
-                  Automatically attach the saved video to each new message
-                </CheckRow>
-                {savedVideo ? (
-                  <p className="flex items-center gap-2 break-all text-xs text-muted-foreground" data-testid="text-google-chrome-dm-saved-video">
-                    <Paperclip className="h-3.5 w-3.5 shrink-0" />
-                    {savedVideo.fileName} · {formatVideoSize(savedVideo.sizeBytes)}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No reusable video saved yet. A copy stays in Aura Farming’s local data folder on this PC.
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void chooseAndSaveVideo()}
-                    disabled={!isDesktopApp || videoBusy || chromeRunActive || hasScheduledRun}
-                    data-testid="button-google-chrome-dm-choose-video"
-                  >
-                    <Paperclip className="mr-2 h-3.5 w-3.5" />
-                    {videoBusy ? "Choosing…" : savedVideo ? "Replace video" : "Choose video"}
-                  </Button>
-                  {savedVideo && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void removeSavedVideo()}
-                      disabled={videoBusy || chromeRunActive || hasScheduledRun}
-                      data-testid="button-google-chrome-dm-remove-video"
-                    >
-                      <Trash2 className="mr-2 h-3.5 w-3.5" />
-                      Remove saved video
-                    </Button>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Choose one video file. Aura Farming keeps a local copy and reuses it for each new Send DMs message. Maximum 25 MB; the original file is not changed.
-                </p>
-                {(chromeRunActive || hasScheduledRun) && (
-                  <p className="text-xs text-muted-foreground">Stop the active or scheduled run before changing video settings.</p>
-                )}
-              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm" htmlFor="chrome-dm-delay-min">Minimum delay between messages (seconds)</label>
@@ -1156,12 +1086,236 @@ export function GoogleChromeController() {
                   Press Stop to cancel the next batch or end the active one.
                 </p>
               )}
-            </PersistedSettingsGroup>
-            {!isDesktopApp && (
+              {!isDesktopApp && (
+                <p className="text-xs text-muted-foreground">
+                  The web preview cannot open a browser on your computer. Use the Aura Farming desktop app to run Google Chrome.
+                </p>
+              )}
+              <h4 className="text-sm font-medium">Source</h4>
+              <div className="space-y-2">
+                <PersistedSourceSection
+                  sourceKey="followers"
+                  label="Followers"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-url-enabled" checked={urlEnabled} onCheckedChange={setUrlEnabled}>
+                      Followers
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={url}
+                      onChange={event => setUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/…"
+                      disabled={!urlEnabled}
+                      aria-label="Followers URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-followers-message"
+                    sourceName="Followers"
+                    enabled={followersMessageEnabled}
+                    onEnabledChange={setFollowersMessageEnabled}
+                    value={followersMessage}
+                    onValueChange={setFollowersMessage}
+                    videoControl={
+                      <GoogleChromeSourceVideoAttachment
+                        sourceKey="followers"
+                        sourceName="Send DMs Followers"
+                        savedVideo={savedVideos.followers ?? null}
+                        enabled={followersVideoEnabled}
+                        onEnabledChange={setFollowersVideoEnabled}
+                        onSavedVideoChange={updateSavedVideo}
+                        disabled={chromeRunActive || hasScheduledRun}
+                      />
+                    }
+                  />
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="likes"
+                  label="Likes"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-likes-url-enabled" checked={likesUrlEnabled} onCheckedChange={setLikesUrlEnabled}>
+                      Likes
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={likesUrl}
+                      onChange={event => setLikesUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/…"
+                      disabled={!likesUrlEnabled}
+                      aria-label="Likes URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-likes-message"
+                    sourceName="Likes"
+                    enabled={likesMessageEnabled}
+                    onEnabledChange={setLikesMessageEnabled}
+                    value={likesMessage}
+                    onValueChange={setLikesMessage}
+                    videoControl={
+                      <GoogleChromeSourceVideoAttachment
+                        sourceKey="likes"
+                        sourceName="Send DMs Likes"
+                        savedVideo={savedVideos.likes ?? null}
+                        enabled={likesVideoEnabled}
+                        onEnabledChange={setLikesVideoEnabled}
+                        onSavedVideoChange={updateSavedVideo}
+                        disabled={chromeRunActive || hasScheduledRun}
+                      />
+                    }
+                  />
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="group-members"
+                  label="Group Members"
+                  enabledControl={
+                    <CheckRow
+                      id="chrome-dm-group-members-url-enabled"
+                      checked={groupMembersUrlEnabled}
+                      onCheckedChange={setGroupMembersUrlEnabled}
+                    >
+                      Group Members
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={groupMembersUrl}
+                      onChange={event => setGroupMembersUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/groups/…/members"
+                      disabled={!groupMembersUrlEnabled}
+                      aria-label="Group Members URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Scans only users under the “New to the group” heading.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-group-members-message"
+                    sourceName="Group Members"
+                    enabled={groupMembersMessageEnabled}
+                    onEnabledChange={setGroupMembersMessageEnabled}
+                    value={groupMembersMessage}
+                    onValueChange={setGroupMembersMessage}
+                    videoControl={
+                      <GoogleChromeSourceVideoAttachment
+                        sourceKey="groupMembers"
+                        sourceName="Send DMs Group Members"
+                        savedVideo={savedVideos.groupMembers ?? null}
+                        enabled={groupMembersVideoEnabled}
+                        onEnabledChange={setGroupMembersVideoEnabled}
+                        onSavedVideoChange={updateSavedVideo}
+                        disabled={chromeRunActive || hasScheduledRun}
+                      />
+                    }
+                  />
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="group-posts"
+                  label="Group Posts"
+                  enabledControl={
+                    <CheckRow
+                      id="chrome-dm-group-posts-url-enabled"
+                      checked={groupPostsUrlEnabled}
+                      onCheckedChange={setGroupPostsUrlEnabled}
+                    >
+                      Group Posts
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={groupPostsUrl}
+                      onChange={event => setGroupPostsUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/groups/…/permalink/…"
+                      disabled={!groupPostsUrlEnabled}
+                      aria-label="Group Posts URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Scans the post author, people who reacted, commenters, and reply authors.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-group-posts-message"
+                    sourceName="Group Posts"
+                    enabled={groupPostsMessageEnabled}
+                    onEnabledChange={setGroupPostsMessageEnabled}
+                    value={groupPostsMessage}
+                    onValueChange={setGroupPostsMessage}
+                    videoControl={
+                      <GoogleChromeSourceVideoAttachment
+                        sourceKey="groupPosts"
+                        sourceName="Send DMs Group Posts"
+                        savedVideo={savedVideos.groupPosts ?? null}
+                        enabled={groupPostsVideoEnabled}
+                        onEnabledChange={setGroupPostsVideoEnabled}
+                        onSavedVideoChange={updateSavedVideo}
+                        disabled={chromeRunActive || hasScheduledRun}
+                      />
+                    }
+                  />
+                </PersistedSourceSection>
+                <PersistedSourceSection
+                  sourceKey="search"
+                  label="Search"
+                  enabledControl={
+                    <CheckRow id="chrome-dm-search-url-enabled" checked={searchUrlEnabled} onCheckedChange={setSearchUrlEnabled}>
+                      Search
+                    </CheckRow>
+                  }
+                  targetUrl={
+                    <Input
+                      type="url"
+                      value={searchUrl}
+                      onChange={event => setSearchUrl(event.target.value)}
+                      placeholder="https://www.facebook.com/search/top?…"
+                      disabled={!searchUrlEnabled}
+                      aria-label="Search URL"
+                      className="min-w-0 w-full"
+                    />
+                  }
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Uses the post author’s name, whether it appears below a group name or as the post heading.
+                  </p>
+                  <GoogleChromeSourceMessageField
+                    id="chrome-dm-search-message"
+                    sourceName="Search"
+                    enabled={searchMessageEnabled}
+                    onEnabledChange={setSearchMessageEnabled}
+                    value={searchMessage}
+                    onValueChange={setSearchMessage}
+                    videoControl={
+                      <GoogleChromeSourceVideoAttachment
+                        sourceKey="search"
+                        sourceName="Send DMs Search"
+                        savedVideo={savedVideos.search ?? null}
+                        enabled={searchVideoEnabled}
+                        onEnabledChange={setSearchVideoEnabled}
+                        onSavedVideoChange={updateSavedVideo}
+                        disabled={chromeRunActive || hasScheduledRun}
+                      />
+                    }
+                  />
+                </PersistedSourceSection>
+              </div>
+              <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
               <p className="text-xs text-muted-foreground">
-                The web preview cannot open a browser on your computer. Use the Aura Farming desktop app to run Google Chrome.
+                Each source uses its own message and optional saved video. Leave a source’s message blank to send only its video.
               </p>
-            )}
+            </PersistedSettingsGroup>
           </div>
           <div className="flex justify-end border-t pt-3 shrink-0">
             <Button onClick={() => setSettingsOpen(false)}>Done</Button>

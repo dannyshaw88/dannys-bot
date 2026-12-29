@@ -49,6 +49,15 @@ try {
   assert.deepEqual(reloadedLibrary.getGoogleChromeDmVideo(), saved,
     "the selected video remains available after a fresh API module loads");
 
+  const followersVideo = await library.saveGoogleChromeDmVideo(sourcePath, "followers");
+  const likesVideo = await library.saveGoogleChromeDmVideo(sourcePath, "likes");
+  assert.notEqual(followersVideo.filePath, likesVideo.filePath,
+    "each source stores an independent local copy");
+  assert.deepEqual(library.getGoogleChromeDmVideo("followers"), followersVideo);
+  assert.deepEqual(library.getGoogleChromeDmVideo("likes"), likesVideo);
+  assert.equal(library.getGoogleChromeDmVideo("groupMembers"), null,
+    "saving one source does not populate another source");
+
   const tooLargePath = path.join(sourceDir, "too-large.mp4");
   await fs.writeFile(tooLargePath, Buffer.alloc(0));
   await fs.truncate(tooLargePath, library.GOOGLE_CHROME_DM_VIDEO_MAX_BYTES + 1);
@@ -71,7 +80,11 @@ try {
 
   await library.clearGoogleChromeDmVideo();
   assert.equal(library.getGoogleChromeDmVideo(), null);
-  console.log("PASS: the local video library copies, validates, preserves, and removes reusable videos.");
+  await library.clearGoogleChromeDmVideo("followers");
+  assert.equal(library.getGoogleChromeDmVideo("followers"), null);
+  assert.deepEqual(library.getGoogleChromeDmVideo("likes"), likesVideo,
+    "removing one source video leaves other source videos intact");
+  console.log("PASS: local source videos copy, validate, persist, and remain isolated.");
 } finally {
   if (previousDataDirectory === undefined) delete process.env.EQUINOX_DATA_DIR;
   else process.env.EQUINOX_DATA_DIR = previousDataDirectory;

@@ -160,7 +160,7 @@
 - [Google Chrome group-member route](google-chrome-dm-navigation.md) — preserve Facebook's native group-member URL; synthesized profile.php links can redirect to a different profile
 - [Google Chrome DM send confirmation](google-chrome-dm-send-confirmation.md) — confirm sends by re-querying the live document (composer nodes detach on submit); page-evaluated functions must be self-contained
 - [Google Chrome visible wait verification](google-chrome-visible-wait-verification.md) — server timer elapsed time does not prove Messenger stayed open on the Windows screen; validate the visible chat separately
-- [Reusable Google Chrome DM video](google-chrome-dm-video-library.md) — keep one selected PC video reusable across messages and runs; attach it only when enabled
+- [Source-specific Google Chrome video](google-chrome-dm-video-library.md) — save and reuse a separate PC video per Facebook Outreach source; attach only that source's enabled video
 - [Verified screen wake](verified-screen-wake.md) — verify display state, refresh existing timeout leases per cycle, and use the power key only when the panel reads off
 - [Durable HST tool decisions](hst-durable-tool-logs.md) — persist chance decisions, tool dispatches, outcomes, and errors in the software log, not only temporary slot logs
 - [Android helper APK delivery](android-helper-build.md) — the Android companion is separate from the Windows app and must be built, installed, and explicitly enabled on the phone

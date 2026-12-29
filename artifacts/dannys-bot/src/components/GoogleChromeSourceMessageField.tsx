@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -49,6 +50,7 @@ export function GoogleChromeSourceMessageField({
   value,
   onValueChange,
   messageLabel = "Message to DM",
+  videoControl,
 }: {
   id: string;
   sourceName: string;
@@ -57,6 +59,7 @@ export function GoogleChromeSourceMessageField({
   value: string;
   onValueChange: (value: string) => void;
   messageLabel?: string;
+  videoControl?: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -79,6 +82,7 @@ export function GoogleChromeSourceMessageField({
         data-testid={`input-${id}`}
         className="min-w-0 flex-1"
       />
+      {videoControl}
     </div>
   );
 }

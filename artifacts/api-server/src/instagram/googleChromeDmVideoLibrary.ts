@@ -3,8 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const GOOGLE_CHROME_DM_VIDEO_MAX_BYTES = 25_000_000;
+export const GOOGLE_CHROME_DM_VIDEO_SOURCES = [
+  "followers",
+  "likes",
+  "groupMembers",
+  "groupPosts",
+  "search",
+  "reply-followers",
+  "reply-likes",
+  "reply-groupMembers",
+  "reply-groupPosts",
+  "reply-search",
+] as const;
+export type GoogleChromeDmVideoSource = (typeof GOOGLE_CHROME_DM_VIDEO_SOURCES)[number];
 
 const ALLOWED_VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v", ".3gp", ".3g2", ".webm", ".mkv"]);
+const GOOGLE_CHROME_DM_VIDEO_SOURCE_SET = new Set<string>(GOOGLE_CHROME_DM_VIDEO_SOURCES);
 const LIBRARY_DIRECTORY_NAME = "google-chrome-dm-video";
 const METADATA_FILE_NAME = "video.json";
 
@@ -22,17 +36,27 @@ type StoredVideoMetadata = {
   sizeBytes: number;
 };
 
-function getLibraryDirectory(): string {
+export function isGoogleChromeDmVideoSource(value: unknown): value is GoogleChromeDmVideoSource {
+  return typeof value === "string" && GOOGLE_CHROME_DM_VIDEO_SOURCE_SET.has(value);
+}
+
+function getLibraryDirectory(source?: GoogleChromeDmVideoSource): string {
+  if (source !== undefined && !isGoogleChromeDmVideoSource(source)) {
+    throw new Error("Choose a valid source for the video attachment.");
+  }
   const dataDirectory = process.env.EQUINOX_DATA_DIR
     ?? (process.env.DATABASE_PATH
       ? path.dirname(process.env.DATABASE_PATH)
       : path.join(process.cwd(), "data"));
-  return path.join(dataDirectory, LIBRARY_DIRECTORY_NAME);
+  const libraryDirectory = path.join(dataDirectory, LIBRARY_DIRECTORY_NAME);
+  return source
+    ? path.join(libraryDirectory, "sources", source)
+    : libraryDirectory;
 }
 
-function readMetadata(): StoredVideoMetadata | null {
+function readMetadata(source?: GoogleChromeDmVideoSource): StoredVideoMetadata | null {
   try {
-    const metadataPath = path.join(getLibraryDirectory(), METADATA_FILE_NAME);
+    const metadataPath = path.join(getLibraryDirectory(source), METADATA_FILE_NAME);
     const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as Partial<StoredVideoMetadata>;
     if (
       typeof metadata.storedFileName !== "string" ||
@@ -47,10 +71,10 @@ function readMetadata(): StoredVideoMetadata | null {
   }
 }
 
-export function getGoogleChromeDmVideo(): GoogleChromeDmVideo | null {
-  const metadata = readMetadata();
+export function getGoogleChromeDmVideo(source?: GoogleChromeDmVideoSource): GoogleChromeDmVideo | null {
+  const metadata = readMetadata(source);
   if (!metadata) return null;
-  const filePath = path.join(getLibraryDirectory(), metadata.storedFileName);
+  const filePath = path.join(getLibraryDirectory(source), metadata.storedFileName);
   try {
     const stat = fs.statSync(filePath);
     if (!stat.isFile() || stat.size <= 0 || stat.size > GOOGLE_CHROME_DM_VIDEO_MAX_BYTES) return null;
@@ -85,7 +109,10 @@ export async function listGoogleChromeDmVideoFiles(folderPath: string): Promise<
     .sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true, sensitivity: "base" }));
 }
 
-export async function saveGoogleChromeDmVideo(sourcePath: string): Promise<GoogleChromeDmVideo> {
+export async function saveGoogleChromeDmVideo(
+  sourcePath: string,
+  source?: GoogleChromeDmVideoSource,
+): Promise<GoogleChromeDmVideo> {
   if (!path.isAbsolute(sourcePath)) throw new Error("Choose a video from the Windows file picker.");
   const extension = path.extname(sourcePath).toLowerCase();
   if (!ALLOWED_VIDEO_EXTENSIONS.has(extension)) {
@@ -99,14 +126,14 @@ export async function saveGoogleChromeDmVideo(sourcePath: string): Promise<Googl
     throw new Error("Messenger allows video attachments up to 25 MB.");
   }
 
-  const directory = getLibraryDirectory();
+  const directory = getLibraryDirectory(source);
   await fs.promises.mkdir(directory, { recursive: true });
   const storedFileName = `video-${crypto.randomUUID()}${extension}`;
   const destinationPath = path.join(directory, storedFileName);
   const temporaryVideoPath = `${destinationPath}.tmp`;
   const metadataPath = path.join(directory, METADATA_FILE_NAME);
   const temporaryMetadataPath = `${metadataPath}.tmp`;
-  const previous = readMetadata();
+  const previous = readMetadata(source);
 
   try {
     await fs.promises.copyFile(sourcePath, temporaryVideoPath);
@@ -131,9 +158,9 @@ export async function saveGoogleChromeDmVideo(sourcePath: string): Promise<Googl
   return { filePath: destinationPath, fileName: path.basename(sourcePath), sizeBytes: sourceStat.size };
 }
 
-export async function clearGoogleChromeDmVideo(): Promise<void> {
-  const directory = getLibraryDirectory();
-  const metadata = readMetadata();
+export async function clearGoogleChromeDmVideo(source?: GoogleChromeDmVideoSource): Promise<void> {
+  const directory = getLibraryDirectory(source);
+  const metadata = readMetadata(source);
   await fs.promises.rm(path.join(directory, METADATA_FILE_NAME), { force: true });
   if (metadata) {
     await fs.promises.rm(path.join(directory, metadata.storedFileName), { force: true });
