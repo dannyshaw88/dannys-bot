@@ -1025,21 +1025,7 @@ export function GoogleChromeController() {
             </DialogTitle>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto space-y-5 pr-1">
-            <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
-              <h4 className="text-sm font-medium">Source</h4>
-              <div className="space-y-2">
-                {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
-                  <GoogleChromeReplySourceSettings
-                    key={source.key}
-                    source={source}
-                    savedVideos={savedVideos}
-                    onSavedVideoChange={updateSavedVideo}
-                    videoControlsDisabled={chromeRunActive || hasScheduledRun}
-                  />
-                ))}
-              </div>
-            </PersistedSettingsGroup>
-            <PersistedSettingsGroup storageKey="sendDms" title="Send DMs">
+            <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm" htmlFor="chrome-dm-delay-min">Minimum delay between messages (seconds)</label>
@@ -1091,6 +1077,22 @@ export function GoogleChromeController() {
                   The web preview cannot open a browser on your computer. Use the Aura Farming desktop app to run Google Chrome.
                 </p>
               )}
+            </div>
+            <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
+              <h4 className="text-sm font-medium">Source</h4>
+              <div className="space-y-2">
+                {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
+                  <GoogleChromeReplySourceSettings
+                    key={source.key}
+                    source={source}
+                    savedVideos={savedVideos}
+                    onSavedVideoChange={updateSavedVideo}
+                    videoControlsDisabled={chromeRunActive || hasScheduledRun}
+                  />
+                ))}
+              </div>
+            </PersistedSettingsGroup>
+            <PersistedSettingsGroup storageKey="sendDms" title="Send DMs">
               <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
                 <PersistedSourceSection
