@@ -21,12 +21,17 @@ import {
   GoogleChromeSourceMessageField,
 } from "@/components/GoogleChromeSourceMessageField";
 
-function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
+function usePersistentBrowserSetting<T extends string | boolean>(
+  key: string,
+  initialValue: T,
+  useInitialValueForEmptyString = false,
+) {
   const [value, setValue] = useState<T>(() => {
     try {
       const saved = localStorage.getItem(key);
       if (saved === null) return initialValue;
       const parsed: unknown = JSON.parse(saved);
+      if (useInitialValueForEmptyString && typeof parsed === "string" && !parsed.trim()) return initialValue;
       return typeof parsed === typeof initialValue ? parsed as T : initialValue;
     } catch (error) {
       console.warn(`[BrowserPanel] Could not load saved setting "${key}"`, error);
@@ -227,12 +232,8 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [sendDmGirlsOnly, setSendDmGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
-  const [sendDmStopLimitsEnabled, setSendDmStopLimitsEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.stopLimitsEnabled", false);
-  const [sendDmStopMinutes, setSendDmStopMinutes] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.stopMinutes", "");
-  const [sendDmMaxUsers, setSendDmMaxUsers] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.maxUsers", "");
-  const [sendDmScheduleEnabled, setSendDmScheduleEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.scheduleEnabled", false);
-  const [sendDmIntervalMin, setSendDmIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "");
-  const [sendDmIntervalMax, setSendDmIntervalMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMax", "");
+  const [sendDmIntervalMin, setSendDmIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "3", true);
+  const [sendDmIntervalMax, setSendDmIntervalMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMax", "5", true);
   const [sendDmAmountMin, setSendDmAmountMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMin", "");
   const [sendDmAmountMax, setSendDmAmountMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMax", "");
   const [sendDmDelayMin, setSendDmDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
@@ -1004,7 +1005,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     }
     const intervalMin = parsePositive(sendDmIntervalMin);
     const intervalMax = parsePositive(sendDmIntervalMax);
-    if (sendDmScheduleEnabled && (intervalMin === null || intervalMax === null || intervalMax < intervalMin)) {
+    if (intervalMin === null || intervalMax === null || intervalMax < intervalMin) {
       appendLog("Send DMs: set a valid minimum and maximum interval in Browser settings.", "fail");
       return;
     }
@@ -1047,9 +1048,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
     const startIndex = continuing
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
-    const stopAfterMinutes = sendDmStopLimitsEnabled ? parsePositive(sendDmStopMinutes) ?? undefined : undefined;
-    const maxUsers = sendDmStopLimitsEnabled ? parsePositive(sendDmMaxUsers) ?? undefined : undefined;
-
     if (sendDmTimerRef.current) {
       clearTimeout(sendDmTimerRef.current);
       sendDmTimerRef.current = null;
@@ -1072,8 +1070,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
           amount,
           delayMinSeconds,
           delayMaxSeconds,
-          maxUsers,
-          stopAfterMinutes,
           skipAlreadyMessaged,
           alreadyMessagedUrls,
           processedUrls,
@@ -1112,7 +1108,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       sendDmRunLockRef.current = false;
       if (sendDmUserStoppedRef.current) {
         setSendDmToolActive(false);
-      } else if (sendDmScheduleEnabled && intervalMin !== null && intervalMax !== null) {
+      } else if (intervalMin !== null && intervalMax !== null) {
         scheduleNextSendDmRun(intervalMin, intervalMax);
       } else {
         setSendDmToolActive(false);
@@ -1136,14 +1132,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
 
   useEffect(() => {
     if (!genericBrowser) return;
-    if (!sendDmScheduleEnabled) {
-      if (sendDmTimerRef.current) {
-        clearTimeout(sendDmTimerRef.current);
-        sendDmTimerRef.current = null;
-      }
-      if (sendDmNextRunAt) setSendDmNextRunAt("");
-      return;
-    }
     if (status !== "connected" || !sendDmNextRunAt) return;
     const dueAt = Number(sendDmNextRunAt);
     if (!Number.isFinite(dueAt)) return;
@@ -1154,7 +1142,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
       setSendDmNextRunAt("");
       void runSendDmRef.current();
     }, delay);
-  }, [genericBrowser, status, sendDmScheduleEnabled, sendDmNextRunAt]);
+  }, [genericBrowser, status, sendDmNextRunAt]);
 
   const clearSession = async () => {
     try {
@@ -1645,21 +1633,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                         <div className="space-y-4">
                           <h3 className="text-sm font-semibold">Send DMs</h3>
                           <div className="space-y-4">
+                            <p className="text-sm font-medium">Schedule repeated runs</p>
                             <div className="flex items-center gap-3">
-                              <Checkbox
-                                id="browser-dm-schedule-enabled"
-                                checked={sendDmScheduleEnabled}
-                                onCheckedChange={(checked) => setSendDmScheduleEnabled(checked === true)}
-                              />
-                              <label htmlFor="browser-dm-schedule-enabled" className="text-sm whitespace-nowrap">
-                                Run every
-                              </label>
+                              <span className="text-sm whitespace-nowrap">Run every</span>
                               <Input
                                 type="number"
                                 min={0}
                                 value={sendDmIntervalMin}
                                 onChange={(event) => setSendDmIntervalMin(event.target.value)}
-                                disabled={!sendDmScheduleEnabled}
                                 className="w-20"
                                 aria-label="Minimum minutes between runs"
                                 placeholder="X"
@@ -1670,7 +1651,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 min={0}
                                 value={sendDmIntervalMax}
                                 onChange={(event) => setSendDmIntervalMax(event.target.value)}
-                                disabled={!sendDmScheduleEnabled}
                                 className="w-20"
                                 aria-label="Maximum minutes between runs"
                                 placeholder="Y"
@@ -1678,14 +1658,14 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                               <span className="text-sm text-muted-foreground whitespace-nowrap">max minutes</span>
                             </div>
                             <div className="flex items-center gap-3">
-                              <span className="text-sm whitespace-nowrap">Successful messages per run (required)</span>
+                              <span className="text-sm whitespace-nowrap">Successful items per run</span>
                               <Input
                                 type="number"
                                 min={1}
                                 value={sendDmAmountMin}
                                 onChange={(event) => setSendDmAmountMin(event.target.value)}
                                 className="w-20"
-                                aria-label="Minimum successful messages per run"
+                                aria-label="Minimum successful items per run"
                                 placeholder="X"
                               />
                               <span className="text-sm text-muted-foreground whitespace-nowrap">min and</span>
@@ -1695,13 +1675,13 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 value={sendDmAmountMax}
                                 onChange={(event) => setSendDmAmountMax(event.target.value)}
                                 className="w-20"
-                                aria-label="Maximum successful messages per run"
+                                aria-label="Maximum successful items per run"
                                 placeholder="Y"
                               />
                               <span className="text-sm text-muted-foreground whitespace-nowrap">max</span>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              The run stays active until this many messages are confirmed. Use Stop to end early.
+                              The run stays active until this many items are confirmed. Use Stop to end early.
                             </p>
                             <div className="flex items-center gap-3">
                               <span className="text-sm whitespace-nowrap">Delay between messages</span>
@@ -1894,39 +1874,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 1–2 name parts and a profile picture. Letters-only single-word usernames can contain a recognised female name.
                               </span>
                             </div>
-                            <div className="flex items-center gap-3">
-                              <Checkbox
-                                id="browser-dm-stop-limits"
-                                checked={sendDmStopLimitsEnabled}
-                                onCheckedChange={(checked) => setSendDmStopLimitsEnabled(checked === true)}
-                              />
-                              <label htmlFor="browser-dm-stop-limits" className="text-sm whitespace-nowrap">
-                                Additional time/user limits
-                              </label>
-                              <Input
-                                type="number"
-                                min={0}
-                                value={sendDmStopMinutes}
-                                onChange={(event) => setSendDmStopMinutes(event.target.value)}
-                                disabled={!sendDmStopLimitsEnabled}
-                                className="w-20"
-                                aria-label="Stop after minutes"
-                              />
-                              <span className="text-sm text-muted-foreground">min or</span>
-                              <Input
-                                type="number"
-                                min={0}
-                                value={sendDmMaxUsers}
-                                onChange={(event) => setSendDmMaxUsers(event.target.value)}
-                                disabled={!sendDmStopLimitsEnabled}
-                                className="w-20"
-                                aria-label="Maximum users"
-                              />
-                              <span className="text-sm text-muted-foreground">max users</span>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              These do not end a run before its successful-message target.
-                            </p>
                           </div>
                         </div>
                       )}

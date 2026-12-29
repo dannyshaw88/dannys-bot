@@ -39,12 +39,17 @@ function formatVideoSize(sizeBytes: number): string {
   return `${(sizeBytes / 1_000_000).toFixed(2)} MB`;
 }
 
-function usePersistentBrowserSetting<T extends string | boolean>(key: string, initialValue: T) {
+function usePersistentBrowserSetting<T extends string | boolean>(
+  key: string,
+  initialValue: T,
+  useInitialValueForEmptyString = false,
+) {
   const [value, setValue] = useState<T>(() => {
     try {
       const saved = localStorage.getItem(key);
       if (saved === null) return initialValue;
       const parsed: unknown = JSON.parse(saved);
+      if (useInitialValueForEmptyString && typeof parsed === "string" && !parsed.trim()) return initialValue;
       return typeof parsed === typeof initialValue ? parsed as T : initialValue;
     } catch {
       return initialValue;
@@ -441,12 +446,8 @@ export function GoogleChromeController() {
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [girlsOnly, setGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
-  const [stopLimitsEnabled, setStopLimitsEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.stopLimitsEnabled", false);
-  const [stopMinutes, setStopMinutes] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.stopMinutes", "");
-  const [maxUsers, setMaxUsers] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.maxUsers", "");
-  const [scheduleEnabled, setScheduleEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.scheduleEnabled", false);
-  const [intervalMin, setIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "");
-  const [intervalMax, setIntervalMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMax", "");
+  const [intervalMin, setIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "3", true);
+  const [intervalMax, setIntervalMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMax", "5", true);
   const [amountMin, setAmountMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMin", "");
   const [amountMax, setAmountMax] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.amountMax", "");
   const [delayMin, setDelayMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.delayMinSeconds", "30");
@@ -465,7 +466,7 @@ export function GoogleChromeController() {
   const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
   const settingsRef = useRef<HTMLElement>(null);
   const scheduledRunTime = Number(nextRunAt);
-  const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
+  const hasScheduledRun = Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
   const chromeRunActive = running || serverRunActive;
   const revealSettings = useCallback(() => {
     const settings = settingsRef.current;
@@ -760,7 +761,7 @@ export function GoogleChromeController() {
 
     const minInterval = parsePositive(intervalMin);
     const maxInterval = parsePositive(intervalMax);
-    if (scheduleEnabled && (minInterval === null || maxInterval === null || maxInterval < minInterval)) {
+    if (minInterval === null || maxInterval === null || maxInterval < minInterval) {
       await writeDebugLog("Run blocked: the minimum/maximum run interval is invalid.", "fail");
       toast({ title: "Enter a valid run interval in Settings", variant: "destructive" });
       revealSettings();
@@ -811,8 +812,6 @@ export function GoogleChromeController() {
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
     const amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
-    const stopAfterMinutes = stopLimitsEnabled ? parsePositive(stopMinutes) ?? undefined : undefined;
-    const userLimit = stopLimitsEnabled ? parsePositive(maxUsers) ?? undefined : undefined;
 
     runLock.current = true;
     setRunning(true);
@@ -833,8 +832,6 @@ export function GoogleChromeController() {
           amountMax: maxAmount,
           delayMinSeconds,
           delayMaxSeconds,
-          maxUsers: userLimit,
-          stopAfterMinutes,
           skipAlreadyMessaged,
           continueWhereLeftOff,
           alreadyMessagedUrls,
@@ -842,7 +839,7 @@ export function GoogleChromeController() {
           startIndex,
           startScrollPasses,
           girlsOnly,
-          scheduleEnabled,
+          scheduleEnabled: true,
           scheduleMinMinutes: minInterval,
           scheduleMaxMinutes: maxInterval,
         }),
@@ -884,9 +881,9 @@ export function GoogleChromeController() {
     groupPostsUrl, groupPostsUrlEnabled,
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
-    intervalMax, intervalMin, isDesktopApp, progress, scheduleEnabled,
-    setNextRunAt, setProgress, skipAlreadyMessaged, stopLimitsEnabled,
-    savedVideos, stopMinutes, toast, url, urlEnabled, maxUsers, writeDebugLog,
+    intervalMax, intervalMin, isDesktopApp, progress,
+    setNextRunAt, setProgress, skipAlreadyMessaged,
+    savedVideos, toast, url, urlEnabled, writeDebugLog,
     followersMessage, followersMessageEnabled, groupMembersMessage, groupMembersMessageEnabled,
     groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
     searchMessage, searchMessageEnabled,
@@ -918,7 +915,7 @@ export function GoogleChromeController() {
     if (!isDesktopApp) return;
     const minMinutes = parsePositive(intervalMin);
     const maxMinutes = parsePositive(intervalMax);
-    const enabled = scheduleEnabled && minMinutes !== null && maxMinutes !== null && maxMinutes >= minMinutes;
+    const enabled = minMinutes !== null && maxMinutes !== null && maxMinutes >= minMinutes;
     fetch(`/api/browser/${PROFILE_ID}/send-dms/schedule`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -928,7 +925,7 @@ export function GoogleChromeController() {
         maxMinutes: enabled ? maxMinutes : undefined,
       }),
     }).catch(() => {});
-  }, [intervalMax, intervalMin, isDesktopApp, scheduleEnabled]);
+  }, [intervalMax, intervalMin, isDesktopApp]);
 
   const CheckRow = ({ id, checked, onCheckedChange, children, disabled = false }: {
     id: string;
@@ -1040,22 +1037,27 @@ export function GoogleChromeController() {
       >
           <div className="space-y-8">
             <div className="space-y-3">
+                <p className="text-sm font-medium">Schedule repeated runs</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" className="w-full sm:w-1/4" />
+                  <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" className="w-full sm:w-1/4" />
+                </div>
+                <p className="text-sm font-medium">Successful items per run</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful items per run" className="w-full sm:w-1/4" />
+                  <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful items per run" className="w-full sm:w-1/4" />
+                </div>
+                <p className="text-xs text-muted-foreground">The run stays active until this many items are confirmed. Use Stop to end early.</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <label className="text-sm" htmlFor="chrome-dm-delay-min">Minimum delay between messages (seconds)</label>
+                  <label className="text-sm" htmlFor="chrome-dm-delay-min">Min delay in sec</label>
                   <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="w-full sm:w-1/4" />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm" htmlFor="chrome-dm-delay-max">Maximum delay between messages (seconds)</label>
+                  <label className="text-sm" htmlFor="chrome-dm-delay-max">Max delay in sec</label>
                   <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="w-full sm:w-1/4" />
                 </div>
               </div>
-              <p className="text-sm font-medium">Successful messages per run (required)</p>
-              <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful messages per run" className="w-full sm:w-1/4" />
-                <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful messages per run" className="w-full sm:w-1/4" />
-              </div>
-              <p className="text-xs text-muted-foreground">The run stays active until this many messages are confirmed. Use Stop to end early.</p>
               <CheckRow id="chrome-dm-skip-existing" checked={skipAlreadyMessaged} onCheckedChange={setSkipAlreadyMessaged}>
                 Skip already messaged users
               </CheckRow>
@@ -1065,21 +1067,6 @@ export function GoogleChromeController() {
               <CheckRow id="chrome-dm-girls-only" checked={girlsOnly} onCheckedChange={setGirlsOnly}>
                 Girls Only
               </CheckRow>
-              <CheckRow id="chrome-dm-stop-limits" checked={stopLimitsEnabled} onCheckedChange={setStopLimitsEnabled}>
-                Additional time/user limits
-              </CheckRow>
-              <p className="text-xs text-muted-foreground">These do not end a run before its successful-message target.</p>
-              <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={stopMinutes} onChange={event => setStopMinutes(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Minutes" aria-label="Stop after minutes" className="w-full sm:w-1/4" />
-                <Input type="number" min="1" value={maxUsers} onChange={event => setMaxUsers(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Maximum users" aria-label="Maximum users" className="w-full sm:w-1/4" />
-              </div>
-              <CheckRow id="chrome-dm-schedule-enabled" checked={scheduleEnabled} onCheckedChange={setScheduleEnabled}>
-                Schedule repeated runs
-              </CheckRow>
-              <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} disabled={!scheduleEnabled} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" className="w-full sm:w-1/4" />
-                <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} disabled={!scheduleEnabled} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" className="w-full sm:w-1/4" />
-              </div>
             </div>
             <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
               <h4 className="text-sm font-medium">Source</h4>

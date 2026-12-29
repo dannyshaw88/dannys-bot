@@ -5191,8 +5191,6 @@ type GoogleChromeDmOptions = {
   amount?: number;
   delayMinSeconds?: number;
   delayMaxSeconds?: number;
-  maxUsers?: number;
-  stopAfterMinutes?: number;
   skipAlreadyMessaged?: boolean;
   girlsOnly?: boolean;
   alreadyMessagedUrls?: string[];
@@ -5734,7 +5732,6 @@ export async function runGoogleChromeDm(
       continueWhereLeftOff: (options.processedUrls?.length ?? 0) > 0 || (options.startIndex ?? 0) > 0,
       skipAlreadyMessaged: options.skipAlreadyMessaged !== false,
       girlsOnly: strictGirlsOnly,
-      timeUserLimitsEnabled: (options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0,
       alreadyMessagedCount: alreadyMessaged.size,
       savedProcessedCount: processedUrlByKey.size,
       messageVariantCount: messages.length,
@@ -5757,12 +5754,6 @@ export async function runGoogleChromeDm(
       emit("Search source selected; only named post authors with verified Facebook profile links will be scanned.");
     }
     emit("Kept Facebook automation pages active while Chrome is minimized; paused browser screenshots.");
-    if ((options.maxUsers ?? 0) > 0 || (options.stopAfterMinutes ?? 0) > 0) {
-      emit(
-        "Time and user limits will not end this run before its successful-message target; press Stop to end it early.",
-        "step",
-      );
-    }
     startChatNetworkTrace("Full workflow");
     await captureWorkflowProbe("before-configured-url");
     const sourcePageMatchesConfiguredUrl = () => {
