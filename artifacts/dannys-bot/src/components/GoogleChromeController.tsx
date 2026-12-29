@@ -1035,29 +1035,43 @@ export function GoogleChromeController() {
         aria-label="Facebook Outreach settings"
         className="mx-auto mt-8 w-full max-w-5xl scroll-mt-5 space-y-7 rounded-lg border bg-card p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
       >
-          <div className="space-y-8">
-            <div className="space-y-3">
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="min-w-0 space-y-3">
                 <p className="text-sm font-medium">Schedule repeated runs</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" className="w-full sm:w-1/4" />
-                  <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" className="w-full sm:w-1/4" />
-                </div>
-                <p className="text-sm font-medium">Successful items per run</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful items per run" className="w-full sm:w-1/4" />
-                  <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful items per run" className="w-full sm:w-1/4" />
-                </div>
-                <p className="text-xs text-muted-foreground">The run stays active until this many items are confirmed. Use Stop to end early.</p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label className="text-sm" htmlFor="chrome-dm-delay-min">Min delay in sec</label>
-                  <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="w-full sm:w-1/4" />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm" htmlFor="chrome-dm-delay-max">Max delay in sec</label>
-                  <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="w-full sm:w-1/4" />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} placeholder="Min" aria-label="Minimum minutes between runs" className="min-w-0 flex-1" />
+                    <span aria-hidden="true" className="text-sm text-muted-foreground whitespace-nowrap">mins</span>
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} placeholder="Max" aria-label="Maximum minutes between runs" className="min-w-0 flex-1" />
+                    <span aria-hidden="true" className="text-sm text-muted-foreground whitespace-nowrap">mins</span>
+                  </div>
                 </div>
               </div>
+              <div className="min-w-0 space-y-3">
+                <p className="text-sm font-medium">Successful items per run</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Min" aria-label="Minimum successful items per run" className="min-w-0 w-full" />
+                  <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Max" aria-label="Maximum successful items per run" className="min-w-0 w-full" />
+                </div>
+              </div>
+              <div className="min-w-0 space-y-3">
+                <p className="text-sm font-medium">Message delay</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="min-w-0 space-y-2">
+                    <label className="text-sm" htmlFor="chrome-dm-delay-min">Min delay in sec</label>
+                    <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="w-full" />
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <label className="text-sm" htmlFor="chrome-dm-delay-max">Max delay in sec</label>
+                    <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="w-full" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <CheckRow id="chrome-dm-skip-existing" checked={skipAlreadyMessaged} onCheckedChange={setSkipAlreadyMessaged}>
                 Skip already messaged users
               </CheckRow>

@@ -1645,7 +1645,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 aria-label="Minimum minutes between runs"
                                 placeholder="X"
                               />
-                              <span className="text-sm text-muted-foreground whitespace-nowrap">min and</span>
+                              <span className="text-sm text-muted-foreground whitespace-nowrap">mins to</span>
                               <Input
                                 type="number"
                                 min={0}
@@ -1655,7 +1655,7 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                                 aria-label="Maximum minutes between runs"
                                 placeholder="Y"
                               />
-                              <span className="text-sm text-muted-foreground whitespace-nowrap">max minutes</span>
+                              <span className="text-sm text-muted-foreground whitespace-nowrap">mins</span>
                             </div>
                             <div className="flex items-center gap-3">
                               <span className="text-sm whitespace-nowrap">Successful items per run</span>
@@ -1681,7 +1681,6 @@ export function BrowserPanel({ profileId, userAgent, username, embedded, streamU
                               <span className="text-sm text-muted-foreground whitespace-nowrap">max</span>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              The run stays active until this many items are confirmed. Use Stop to end early.
                             </p>
                             <div className="flex items-center gap-3">
                               <span className="text-sm whitespace-nowrap">Delay between messages</span>
