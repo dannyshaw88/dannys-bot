@@ -3,7 +3,7 @@ import { GoogleChromeController } from "@/components/GoogleChromeController";
 
 export function GoogleChromeTabContent() {
   return (
-    <div className="h-[calc(100vh-190px)] min-h-[300px] w-full">
+    <div className="min-h-full w-full">
       <GoogleChromeController />
     </div>
   );
@@ -12,7 +12,7 @@ export function GoogleChromeTabContent() {
 export function GoogleChromePage() {
   return (
     <AppLayout>
-      <div className="h-full min-h-0 w-full">
+      <div className="min-h-full w-full">
         <GoogleChromeController />
       </div>
     </AppLayout>

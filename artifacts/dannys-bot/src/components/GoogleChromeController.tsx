@@ -355,7 +355,9 @@ function GoogleChromeReplySourceSettings({
         />
       }
     >
-      {source.description && <p className="text-xs text-muted-foreground">{source.description}</p>}
+      {"description" in source && source.description && (
+        <p className="text-xs text-muted-foreground">{source.description}</p>
+      )}
       <GoogleChromeSourceMessageField
         id={`chrome-reply-${source.key}-message`}
         sourceName={source.label}
@@ -383,7 +385,6 @@ function GoogleChromeReplySourceSettings({
 export function GoogleChromeController() {
   const { toast } = useToast();
   const isDesktopApp = typeof (window as any).electronAPI?.openBrowserWindow === "function";
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorLoading, setInspectorLoading] = useState(false);
@@ -462,9 +463,16 @@ export function GoogleChromeController() {
   const runLock = useRef(false);
   const debugScrollRef = useRef<HTMLDivElement>(null);
   const inspectorOutputRef = useRef<HTMLTextAreaElement>(null);
+  const settingsRef = useRef<HTMLElement>(null);
   const scheduledRunTime = Number(nextRunAt);
   const hasScheduledRun = scheduleEnabled && Number.isFinite(scheduledRunTime) && scheduledRunTime > 0;
   const chromeRunActive = running || serverRunActive;
+  const revealSettings = useCallback(() => {
+    const settings = settingsRef.current;
+    if (!settings) return;
+    settings.scrollIntoView({ behavior: "smooth", block: "start" });
+    settings.focus({ preventScroll: true });
+  }, []);
 
   const updateSavedVideo = useCallback((sourceKey: GoogleChromeVideoSource, video: SavedVideo | null) => {
     setSavedVideos(current => {
@@ -691,19 +699,19 @@ export function GoogleChromeController() {
     if (!enabledSources.length) {
       await writeDebugLog("Run blocked: no source is enabled.", "fail");
       toast({ title: "Enable a source in Settings", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
     if (enabledSources.some(source => !source.value.trim())) {
       await writeDebugLog("Run blocked: an enabled source has an empty URL.", "fail");
       toast({ title: "Enter a URL for each enabled source", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
     if (enabledSources.some(source => source.videoEnabled && !source.savedVideo)) {
       await writeDebugLog("Run blocked: an enabled source video has not been saved.", "fail");
       toast({ title: "Choose a video for each enabled source attachment", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
     if (enabledSources.some(source =>
@@ -714,7 +722,7 @@ export function GoogleChromeController() {
         title: "Enter a message or attach a video for each enabled source",
         variant: "destructive",
       });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
     const selectedSource = enabledSources[Math.floor(Math.random() * enabledSources.length)];
@@ -727,7 +735,7 @@ export function GoogleChromeController() {
     } catch {
       await writeDebugLog("Run blocked: the configured page URL is invalid.", "fail");
       toast({ title: "Enter a valid page URL in Settings", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
 
@@ -737,7 +745,7 @@ export function GoogleChromeController() {
       !Number.isFinite(delayMaxSeconds) || delayMinSeconds < 0 || delayMaxSeconds < delayMinSeconds) {
       await writeDebugLog("Run blocked: the minimum/maximum message delay range is invalid.", "fail");
       toast({ title: "Enter a valid message delay range in Settings", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
 
@@ -746,7 +754,7 @@ export function GoogleChromeController() {
     if (minAmount === null || maxAmount === null || maxAmount < minAmount) {
       await writeDebugLog("Run blocked: the minimum/maximum message amount is invalid.", "fail");
       toast({ title: "Enter a valid message amount range in Settings", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
 
@@ -755,7 +763,7 @@ export function GoogleChromeController() {
     if (scheduleEnabled && (minInterval === null || maxInterval === null || maxInterval < minInterval)) {
       await writeDebugLog("Run blocked: the minimum/maximum run interval is invalid.", "fail");
       toast({ title: "Enter a valid run interval in Settings", variant: "destructive" });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
 
@@ -769,7 +777,7 @@ export function GoogleChromeController() {
         title: `Enter a message for ${selectedSource.name} or enable its video`,
         variant: "destructive",
       });
-      setSettingsOpen(true);
+      revealSettings();
       return;
     }
     await writeDebugLog(
@@ -883,6 +891,7 @@ export function GoogleChromeController() {
     groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
     searchMessage, searchMessageEnabled,
     followersVideoEnabled, likesVideoEnabled, groupMembersVideoEnabled, groupPostsVideoEnabled, searchVideoEnabled,
+    revealSettings,
   ]);
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
@@ -935,8 +944,14 @@ export function GoogleChromeController() {
   );
 
   return (
-    <div className="relative h-full min-h-[300px] w-full flex items-start justify-center pt-8">
-      <div className="flex items-center gap-3" role="group" aria-label="Google Chrome controls">
+    <div className="relative min-h-full w-full px-3 pb-10 pt-6 sm:px-6">
+      <header className="mb-4 flex flex-col items-center gap-3 text-center">
+        <h1 className="flex items-center justify-center gap-3 text-3xl font-semibold leading-tight sm:text-4xl">
+          Facebook Outreach
+          <SiFacebook className="h-7 w-7 text-[#1877F2] sm:h-8 sm:w-8" aria-hidden="true" />
+        </h1>
+      </header>
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3" role="group" aria-label="Google Chrome controls">
         <Button
           variant="ghost"
           size="icon"
@@ -963,7 +978,7 @@ export function GoogleChromeController() {
           variant="ghost"
           size="icon"
           className="h-14 w-14"
-          onClick={() => setSettingsOpen(true)}
+          onClick={revealSettings}
           title="Settings"
           aria-label="Settings"
         >
@@ -1009,37 +1024,36 @@ export function GoogleChromeController() {
       {hasScheduledRun && !running && (
         <p
           data-testid="status-google-chrome-next-run"
-          className="absolute left-1/2 top-24 -translate-x-1/2 text-xs text-muted-foreground"
+          className="mt-2 text-center text-xs text-muted-foreground"
           role="status"
         >
           Next run scheduled for {new Date(scheduledRunTime).toLocaleTimeString()}. Press Stop to cancel.
         </p>
       )}
 
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="max-h-[88vh] max-w-3xl overflow-hidden flex flex-col">
-          <DialogHeader className="shrink-0 items-center text-center sm:text-center">
-            <DialogTitle className="flex items-center justify-center gap-3 text-center text-4xl leading-10">
-              Facebook Outreach
-              <SiFacebook className="h-8 w-8 text-[#1877F2]" aria-hidden="true" />
-            </DialogTitle>
-          </DialogHeader>
-          <div className="min-h-0 overflow-y-auto space-y-5 pr-1">
+      <section
+        ref={settingsRef}
+        id="google-chrome-inline-settings"
+        tabIndex={-1}
+        aria-label="Facebook Outreach settings"
+        className="mx-auto mt-8 w-full max-w-5xl scroll-mt-5 space-y-7 rounded-lg border bg-card p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
+      >
+          <div className="space-y-8">
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm" htmlFor="chrome-dm-delay-min">Minimum delay between messages (seconds)</label>
-                  <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} />
+                  <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="w-full sm:w-1/4" />
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm" htmlFor="chrome-dm-delay-max">Maximum delay between messages (seconds)</label>
-                  <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} />
+                  <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="w-full sm:w-1/4" />
                 </div>
               </div>
               <p className="text-sm font-medium">Successful messages per run (required)</p>
               <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful messages per run" />
-                <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful messages per run" />
+                <Input type="number" min="1" value={amountMin} onChange={event => setAmountMin(event.target.value)} placeholder="Minimum" aria-label="Minimum successful messages per run" className="w-full sm:w-1/4" />
+                <Input type="number" min="1" value={amountMax} onChange={event => setAmountMax(event.target.value)} placeholder="Maximum" aria-label="Maximum successful messages per run" className="w-full sm:w-1/4" />
               </div>
               <p className="text-xs text-muted-foreground">The run stays active until this many messages are confirmed. Use Stop to end early.</p>
               <CheckRow id="chrome-dm-skip-existing" checked={skipAlreadyMessaged} onCheckedChange={setSkipAlreadyMessaged}>
@@ -1056,27 +1070,16 @@ export function GoogleChromeController() {
               </CheckRow>
               <p className="text-xs text-muted-foreground">These do not end a run before its successful-message target.</p>
               <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={stopMinutes} onChange={event => setStopMinutes(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Minutes" aria-label="Stop after minutes" />
-                <Input type="number" min="1" value={maxUsers} onChange={event => setMaxUsers(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Maximum users" aria-label="Maximum users" />
+                <Input type="number" min="1" value={stopMinutes} onChange={event => setStopMinutes(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Minutes" aria-label="Stop after minutes" className="w-full sm:w-1/4" />
+                <Input type="number" min="1" value={maxUsers} onChange={event => setMaxUsers(event.target.value)} disabled={!stopLimitsEnabled} placeholder="Maximum users" aria-label="Maximum users" className="w-full sm:w-1/4" />
               </div>
               <CheckRow id="chrome-dm-schedule-enabled" checked={scheduleEnabled} onCheckedChange={setScheduleEnabled}>
                 Schedule repeated runs
               </CheckRow>
               <div className="grid grid-cols-2 gap-3">
-                <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} disabled={!scheduleEnabled} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" />
-                <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} disabled={!scheduleEnabled} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" />
+                <Input type="number" min="1" value={intervalMin} onChange={event => setIntervalMin(event.target.value)} disabled={!scheduleEnabled} placeholder="Minimum minutes" aria-label="Minimum minutes between runs" className="w-full sm:w-1/4" />
+                <Input type="number" min="1" value={intervalMax} onChange={event => setIntervalMax(event.target.value)} disabled={!scheduleEnabled} placeholder="Maximum minutes" aria-label="Maximum minutes between runs" className="w-full sm:w-1/4" />
               </div>
-              {scheduleEnabled && (
-                <p className="text-xs text-muted-foreground">
-                  After each batch reaches its message target, another batch starts after the selected interval.
-                  Press Stop to cancel the next batch or end the active one.
-                </p>
-              )}
-              {!isDesktopApp && (
-                <p className="text-xs text-muted-foreground">
-                  The web preview cannot open a browser on your computer. Use the Aura Farming desktop app to run Google Chrome.
-                </p>
-              )}
             </div>
             <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
               <h4 className="text-sm font-medium">Source</h4>
@@ -1314,16 +1317,9 @@ export function GoogleChromeController() {
                 </PersistedSourceSection>
               </div>
               <p className="text-xs text-muted-foreground">If multiple sources are enabled, one is selected at random for each run.</p>
-              <p className="text-xs text-muted-foreground">
-                Each source uses its own message and optional saved video. Leave a source’s message blank to send only its video.
-              </p>
             </PersistedSettingsGroup>
           </div>
-          <div className="flex justify-end border-t pt-3 shrink-0">
-            <Button onClick={() => setSettingsOpen(false)}>Done</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      </section>
 
       <Dialog open={debugOpen} onOpenChange={setDebugOpen}>
         <DialogContent className="flex max-h-[85vh] max-w-4xl flex-col overflow-hidden">
