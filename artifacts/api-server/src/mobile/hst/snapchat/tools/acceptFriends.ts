@@ -6,6 +6,7 @@ import { openAddFriendsForAccepts } from "../navigation/openAcceptFriends";
 import { handleAcceptFriendRequestLimit } from "../navigation/acceptFriendsCooldown";
 import { scrollAcceptFriendsListOneSlot } from "../navigation/scrollAcceptFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
+import { appendSnapchatAddedFriendSlotHistory } from "./addedFriendSlotHistory";
 import { center, dump, findOccludingBanner, logAction, nodeLabel, randomCount, shortResourceId, tapNode, waitBetweenActions } from "../runtime";
 
 const ADDED_FRIENDS_FILE = path.join(
@@ -13,7 +14,7 @@ const ADDED_FRIENDS_FILE = path.join(
   "snapchat-added-friends.txt",
 );
 const ADDED_FRIENDS_HEADER = "# ISO timestamp | Tool | Display name\n";
-const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 type AddedFriendRecord = {
   displayName: string;
   source: "Add Friends" | "Accept Friends";
@@ -41,7 +42,7 @@ function ensureAddedFriendsFile(): void {
 }
 
 function pruneExpiredAddedFriendHistory(): void {
-  const cutoff = Date.now() - TWO_DAYS_MS;
+  const cutoff = Date.now() - FIVE_DAYS_MS;
   const lines = fs.readFileSync(ADDED_FRIENDS_FILE, "utf8").split(/\r?\n/);
   const kept = lines.filter(line => {
     const timestampSeparator = line.indexOf(" | ");
@@ -111,16 +112,17 @@ function migrateLegacyDatabaseHistory(): void {
   legacyHistoryMigrated = true;
 }
 
-function recordAcceptedFriendName(displayName: string): boolean {
+function recordAcceptedFriendName(displayName: string, slotId?: string): boolean {
   const cleanDisplayName = displayName.replace(/[\r\n\t]/g, " ").replace(/\s+/g, " ").trim();
   if (!normalizeFriendDisplayName(cleanDisplayName)) return false;
   migrateLegacyDatabaseHistory();
-  appendAcceptedHistoryLine({
+  const record: AddedFriendRecord = {
     displayName: cleanDisplayName,
     source: "Accept Friends",
     addedAt: new Date().toISOString(),
-  });
-  return true;
+  };
+  appendAcceptedHistoryLine(record);
+  return appendSnapchatAddedFriendSlotHistory(slotId, record);
 }
 
 const hasAcceptFriendChatComposer = (nodes: UiNode[]) => nodes.some(node =>
@@ -252,13 +254,21 @@ export async function runAcceptFriends(context: SnapchatContext): Promise<boolea
       accepted++;
       context.onMetric?.("snapchat_accept_friends");
       try {
-        if (recordAcceptedFriendName(currentAcceptance.name)) {
-          context.onLog(`Accept Friends: accepted ${currentAcceptance.name}; saved the display name to the farm-wide list.`);
+        if (recordAcceptedFriendName(currentAcceptance.name, context.slotId)) {
+          context.onLog(
+            `Accept Friends: accepted ${currentAcceptance.name}; saved to the farm-wide list and this slot's Added export.`,
+          );
+        } else if (normalizeFriendDisplayName(currentAcceptance.name)) {
+          context.onLog(
+            `Accept Friends: accepted ${currentAcceptance.name}; saved to the farm-wide list, but this slot has no usable ID for the Added export.`,
+          );
         } else {
           context.onLog("Accept Friends: accepted a request, but its display name was empty and could not be saved.");
         }
       } catch {
-        context.onLog(`Accept Friends: ${currentAcceptance.name} was accepted, but could not be saved to the farm-wide name list.`);
+        context.onLog(
+          `Accept Friends: ${currentAcceptance.name} was accepted, but its farm-wide history or this slot's Added export could not be saved.`,
+        );
       }
       pendingAcceptance = null;
       const scrolled = await scrollAcceptFriendsListOneSlot(

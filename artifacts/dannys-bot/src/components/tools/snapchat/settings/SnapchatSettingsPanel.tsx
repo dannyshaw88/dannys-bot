@@ -118,6 +118,9 @@ export function SnapchatSettingsPanel({
         key={`${phoneSerial ?? ""}:${slotIdx ?? 0}`}
         value={addFriendsSettings}
         loading={loading}
+        phoneSerial={phoneSerial}
+        slotIdx={slotIdx}
+        slotId={slotId}
         onUpdate={patch => onToolUpdate("addFriends", patch as Record<string, unknown>)}
       />
       <ViewSpotlightsSetting

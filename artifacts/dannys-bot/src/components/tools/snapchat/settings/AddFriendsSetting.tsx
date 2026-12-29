@@ -11,10 +11,20 @@ import { useToolSettingsExpansion } from "./ToolSettingsExpansionContext";
 type AddFriendsSettingProps = {
   value: AddFriendsSettings;
   loading: boolean;
+  phoneSerial?: string;
+  slotIdx?: number;
+  slotId?: string;
   onUpdate: (patch: Partial<AddFriendsSettings>) => void;
 };
 
-export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettingProps) {
+export function AddFriendsSetting({
+  value,
+  loading,
+  phoneSerial,
+  slotIdx,
+  slotId,
+  onUpdate,
+}: AddFriendsSettingProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const onlyFileInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
@@ -264,13 +274,45 @@ export function AddFriendsSetting({ value, loading, onUpdate }: AddFriendsSettin
             </div>
             {fileError && <span role="alert" className="mt-1 block text-xs text-destructive">{fileError}</span>}
           </div>
-          <WeeklyDaySchedule
-            daysOfWeek={value.daysOfWeek}
-            randomizeDays={value.randomizeDays}
-            disabled={loading}
-            testId="add-friends"
-            onChange={onUpdate}
-          />
+          <div className="ml-[163px] flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <WeeklyDaySchedule
+              daysOfWeek={value.daysOfWeek}
+              randomizeDays={value.randomizeDays}
+              disabled={loading}
+              testId="add-friends"
+              className="ml-0"
+              onChange={onUpdate}
+            />
+            <button
+              type="button"
+              className="inline-flex h-6 shrink-0 items-center rounded-md border border-border px-2 text-[10px] text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              data-testid={`button-export-added-friends-${slotIdx ?? 0}`}
+              disabled={loading || !phoneSerial || slotIdx === undefined || !slotId}
+              onClick={async () => {
+                if (!phoneSerial || slotIdx === undefined || !slotId) return;
+                try {
+                  const response = await fetch(
+                    `/api/mobile/devices/${encodeURIComponent(phoneSerial)}/slots/${slotIdx}/snapchat/added-friends`,
+                  );
+                  if (!response.ok) {
+                    window.alert("Could not download this slot's Added list.");
+                    return;
+                  }
+                  const blob = await response.blob();
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "snapchat-added-friends.txt";
+                  link.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch {
+                  window.alert("Could not download this slot's Added list.");
+                }
+              }}
+            >
+              Added
+            </button>
+          </div>
         </div>
       }
     />

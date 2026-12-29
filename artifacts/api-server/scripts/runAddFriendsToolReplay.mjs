@@ -47,14 +47,18 @@ try {
         builder.onResolve({ filter: /(?:^replay-android$|(?:^|\/)androidManager(?:\.ts)?$)/ }, () =>
           ({ path: "android", namespace: "replay-boundary" }));
         builder.onResolve({ filter: /(?:^|\/)storage(?:\.ts)?$/ }, args => {
-          if (!/\/snapchat\/tools\/(?:addFriends|addFriendsDailyLimit)\.ts$/.test(args.importer)) throw new Error("Unexpected storage dependency in replay.");
+          if (!/\/snapchat\/tools\/(?:addFriends|addFriendsDailyLimit|addedFriendSlotHistory)\.ts$/.test(args.importer)) throw new Error("Unexpected storage dependency in replay.");
           return { path: "storage", namespace: "replay-boundary" };
         });
+        builder.onResolve({ filter: /(?:^|\/)addedFriendSlotHistory(?:\.ts)?$/ }, () =>
+          ({ path: "added-friend-history", namespace: "replay-boundary" }));
         builder.onLoad({ filter: /.*/, namespace: "replay-boundary" }, ({ path: name }) => ({
           contents: name === "storage"
             ? `export const sqlite = { name: ${JSON.stringify(path.join(sandbox, "replay.sqlite"))}, prepare: () => ({ all: () => [] }) };`
-            : `let device; export const setDevice = value => { device = value; }; ${androidExports.map(name =>
-              `export const ${name} = (...args) => device.${name}(...args);`).join("\n")}`,
+            : name === "added-friend-history"
+              ? "export const appendSnapchatAddedFriendSlotHistory = () => true;"
+              : `let device; export const setDevice = value => { device = value; }; ${androidExports.map(name =>
+                `export const ${name} = (...args) => device.${name}(...args);`).join("\n")}`,
           loader: "js",
         }));
       },

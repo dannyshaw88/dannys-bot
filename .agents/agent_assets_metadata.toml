@@ -1583,3 +1583,17 @@ mtime_ms = 1798407226090
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/ee18bdc0-bb24-45b9-bdd0-9e23be5e9c60/b7325486-ae60-473d-b243-e7cab5c2ec1b"
 storage_version_token = "1798407244761227"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Z4W-gxvKP53tO0xz7RhY-"
+uri = "file://generated-artifacts/snapchat-five-day-farm-wide-duplicate-window-hotfix.zip"
+type = "unspecified"
+title = "Five-day Snapchat duplicate window hotfix"
+description = "Replacement API bundle. It keeps farm-wide friend history for five days for both Add Friends and Accept Friends."
+logical_id = "a9efa946-0ad3-40c5-9863-91de642f4991"
+content_hash = "sha256:0f91f20c0d031114f3da13f603124bd3690dab88abf0ee5e9d1f28d6c0f76b3f"
+size = 2093862
+mtime_ms = 1798541851491
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a9efa946-0ad3-40c5-9863-91de642f4991/5c1123ac-e4fd-4575-9c46-33a2dfdfe252"
+storage_version_token = "1798541856844521"
+content_type = "application/octet-stream"

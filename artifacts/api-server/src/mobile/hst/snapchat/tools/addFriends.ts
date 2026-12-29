@@ -11,10 +11,11 @@ import {
   contactNameInRow,
 } from "../navigation/scrollAddFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
+import { appendSnapchatAddedFriendSlotHistory } from "./addedFriendSlotHistory";
 import { dailyAddFriendsState } from "./addFriendsDailyLimit";
 import { center, dump, logAction, randomCount, shortResourceId, tapNode, waitBetweenActions } from "../runtime";
 
-const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 const STALE_RESERVATION_MS = 30 * 60 * 1000;
 // Packaged Electron sets EQUINOX_DATA_DIR to app.getPath("userData"), under %APPDATA%\Aura Farming.
 const ADDED_FRIENDS_FILE = path.join(
@@ -56,7 +57,7 @@ function ensureAddedFriendsFile(): void {
 }
 
 function pruneExpiredAddedFriendHistory(): void {
-  const cutoff = Date.now() - TWO_DAYS_MS;
+  const cutoff = Date.now() - FIVE_DAYS_MS;
   const lines = fs.readFileSync(ADDED_FRIENDS_FILE, "utf8").split(/\r?\n/);
   const kept = lines.filter(line => {
     const timestampSeparator = line.indexOf(" | ");
@@ -148,7 +149,11 @@ function migrateLegacyDatabaseHistory(): void {
   legacyHistoryMigrated = true;
 }
 
-function appendAddedFriendName(displayName: string, source: AddedFriendRecord["source"]): boolean {
+function appendAddedFriendName(
+  displayName: string,
+  source: AddedFriendRecord["source"],
+  slotId?: string,
+): boolean {
   const cleanDisplayName = displayName.trim();
   if (!normalizeFriendDisplayName(cleanDisplayName)) return false;
   migrateLegacyDatabaseHistory();
@@ -158,7 +163,7 @@ function appendAddedFriendName(displayName: string, source: AddedFriendRecord["s
     addedAt: new Date().toISOString(),
   };
   appendHistoryRecord(record);
-  return true;
+  return appendSnapchatAddedFriendSlotHistory(slotId, record);
 }
 
 function wasRecentlyAddedToFarm(displayName: string): boolean {
@@ -171,7 +176,7 @@ function wasRecentlyAddedToFarm(displayName: string): boolean {
   migrateLegacyDatabaseHistory();
   return readAddedFriendsFile().some(record =>
     normalizeFriendDisplayName(record.displayName) === normalizedName &&
-    now - Date.parse(record.addedAt) <= TWO_DAYS_MS,
+    now - Date.parse(record.addedAt) <= FIVE_DAYS_MS,
   );
 }
 
@@ -185,9 +190,10 @@ function reserveFriendName(displayName: string, identityAliases: string[] = []):
   return normalizedName;
 }
 
-function finishFriendReservation(reservationKey: string, displayName: string): void {
-  appendAddedFriendName(displayName, "Add Friends");
+function finishFriendReservation(reservationKey: string, displayName: string, slotId?: string): boolean {
+  const savedToSlotHistory = appendAddedFriendName(displayName, "Add Friends", slotId);
   pendingNameReservations.delete(reservationKey);
+  return savedToSlotHistory;
 }
 
 function releaseFriendReservation(reservationKey: string): void {
@@ -219,8 +225,8 @@ function containsExactAvoidEntry(words: string[], entry: string[]): boolean {
   );
 }
 
-function recordAddedFriendName(displayName: string): void {
-  appendAddedFriendName(displayName, "Add Friends");
+function recordAddedFriendName(displayName: string, slotId?: string): boolean {
+  return appendAddedFriendName(displayName, "Add Friends", slotId);
 }
 
 export async function runAddFriends(
@@ -876,16 +882,25 @@ async function runAddFriendsFromList(
     if (cycleState) cycleState.addedCount++;
     dailyAddFriendsState(context, true);
     context.onMetric?.("snapchat_add_friends");
+    let savedToSlotHistory = false;
     try {
       if (reservationKey !== null) {
-        finishFriendReservation(reservationKey, friendName);
+        savedToSlotHistory = finishFriendReservation(reservationKey, friendName, context.slotId);
       } else {
-        recordAddedFriendName(friendName);
+        savedToSlotHistory = recordAddedFriendName(friendName, context.slotId);
       }
     } catch {
-      context.onLog(`Add Friends: ${friendName} was added, but could not be saved to the farm-wide name list.`);
+      context.onLog(
+        `Add Friends: ${friendName} was added, but its farm-wide history or this slot's Added export could not be saved.`,
+      );
     }
-    context.onLog(`Add Friends: added ${friendName}; saved the display name to the farm-wide list.`);
+    if (savedToSlotHistory) {
+      context.onLog(`Add Friends: added ${friendName}; saved to the farm-wide list and this slot's Added export.`);
+    } else {
+      context.onLog(
+        `Add Friends: added ${friendName}; saved to the farm-wide list, but this slot has no usable ID for the Added export.`,
+      );
+    }
     await context.sleep(3000, "exact");
     if (context.isAborted()) break;
     if (added >= requested) {

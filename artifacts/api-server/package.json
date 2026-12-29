@@ -11,6 +11,7 @@
     "test:add-friends-replay": "node scripts/testAddFriendsReplayScene.mjs",
     "test:add-friends-tool-replay": "node scripts/testAddFriendsToolReplay.mjs",
     "test:add-friends-friends-on-snapchat": "node scripts/testAddFriendsFriendsOnSnapchatRows.mjs",
+    "test:snapchat-added-friends-slot-history": "node scripts/testSnapchatAddedFriendsSlotHistory.mjs",
     "test:snapchat-mass-snap-recipients": "node scripts/testMassSnapRecipients.mjs",
     "test:snapchat-mass-snap-link-card": "node scripts/testMassSnapLinkCard.mjs",
     "test:snapchat-mass-snap-daily-limit": "node scripts/testMassSnapDailyLimit.mjs",

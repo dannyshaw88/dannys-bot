@@ -21,6 +21,7 @@ import {
   exportAllSnapchatReplyHistory,
   exportSnapchatReplyHistory,
 } from "../mobile/snapchatReplyHistory";
+import { exportSnapchatAddedFriendSlotHistory } from "../mobile/hst/snapchat/tools/addedFriendSlotHistory";
 import * as reverseTether from "../mobile/reverseTether";
 import {
   getAdapterIp,
@@ -3759,6 +3760,16 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
     }
     return res.type("text/plain").attachment("snapchat-reply-history.txt")
       .send(exportSnapchatReplyHistory(slot.slotId));
+  });
+  app.get("/api/mobile/devices/:serial/slots/:slotIdx/snapchat/added-friends", (req: Request, res: Response) => {
+    const serial = String(req.params.serial);
+    const slotIdx = Number(req.params.slotIdx);
+    const slot = loadInstanceConfigs()[serial]?.account?.slots?.[slotIdx];
+    if (!Number.isInteger(slotIdx) || slotIdx < 0 || !slot?.slotId || slot.platform !== "snapchat") {
+      return res.status(404).json({ error: "Snapchat account slot not found" });
+    }
+    return res.type("text/plain").attachment("snapchat-added-friends.txt")
+      .send(exportSnapchatAddedFriendSlotHistory(slot.slotId));
   });
   app.delete("/api/mobile/devices/:serial/slots/:slotIdx/snapchat/reply-history", (req: Request, res: Response) => {
     const serial = String(req.params.serial);
