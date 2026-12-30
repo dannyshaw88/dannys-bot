@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bug, Settings, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, ChevronRight } from "lucide-react";
+import { Bug, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, ChevronRight } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -124,12 +124,10 @@ function PersistedSettingsGroup({
   storageKey,
   title,
   children,
-  headerAction,
 }: {
   storageKey: string;
   title: string;
   children: ReactNode;
-  headerAction?: ReactNode;
 }) {
   const [expanded, setExpanded] = usePersistentBrowserSetting<boolean>(
     `aura.googleChrome.settingsGroup.${storageKey}.expanded`,
@@ -142,7 +140,6 @@ function PersistedSettingsGroup({
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-2xl leading-7 font-semibold">{title}</h3>
         <div className="flex items-center gap-2">
-          {headerAction}
           <button
             type="button"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-muted"
@@ -315,6 +312,40 @@ const GOOGLE_CHROME_REPLY_SOURCES = [
     placeholder: "https://www.facebook.com/search/top?…",
   },
 ] as const;
+
+type ConfiguredReplySource = {
+  type: (typeof GOOGLE_CHROME_REPLY_SOURCES)[number]["key"];
+  name: string;
+  url: string;
+  messages: string[];
+};
+
+function getConfiguredGoogleChromeReplySources(): ConfiguredReplySource[] {
+  const readSaved = (key: string): unknown => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? null : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+  return GOOGLE_CHROME_REPLY_SOURCES.flatMap(source => {
+    const key = `aura.googleChrome.replyToComments.sources.${source.key}`;
+    if (readSaved(`${key}.enabled`) !== true) return [];
+    const urlValue = readSaved(`${key}.url`);
+    const messageEnabled = readSaved(`${key}.messageEnabled`) === true;
+    const messageValue = readSaved(`${key}.message`);
+    return [{
+      type: source.key,
+      name: source.label,
+      url: typeof urlValue === "string" ? urlValue.trim() : "",
+      messages: googleChromeDmMessagesForSource(
+        messageEnabled,
+        typeof messageValue === "string" ? messageValue : "",
+      ),
+    }];
+  });
+}
 
 function GoogleChromeReplySourceSettings({
   source,
@@ -542,6 +573,9 @@ export function GoogleChromeController() {
           if (result.progress && typeof result.progress.url === "string") {
             setProgress(JSON.stringify(result.progress));
           }
+          if (result.replyProgress && typeof result.replyProgress.sourceSignature === "string") {
+            setReplyProgress(JSON.stringify(result.replyProgress));
+          }
         }
       } catch {
         // Keep the last known server state; the run endpoint still guards against duplicates.
@@ -643,7 +677,7 @@ export function GoogleChromeController() {
     };
   }, [debugOpen]);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (includeReply = false) => {
     if (runLock.current) return;
     await writeDebugLog("Play pressed; checking the Google Chrome settings.", "step");
     if (!isDesktopApp) {
@@ -809,6 +843,54 @@ export function GoogleChromeController() {
       ? Math.max(0, Math.floor(Number(savedProgress.cursor) || 0))
       : 0;
     const amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
+    const replySources = includeReply ? getConfiguredGoogleChromeReplySources() : [];
+    if (includeReply && !replySources.length) {
+      toast({ title: "Enable a Reply to Comments source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    if (replySources.some(source => !source.url)) {
+      toast({ title: "Enter a URL for each enabled Reply source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    if (replySources.some(source => source.messages.length === 0)) {
+      toast({ title: "Enter a Message to Reply for each enabled source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    let replyTask: Record<string, unknown> | null = null;
+    if (replySources.length) {
+      let savedReplyProgress: {
+        sourceSignature?: string;
+        nextIndex?: number;
+        processedUrls?: unknown;
+      } = {};
+      try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
+      const sourceSignature = JSON.stringify(replySources.map(source => [source.type, source.url]));
+      const continueReply = continueWhereLeftOff && savedReplyProgress.sourceSignature === sourceSignature;
+      const replyProcessedUrls = continueReply && Array.isArray(savedReplyProgress.processedUrls)
+        ? savedReplyProgress.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+        : [];
+      replyTask = {
+        toolType: "reply-comments",
+        sources: replySources,
+        amount,
+        amountMin: minAmount,
+        amountMax: maxAmount,
+        delayMinSeconds,
+        delayMaxSeconds,
+        skipAlreadyReplied,
+        skipAlreadyMessaged,
+        alreadyMessagedUrls,
+        continueWhereLeftOff,
+        processedUrls: replyProcessedUrls,
+        startIndex: continueReply && Number.isFinite(savedReplyProgress.nextIndex)
+          ? Math.max(0, Math.floor(Number(savedReplyProgress.nextIndex)))
+          : 0,
+        girlsOnly,
+      };
+    }
 
     runLock.current = true;
     setRunning(true);
@@ -816,49 +898,97 @@ export function GoogleChromeController() {
     await writeDebugLog(`Selected ${selectedSource.name} source for this run.`, "step");
 
     try {
-      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/run`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: target.href,
-          sourceType: selectedSource.type,
-          messages: messageOptions,
-          attachVideo: selectedSource.videoEnabled,
-          amount,
-          amountMin: minAmount,
-          amountMax: maxAmount,
-          delayMinSeconds,
-          delayMaxSeconds,
-          skipAlreadyMessaged,
-          continueWhereLeftOff,
-          alreadyMessagedUrls,
-          processedUrls,
-          startIndex,
-          startScrollPasses,
-          girlsOnly,
+      const dmTask: Record<string, unknown> = {
+        toolType: "send-dms",
+        url: target.href,
+        sourceType: selectedSource.type,
+        messages: messageOptions,
+        attachVideo: selectedSource.videoEnabled,
+        amount,
+        amountMin: minAmount,
+        amountMax: maxAmount,
+        delayMinSeconds,
+        delayMaxSeconds,
+        skipAlreadyMessaged,
+        continueWhereLeftOff,
+        alreadyMessagedUrls,
+        processedUrls,
+        startIndex,
+        startScrollPasses,
+        girlsOnly,
+      };
+      const requestBody = replyTask
+        ? {
+          toolType: "universal",
+          tasks: [dmTask, replyTask],
           scheduleEnabled: true,
           scheduleMinMinutes: minInterval,
           scheduleMaxMinutes: maxInterval,
-        }),
+        }
+        : {
+          ...dmTask,
+          scheduleEnabled: true,
+          scheduleMinMinutes: minInterval,
+          scheduleMaxMinutes: maxInterval,
+        };
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.ok !== true) throw new Error(data.error ?? `Send DMs failed (${response.status})`);
 
-      const sentUrls = Array.isArray(data.sentUrls)
-        ? data.sentUrls.filter((value: unknown): value is string => typeof value === "string")
+      const universalTasks = Array.isArray(data.taskResults) ? data.taskResults : [];
+      const dmRunResult = replyTask
+        ? universalTasks.find((task: any) => task?.toolType === "send-dms" && task?.ok === true)?.result
+        : data;
+      const replyRunResult = replyTask
+        ? universalTasks.find((task: any) => task?.toolType === "reply-comments" && task?.ok === true)?.result
+        : null;
+      const sentUrls = Array.isArray(dmRunResult?.sentUrls)
+        ? dmRunResult.sentUrls.filter((value: unknown): value is string => typeof value === "string")
         : [];
-      const processedThisRun = Array.isArray(data.processedUrls)
-        ? data.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+      const processedThisRun = Array.isArray(dmRunResult?.processedUrls)
+        ? dmRunResult.processedUrls.filter((value: unknown): value is string => typeof value === "string")
         : [];
-      setProgress(JSON.stringify({
-        url: target.href,
-        sourceType: selectedSource.type,
-        cursor: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
-        messagedUrls: [...new Set([...alreadyMessagedUrls, ...sentUrls])].slice(-5000),
-        processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
-        scrollPasses: Number.isFinite(data.scrollPasses) ? Math.max(0, data.scrollPasses) : startScrollPasses,
-      }));
-      if (typeof data.notice === "string" && data.notice) {
+      if (dmRunResult) {
+        setProgress(JSON.stringify({
+          url: target.href,
+          sourceType: selectedSource.type,
+          cursor: Number.isFinite(dmRunResult.nextIndex) ? Math.max(0, dmRunResult.nextIndex) : 0,
+          messagedUrls: [...new Set([...alreadyMessagedUrls, ...sentUrls])].slice(-5000),
+          processedUrls: [...new Set([...(continuing ? processedUrls : []), ...processedThisRun])].slice(-5000),
+          scrollPasses: Number.isFinite(dmRunResult.scrollPasses)
+            ? Math.max(0, dmRunResult.scrollPasses)
+            : startScrollPasses,
+        }));
+      }
+      if (replyRunResult && replyTask) {
+        const replySourcesSignature = JSON.stringify(replySources.map(source => [source.type, source.url]));
+        const replyProcessed = Array.isArray(replyTask.processedUrls)
+          ? replyTask.processedUrls.filter((value): value is string => typeof value === "string")
+          : [];
+        const replyProcessedThisRun = Array.isArray(replyRunResult.processedUrls)
+          ? replyRunResult.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+          : [];
+        setReplyProgress(JSON.stringify({
+          sourceSignature: replySourcesSignature,
+          nextIndex: Number.isFinite(replyRunResult.nextIndex) ? Math.max(0, replyRunResult.nextIndex) : 0,
+          processedUrls: [...new Set([...replyProcessed, ...replyProcessedThisRun])].slice(-5000),
+        }));
+      }
+      if (replyTask) {
+        const failedTasks = universalTasks.filter((task: any) => task?.ok !== true);
+        if (failedTasks.length) {
+          const failures = failedTasks
+            .map((task: any) => String(task?.error ?? "Selected tool failed"))
+            .join("; ");
+          toast({ title: "Some selected tools failed", description: failures, variant: "destructive" });
+        } else if (replyRunResult) {
+          toast({ title: `Confirmed ${Number(replyRunResult.sent) || 0} comment replies` });
+        }
+      } else if (typeof data.notice === "string" && data.notice) {
         toast({ title: "Send DMs stopped", description: data.notice, variant: "destructive" });
       }
     } catch (error: any) {
@@ -879,7 +1009,7 @@ export function GoogleChromeController() {
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, progress,
-    setNextRunAt, setProgress, skipAlreadyMessaged,
+    replyProgress, setNextRunAt, setProgress, setReplyProgress, skipAlreadyMessaged, skipAlreadyReplied,
     savedVideos, toast, url, urlEnabled, writeDebugLog,
     followersMessage, followersMessageEnabled, groupMembersMessage, groupMembersMessageEnabled,
     groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
@@ -890,7 +1020,7 @@ export function GoogleChromeController() {
 
   const runReplyComments = useCallback(async () => {
     if (runLock.current || chromeRunActive || hasScheduledRun) return;
-    await writeDebugLog("Reply to Comments Run pressed; checking enabled sources.", "step");
+    await writeDebugLog("Play pressed for Reply to Comments; checking enabled sources.", "step");
     if (!isDesktopApp) {
       toast({
         title: "Open Aura Farming desktop app",
@@ -899,31 +1029,7 @@ export function GoogleChromeController() {
       });
       return;
     }
-    const readSaved = (key: string): unknown => {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw === null ? null : JSON.parse(raw);
-      } catch {
-        return null;
-      }
-    };
-    const configured = GOOGLE_CHROME_REPLY_SOURCES.flatMap(source => {
-      const key = `aura.googleChrome.replyToComments.sources.${source.key}`;
-      if (readSaved(`${key}.enabled`) !== true) return [];
-      const urlValue = readSaved(`${key}.url`);
-      const messageEnabled = readSaved(`${key}.messageEnabled`) === true;
-      const messageValue = readSaved(`${key}.message`);
-      const messages = googleChromeDmMessagesForSource(
-        messageEnabled,
-        typeof messageValue === "string" ? messageValue : "",
-      );
-      return [{
-        type: source.key,
-        name: source.label,
-        url: typeof urlValue === "string" ? urlValue.trim() : "",
-        messages,
-      }];
-    });
+    const configured = getConfiguredGoogleChromeReplySources();
     if (!configured.length) {
       toast({ title: "Enable a Reply to Comments source", variant: "destructive" });
       revealSettings();
@@ -1040,6 +1146,22 @@ export function GoogleChromeController() {
     toast, writeDebugLog, revealSettings,
   ]);
 
+  const runSelected = useCallback(async () => {
+    const hasReplySources = getConfiguredGoogleChromeReplySources().length > 0;
+    const hasDmSources = urlEnabled || likesUrlEnabled || groupMembersUrlEnabled ||
+      groupPostsUrlEnabled || searchUrlEnabled;
+    if (hasReplySources && hasDmSources) {
+      await run(true);
+    } else if (hasReplySources) {
+      await runReplyComments();
+    } else {
+      await run();
+    }
+  }, [
+    groupMembersUrlEnabled, groupPostsUrlEnabled, likesUrlEnabled, run, runReplyComments,
+    searchUrlEnabled, urlEnabled,
+  ]);
+
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
       `${new Date(entry.at).toLocaleString()} [${entry.kind.toUpperCase()}] ${entry.message}`,
@@ -1124,18 +1246,8 @@ export function GoogleChromeController() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-14 w-14"
-          onClick={revealSettings}
-          title="Settings"
-          aria-label="Settings"
-        >
-          <Settings className="h-6 w-6" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
           className={`h-14 w-14 text-green-600 ${chromeRunActive || hasScheduledRun ? "opacity-40" : ""}`}
-          onClick={() => void run()}
+          onClick={() => void runSelected()}
           disabled={!runStatusLoaded || chromeRunActive || hasScheduledRun || !isDesktopApp}
           title={!runStatusLoaded
             ? "Checking Google Chrome run status"
@@ -1145,7 +1257,7 @@ export function GoogleChromeController() {
               ? "A Google Chrome run is already active"
             : hasScheduledRun
               ? `Next run scheduled for ${new Date(scheduledRunTime).toLocaleTimeString()}`
-              : "Play"}
+              : "Run selected tools"}
           aria-label="Play"
           aria-pressed={chromeRunActive || hasScheduledRun}
           data-testid="button-google-chrome-play"
@@ -1242,24 +1354,6 @@ export function GoogleChromeController() {
             <PersistedSettingsGroup
               storageKey="replyToComments"
               title="Reply to Comments"
-              headerAction={
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void runReplyComments()}
-                  disabled={!runStatusLoaded || chromeRunActive || hasScheduledRun || !isDesktopApp}
-                  aria-label="Run Reply to Comments"
-                  title={!isDesktopApp
-                    ? "Open the Aura Farming desktop app to run Facebook automation"
-                    : hasScheduledRun
-                      ? `Next run scheduled for ${new Date(scheduledRunTime).toLocaleTimeString()}`
-                      : "Run Reply to Comments"}
-                  data-testid="button-google-chrome-reply-comments-run"
-                >
-                  <Play className="mr-1.5 h-4 w-4" fill="currentColor" />
-                  Run
-                </Button>
-              }
             >
               <h4 className="text-sm font-medium">Source</h4>
               <p className="text-xs text-muted-foreground">

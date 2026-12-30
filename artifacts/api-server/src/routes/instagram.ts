@@ -390,6 +390,7 @@ async function executeGoogleChromeReplyCommentsRequest(
   profileId: number,
   body: Record<string, unknown>,
   runId: string,
+  sharedReservation?: { stopped: boolean },
 ): Promise<Record<string, any>> {
   const startedAt = Date.now();
   if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
@@ -445,7 +446,8 @@ async function executeGoogleChromeReplyCommentsRequest(
   const numberList = (value: unknown) => Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string").slice(-5000)
     : [];
-  const reservation = reserveGoogleChromeDmRun(profileId);
+  const ownsReservation = !sharedReservation;
+  const reservation = sharedReservation ?? reserveGoogleChromeDmRun(profileId);
   try {
     appendGoogleChromeDmDiagnostic(profileId, "reply-comments-run-start", {
       runId,
@@ -525,7 +527,7 @@ async function executeGoogleChromeReplyCommentsRequest(
     }, "error");
     throw error;
   } finally {
-    releaseGoogleChromeDmRun(profileId, reservation);
+    if (ownsReservation) releaseGoogleChromeDmRun(profileId, reservation);
   }
 }
 
@@ -533,9 +535,87 @@ async function executeGoogleChromeDmRequest(
   profileId: number,
   body: Record<string, unknown>,
   runId: string,
+  sharedReservation?: { stopped: boolean },
 ): Promise<Record<string, any>> {
   if (body.toolType === "reply-comments") {
-    return executeGoogleChromeReplyCommentsRequest(profileId, body, runId);
+    return executeGoogleChromeReplyCommentsRequest(profileId, body, runId, sharedReservation);
+  }
+  if (body.toolType === "universal") {
+    const rawTasks = Array.isArray(body.tasks) ? body.tasks : [];
+    const tasks = rawTasks.filter((task): task is Record<string, unknown> =>
+      !!task && typeof task === "object" && !Array.isArray(task) &&
+      ["send-dms", "reply-comments"].includes(String((task as Record<string, unknown>).toolType)),
+    );
+    if (tasks.length !== rawTasks.length) throw new Error("The selected Google Chrome tools are invalid.");
+    if (!tasks.length) throw new Error("Enable a source for Send DMs or Reply to Comments.");
+    const ownsReservation = !sharedReservation;
+    const reservation = sharedReservation ?? reserveGoogleChromeDmRun(profileId);
+    const taskResults: Array<Record<string, any>> = [];
+    try {
+      for (const [index, task] of tasks.entries()) {
+        const taskType = task.toolType === "reply-comments" ? "reply-comments" : "send-dms";
+        if (reservation.stopped) {
+          taskResults.push({
+            toolType: taskType,
+            ok: false,
+            stopped: true,
+            error: "Stopped before this selected tool started.",
+          });
+          continue;
+        }
+        try {
+          const result = await executeGoogleChromeDmRequest(
+            profileId,
+            { ...task, _backgroundScheduled: body._backgroundScheduled === true },
+            `${runId}-tool-${index + 1}`,
+            reservation,
+          );
+          taskResults.push({ toolType: taskType, ok: true, result });
+          if (result.stopped) {
+            for (const remaining of tasks.slice(index + 1)) {
+              taskResults.push({
+                toolType: remaining.toolType === "reply-comments" ? "reply-comments" : "send-dms",
+                ok: false,
+                stopped: true,
+                error: "Stopped before this selected tool started.",
+              });
+            }
+            break;
+          }
+        } catch (error) {
+          taskResults.push({
+            toolType: taskType,
+            ok: false,
+            error: String((error as Error)?.message ?? error).slice(0, 500),
+          });
+        }
+      }
+      const results = taskResults.flatMap(task =>
+        task.ok === true && task.result && typeof task.result === "object" ? [task.result] : [],
+      );
+      const failedTasks = taskResults.filter(task => task.ok !== true);
+      return {
+        ok: true,
+        toolType: "universal",
+        taskResults,
+        totalEligible: results.reduce((total, result) => total + (Number(result.totalEligible) || 0), 0),
+        attempted: results.reduce((total, result) => total + (Number(result.attempted) || 0), 0),
+        sent: results.reduce((total, result) => total + (Number(result.sent) || 0), 0),
+        skipped: results.reduce((total, result) => total + (Number(result.skipped) || 0), 0),
+        failed: results.reduce((total, result) => total + (Number(result.failed) || 0), 0) + failedTasks.length,
+        attemptedUrls: [...new Set(results.flatMap(result => Array.isArray(result.attemptedUrls) ? result.attemptedUrls : []))],
+        sentUrls: [...new Set(results.flatMap(result => Array.isArray(result.sentUrls) ? result.sentUrls : []))],
+        processedUrls: [...new Set(results.flatMap(result => Array.isArray(result.processedUrls) ? result.processedUrls : []))],
+        nextIndex: results.at(-1)?.nextIndex,
+        scrollPasses: [...results].reverse().find(result => Number.isFinite(result.scrollPasses))?.scrollPasses,
+        stopped: reservation.stopped || taskResults.some(task => task.stopped === true),
+        notice: failedTasks.length
+          ? `${failedTasks.length} selected tool${failedTasks.length === 1 ? "" : "s"} could not run: ${failedTasks.map(task => task.error).filter(Boolean).join("; ")}`
+          : undefined,
+      };
+    } finally {
+      if (ownsReservation) releaseGoogleChromeDmRun(profileId, reservation);
+    }
   }
   const runStartedAt = Date.now();
   const backgroundScheduled = body._backgroundScheduled === true;
@@ -624,7 +704,8 @@ async function executeGoogleChromeDmRequest(
     const parsed = Number(value);
     return Number.isFinite(parsed) ? Math.max(0, parsed) : undefined;
   };
-  const reservation = reserveGoogleChromeDmRun(profileId);
+  const ownsReservation = !sharedReservation;
+  const reservation = sharedReservation ?? reserveGoogleChromeDmRun(profileId);
   try {
     appendGoogleChromeDmDiagnostic(profileId, "browser-session-prepare", {
       runId,
@@ -721,7 +802,7 @@ async function executeGoogleChromeDmRequest(
     }, "error");
     throw error;
   } finally {
-    releaseGoogleChromeDmRun(profileId, reservation);
+    if (ownsReservation) releaseGoogleChromeDmRun(profileId, reservation);
     appendGoogleChromeDmDiagnostic(profileId, "run-request-cleanup", {
       runId,
       durationMs: Date.now() - runStartedAt,
@@ -5623,14 +5704,41 @@ export async function registerInstagramRoutes(
       active,
       scheduledAt: getGoogleChromeDmScheduledAt(),
       scheduleEnabled,
-      progress: savedBody ? {
-        url: savedBody.url,
-        sourceType: savedBody.sourceType,
-        cursor: savedBody.startIndex,
-        messagedUrls: savedBody.alreadyMessagedUrls,
-        processedUrls: savedBody.processedUrls,
-        scrollPasses: savedBody.startScrollPasses,
-      } : null,
+      progress: (() => {
+        const tasks = savedBody?.toolType === "universal" && Array.isArray(savedBody.tasks)
+          ? savedBody.tasks.filter((task): task is Record<string, any> =>
+            !!task && typeof task === "object" && !Array.isArray(task))
+          : [];
+        const dmBody = savedBody?.toolType === "universal"
+          ? tasks.find(task => task.toolType !== "reply-comments")
+          : savedBody?.toolType === "reply-comments" ? null : savedBody;
+        return dmBody ? {
+          url: dmBody.url,
+          sourceType: dmBody.sourceType,
+          cursor: dmBody.startIndex,
+          messagedUrls: dmBody.alreadyMessagedUrls,
+          processedUrls: dmBody.processedUrls,
+          scrollPasses: dmBody.startScrollPasses,
+        } : null;
+      })(),
+      replyProgress: (() => {
+        const tasks = savedBody?.toolType === "universal" && Array.isArray(savedBody.tasks)
+          ? savedBody.tasks.filter((task): task is Record<string, any> =>
+            !!task && typeof task === "object" && !Array.isArray(task))
+          : [];
+        const replyBody = savedBody?.toolType === "universal"
+          ? tasks.find(task => task.toolType === "reply-comments")
+          : savedBody?.toolType === "reply-comments" ? savedBody : null;
+        return replyBody ? {
+          sourceSignature: JSON.stringify(
+            Array.isArray(replyBody.sources)
+              ? replyBody.sources.map((source: any) => [source?.type, source?.url])
+              : [],
+          ),
+          nextIndex: replyBody.startIndex,
+          processedUrls: replyBody.processedUrls,
+        } : null;
+      })(),
     });
   });
 
@@ -5770,28 +5878,82 @@ export async function registerInstagramRoutes(
       const processedUrls = Array.isArray(result.processedUrls)
         ? result.processedUrls.filter((value): value is string => typeof value === "string")
         : [];
-      googleChromeDmRepeatBodies.set(profileId, {
-        ...priorBody,
-        _diagnosticRunId: runId,
-        alreadyMessagedUrls: body.toolType === "reply-comments"
-          ? (Array.isArray(priorBody.alreadyMessagedUrls)
-            ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
-            : [])
-          : [...new Set([
-            ...(Array.isArray(priorBody.alreadyMessagedUrls)
-              ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+      if (body.toolType === "universal" && Array.isArray(priorBody.tasks) && Array.isArray(result.taskResults)) {
+        const nextTasks = priorBody.tasks.map((rawTask: unknown, index: number) => {
+          if (!rawTask || typeof rawTask !== "object" || Array.isArray(rawTask)) return rawTask;
+          const task = rawTask as Record<string, any>;
+          const taskResult = result.taskResults[index];
+          const taskData = taskResult?.ok === true && taskResult.result && typeof taskResult.result === "object"
+            ? taskResult.result as Record<string, any>
+            : null;
+          if (!taskData) return task;
+          const taskProcessed = Array.isArray(taskData.processedUrls)
+            ? taskData.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+            : [];
+          if (task.toolType === "reply-comments") {
+            return {
+              ...task,
+              processedUrls: [...new Set([
+                ...(Array.isArray(task.processedUrls)
+                  ? task.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+                  : []),
+                ...taskProcessed,
+              ])].slice(-5000),
+              startIndex: Number.isFinite(taskData.nextIndex) ? taskData.nextIndex : task.startIndex,
+            };
+          }
+          const taskSent = Array.isArray(taskData.sentUrls)
+            ? taskData.sentUrls.filter((value: unknown): value is string => typeof value === "string")
+            : [];
+          return {
+            ...task,
+            alreadyMessagedUrls: [...new Set([
+              ...(Array.isArray(task.alreadyMessagedUrls)
+                ? task.alreadyMessagedUrls.filter((value: unknown): value is string => typeof value === "string")
+                : []),
+              ...taskSent,
+            ])].slice(-5000),
+            processedUrls: [...new Set([
+              ...(Array.isArray(task.processedUrls)
+                ? task.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+                : []),
+              ...taskProcessed,
+            ])].slice(-5000),
+            startIndex: Number.isFinite(taskData.nextIndex) ? taskData.nextIndex : task.startIndex,
+            startScrollPasses: Number.isFinite(taskData.scrollPasses)
+              ? taskData.scrollPasses
+              : task.startScrollPasses,
+          };
+        });
+        googleChromeDmRepeatBodies.set(profileId, {
+          ...priorBody,
+          _diagnosticRunId: runId,
+          tasks: nextTasks,
+        });
+      } else {
+        googleChromeDmRepeatBodies.set(profileId, {
+          ...priorBody,
+          _diagnosticRunId: runId,
+          alreadyMessagedUrls: body.toolType === "reply-comments"
+            ? (Array.isArray(priorBody.alreadyMessagedUrls)
+              ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+              : [])
+            : [...new Set([
+              ...(Array.isArray(priorBody.alreadyMessagedUrls)
+                ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+                : []),
+              ...sentUrls,
+            ])].slice(-5000),
+          processedUrls: [...new Set([
+            ...(Array.isArray(priorBody.processedUrls)
+              ? priorBody.processedUrls.filter((value): value is string => typeof value === "string")
               : []),
-            ...sentUrls,
+            ...processedUrls,
           ])].slice(-5000),
-        processedUrls: [...new Set([
-          ...(Array.isArray(priorBody.processedUrls)
-            ? priorBody.processedUrls.filter((value): value is string => typeof value === "string")
-            : []),
-          ...processedUrls,
-        ])].slice(-5000),
-        startIndex: Number.isFinite(result.nextIndex) ? result.nextIndex : priorBody.startIndex,
-        startScrollPasses: Number.isFinite(result.scrollPasses) ? result.scrollPasses : priorBody.startScrollPasses,
-      });
+          startIndex: Number.isFinite(result.nextIndex) ? result.nextIndex : priorBody.startIndex,
+          startScrollPasses: Number.isFinite(result.scrollPasses) ? result.scrollPasses : priorBody.startScrollPasses,
+        });
+      }
       appendGoogleChromeDmDiagnostic(profileId, "run-route-response-sent", {
         runId,
         sent: result.sent,
