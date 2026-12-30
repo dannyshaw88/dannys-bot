@@ -44,3 +44,9 @@ Keep submit-button lookup inside the nearest ancestor containing only the active
 **Why:** The user requested that this checkbox schedule the next Reply to Comments execution and refresh each source before starting from the top.
 
 **How to apply:** Keep the repeat flag in the persisted reply task and scheduler body; reset only the reply cursor and processed-post list for its next run, leaving Send DM progress and replied-user history independent.
+
+When restoring a scheduled execution after an API restart, honor a saved future due time and run one overdue execution once. If the saved state says an execution was already in progress, do not replay that partial execution; schedule the next normal interval instead.
+
+**Why:** Replaying a process-interrupted Facebook action could duplicate a partially completed reply or message, while dropping the schedule would silently stop all future runs.
+
+**How to apply:** Persist the due time and running phase before execution starts. Restore an overdue-but-not-started run once; for an interrupted run, keep the recurrence enabled without replaying its old action.

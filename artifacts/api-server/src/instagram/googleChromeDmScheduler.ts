@@ -29,6 +29,17 @@ export type GoogleChromeDmScheduleAuditEntry = {
   details?: Record<string, unknown>;
 };
 
+export type GoogleChromeDmScheduleRestorePlan = {
+  mode:
+    | "disabled"
+    | "awaiting-first-run"
+    | "after-interrupted-run"
+    | "enabled-without-pending-run"
+    | "overdue-run-once"
+    | "remaining-delay";
+  delayMs?: number;
+};
+
 export function parsePersistedGoogleChromeDmSchedule(
   raw: string | undefined,
 ): PersistedGoogleChromeDmSchedule | null {
@@ -69,6 +80,19 @@ export function parsePersistedGoogleChromeDmSchedule(
   } catch {
     return null;
   }
+}
+
+export function getGoogleChromeDmScheduleRestorePlan(
+  schedule: PersistedGoogleChromeDmSchedule,
+  now = Date.now(),
+): GoogleChromeDmScheduleRestorePlan {
+  if (!schedule.enabled) return { mode: "disabled" };
+  if (!schedule.body) return { mode: "awaiting-first-run" };
+  if (schedule.runInProgress) return { mode: "after-interrupted-run" };
+  if (schedule.nextRunAt === null) return { mode: "enabled-without-pending-run" };
+  return schedule.nextRunAt <= now
+    ? { mode: "overdue-run-once", delayMs: 0 }
+    : { mode: "remaining-delay", delayMs: schedule.nextRunAt - now };
 }
 
 export function parseGoogleChromeDmScheduleAudit(

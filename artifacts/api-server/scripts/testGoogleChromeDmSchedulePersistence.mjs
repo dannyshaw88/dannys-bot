@@ -46,6 +46,26 @@ try {
     null,
     "corrupt persisted JSON is rejected",
   );
+  assert.deepEqual(
+    scheduler.getGoogleChromeDmScheduleRestorePlan(saved, 1_799_999_000_000),
+    { mode: "remaining-delay", delayMs: 1_000_000 },
+    "a future timer resumes with only the remaining delay",
+  );
+  assert.deepEqual(
+    scheduler.getGoogleChromeDmScheduleRestorePlan(saved, 1_800_000_000_001),
+    { mode: "overdue-run-once", delayMs: 0 },
+    "one overdue run is recovered immediately",
+  );
+  assert.deepEqual(
+    scheduler.getGoogleChromeDmScheduleRestorePlan({ ...saved, runInProgress: true }, 1_800_000_000_001),
+    { mode: "after-interrupted-run" },
+    "an interrupted run is not replayed; the next normal interval is scheduled",
+  );
+  assert.deepEqual(
+    scheduler.getGoogleChromeDmScheduleRestorePlan({ ...saved, enabled: false }, 1_800_000_000_001),
+    { mode: "disabled" },
+    "an explicitly disabled schedule does not return after restart",
+  );
 
   const firstAudit = { at: 1, event: "schedule-cancelled", source: "stop-button", reason: "user-stop" };
   let audit = scheduler.appendGoogleChromeDmScheduleAudit([], firstAudit);

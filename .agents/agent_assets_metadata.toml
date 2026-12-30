@@ -1695,3 +1695,17 @@ mtime_ms = 1798641475686
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2d44df9e-afee-41b3-bace-e537faf61676/5f9cd75c-460d-42ee-b68e-78d5a179d23c"
 storage_version_token = "1798641502056719"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "7rCo4HHG6rGCsvYkoynwx"
+uri = "file://generated-artifacts/google-chrome-schedule-hotpatch/GoogleChromeScheduleRecovery-Hotpatch.zip"
+type = "unspecified"
+title = "Facebook Outreach schedule recovery patch"
+description = "API-only replacement bundle for the Windows app; archive contains only index.mjs."
+logical_id = "b7e7115c-6b97-4ac2-83a9-92f84163c70e"
+content_hash = "sha256:c74e86b18ee5501bbaa7234b8b9433184c734add46217842e1c8e994ee05d82f"
+size = 2117771
+mtime_ms = 1798659506082
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b7e7115c-6b97-4ac2-83a9-92f84163c70e/2ab706f9-612e-4c6a-888e-4300a1cc20d5"
+storage_version_token = "1798659511013170"
+content_type = "application/octet-stream"

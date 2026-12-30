@@ -137,6 +137,7 @@ import {
   getGoogleChromeDmScheduleDetails,
   GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY,
   GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY,
+  getGoogleChromeDmScheduleRestorePlan,
   isGoogleChromeDmScheduleCurrent,
   parseGoogleChromeDmScheduleAudit,
   parsePersistedGoogleChromeDmSchedule,
@@ -240,6 +241,29 @@ function parseScheduleSource(value: unknown, fallback: string): string {
   return normalized || fallback;
 }
 
+async function disableGoogleChromeDmSchedule(
+  profileId: number,
+  source: string,
+  reason: string,
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  const previousSchedule = getGoogleChromeDmScheduleDetails();
+  const wasEnabled = googleChromeDmRepeatSettings.get(profileId)?.enabled ?? false;
+  cancelGoogleChromeDmSchedule();
+  googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
+  await persistGoogleChromeDmSchedule(profileId, {
+    enabled: false,
+    nextRunAt: null,
+  });
+  await recordGoogleChromeDmScheduleAudit(profileId, "schedule-cancelled", source, {
+    reason,
+    previousSchedule,
+    wasEnabled,
+    activeRun: isGoogleChromeDmRunActive(profileId),
+    ...details,
+  });
+}
+
 function createGoogleChromeDmRunId(trigger: "manual" | "scheduled"): string {
   googleChromeDmDiagnosticSequence++;
   return `${process.pid}-${Date.now().toString(36)}-${googleChromeDmDiagnosticSequence.toString(36)}-${trigger}`;
@@ -304,6 +328,11 @@ async function scheduleNextGoogleChromeDmRun(
   }
   const repeatBody = prepareGoogleChromeDmRepeatBody(body);
   if (!repeatBody) {
+    await disableGoogleChromeDmSchedule(
+      profileId,
+      options.source ?? "run-completion",
+      "saved-run-body-is-no-longer-repeatable",
+    );
     appendGoogleChromeDmDiagnostic(profileId, "schedule-not-armed", {
       reason: "reply-refresh-each-execution-disabled",
       source: options.source ?? "run-completion",
@@ -325,6 +354,21 @@ async function scheduleNextGoogleChromeDmRun(
     nextRunAt: plannedAt,
     runInProgress: false,
   });
+  const activeSettings = googleChromeDmRepeatSettings.get(profileId);
+  if (!activeSettings?.enabled) {
+    await persistGoogleChromeDmSchedule(profileId, {
+      enabled: false,
+      nextRunAt: null,
+      runInProgress: isGoogleChromeDmRunActive(profileId),
+    });
+    appendGoogleChromeDmDiagnostic(profileId, "schedule-not-armed", {
+      reason: "disabled-while-persisting-next-run",
+      source: options.source ?? "run-completion",
+      processId: process.pid,
+    }, "stop");
+    return;
+  }
+  const scheduleSettings = activeSettings;
   const parentRunId = typeof repeatBody._diagnosticRunId === "string" ? repeatBody._diagnosticRunId : null;
   const { fireAt, token } = scheduleGoogleChromeDmRun(
     Math.max(0, plannedAt - Date.now()),
@@ -356,6 +400,18 @@ async function scheduleNextGoogleChromeDmRun(
         reason: "reply-refresh-each-execution-disabled-before-fire",
         scheduleToken: currentToken,
       }, "stop");
+      void disableGoogleChromeDmSchedule(
+        profileId,
+        "scheduler-timer",
+        "saved-run-body-is-no-longer-repeatable",
+        { runId, scheduleToken: currentToken },
+      ).catch(error => {
+        appendGoogleChromeDmDiagnostic(profileId, "schedule-disable-persist-failed", {
+          source: "scheduler-timer",
+          runId,
+          errorMessage: String(error?.message ?? error).slice(0, 400),
+        }, "error");
+      });
       return;
     }
     const scheduledBody: Record<string, unknown> = {
@@ -373,8 +429,8 @@ async function scheduleNextGoogleChromeDmRun(
     void persistGoogleChromeDmSchedule(profileId, {
       body: latestRepeatBody,
       enabled: true,
-      minMinutes: settings.minMinutes,
-      maxMinutes: settings.maxMinutes,
+      minMinutes: scheduleSettings.minMinutes,
+      maxMinutes: scheduleSettings.maxMinutes,
       nextRunAt: null,
       runInProgress: true,
     }).then(async () => {
@@ -531,6 +587,12 @@ async function scheduleNextGoogleChromeDmRun(
     messagedCount: Array.isArray(repeatBody.alreadyMessagedUrls) ? repeatBody.alreadyMessagedUrls.length : 0,
     processedCount: Array.isArray(repeatBody.processedUrls) ? repeatBody.processedUrls.length : 0,
   });
+  await recordGoogleChromeDmScheduleAudit(profileId, "schedule-armed", options.source ?? "run-completion", {
+    scheduledAt: fireAt,
+    configuredMinMinutes: scheduleSettings.minMinutes,
+    configuredMaxMinutes: scheduleSettings.maxMinutes,
+    trigger: parentRunId ? "after-run" : "configuration-update",
+  });
 }
 
 async function restoreGoogleChromeDmSchedule(profileId: number): Promise<void> {
@@ -570,44 +632,30 @@ async function restoreGoogleChromeDmSchedule(profileId: number): Promise<void> {
     updatedAt: persisted.updatedAt,
     processId: process.pid,
   });
-  if (!persisted.enabled || !persisted.body) {
+  const restorePlan = getGoogleChromeDmScheduleRestorePlan(persisted);
+  if (restorePlan.mode === "disabled" || restorePlan.mode === "awaiting-first-run") {
     appendGoogleChromeDmDiagnostic(profileId, "schedule-restore-skipped", {
-      reason: persisted.enabled ? "no-saved-run-body" : "schedule-was-disabled",
+      reason: restorePlan.mode,
       processId: process.pid,
     });
     return;
   }
-  if (!prepareGoogleChromeDmRepeatBody(persisted.body)) {
-    googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
-    await persistGoogleChromeDmSchedule(profileId, {
-      ...persisted,
-      enabled: false,
-      nextRunAt: null,
-      runInProgress: false,
-    });
-    await recordGoogleChromeDmScheduleAudit(profileId, "schedule-cancelled", "api-startup-restore", {
-      reason: "saved-run-body-is-no-longer-repeatable",
+  if (!persisted.body || !prepareGoogleChromeDmRepeatBody(persisted.body)) {
+    await disableGoogleChromeDmSchedule(profileId, "api-startup-restore", "saved-run-body-is-no-longer-repeatable", {
       previousNextRunAt: persisted.nextRunAt,
     });
     return;
   }
 
-  let delayMs: number | undefined;
-  let restoreMode: string;
-  if (persisted.runInProgress) {
-    restoreMode = "after-interrupted-run";
-  } else if (persisted.nextRunAt !== null) {
-    restoreMode = persisted.nextRunAt <= Date.now() ? "overdue-run-once" : "remaining-delay";
-    delayMs = Math.max(0, persisted.nextRunAt - Date.now());
-  } else {
-    restoreMode = "enabled-without-pending-run";
-  }
+  const delayMs = restorePlan.mode === "overdue-run-once"
+    ? 1_000
+    : restorePlan.delayMs;
   await scheduleNextGoogleChromeDmRun(profileId, persisted.body, {
     ...(delayMs === undefined ? {} : { delayMs }),
     source: "api-process-restart",
   });
   await recordGoogleChromeDmScheduleAudit(profileId, "schedule-restored", "api-process-restart", {
-    restoreMode,
+    restoreMode: restorePlan.mode,
     previousNextRunAt: persisted.nextRunAt,
     runInProgress: persisted.runInProgress,
     nextRunAt: getGoogleChromeDmScheduledAt(),
@@ -1421,10 +1469,9 @@ export async function registerInstagramRoutes(
       processUptimeMs: Math.round(process.uptime() * 1000),
       electronBridgeAvailable: !!process.env.EB_IPC_PORT,
       debugLogClearedAtProcessStart: true,
-      scheduleState: "in-memory timers start empty in each API process",
+      scheduleState: "restored from SQLite global settings when enabled",
     });
   }
-
   // Write a system-level activity log entry so the Dashboard shows when Equinox
   // was started or restarted.  profileId/toolId 0 are sentinels for system events
   // (no FK constraint in SQLite so 0 is safe to use).
@@ -5997,13 +6044,14 @@ export async function registerInstagramRoutes(
     });
   });
 
-  app.post("/api/browser/:profileId/send-dms/schedule", (req, res): void => {
+  app.post("/api/browser/:profileId/send-dms/schedule", async (req, res): Promise<void> => {
     const profileId = Number(req.params.profileId);
     if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
       res.status(404).json({ ok: false, error: "Send DMs scheduling is only available for standalone Google Chrome" });
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const source = parseScheduleSource(body.source, "schedule-preference-endpoint");
     const enabled = body.enabled === true;
     const minMinutes = Number(body.minMinutes);
     const maxMinutes = Number(body.maxMinutes);
@@ -6014,6 +6062,7 @@ export async function registerInstagramRoutes(
     }
     appendGoogleChromeDmDiagnostic(profileId, "schedule-preference-updated", {
       enabled,
+      source,
       minMinutes: enabled ? minMinutes : null,
       maxMinutes: enabled ? maxMinutes : null,
       refreshEachExecution: typeof body.refreshEachExecution === "boolean"
@@ -6033,23 +6082,62 @@ export async function registerInstagramRoutes(
         );
       }
     }
+    const previousEnabled = googleChromeDmRepeatSettings.get(profileId)?.enabled ?? false;
     googleChromeDmRepeatSettings.set(profileId, {
       enabled,
       minMinutes: enabled ? minMinutes : 0,
       maxMinutes: enabled ? maxMinutes : 0,
     });
     if (!enabled) {
-      cancelGoogleChromeDmSchedule();
-      appendGoogleChromeDmDiagnostic(profileId, "schedule-cancelled", {
-        reason: "schedule-preference-disabled",
-        activeRun: isGoogleChromeDmRunActive(profileId),
-        processId: process.pid,
-      }, "stop");
+      try {
+        await disableGoogleChromeDmSchedule(
+          profileId,
+          source,
+          "schedule-preference-disabled",
+          { refreshEachExecution: body.refreshEachExecution === true },
+        );
+      } catch (error: any) {
+        appendGoogleChromeDmDiagnostic(profileId, "schedule-disable-persist-failed", {
+          source,
+          errorMessage: String(error?.message ?? error).slice(0, 500),
+          processId: process.pid,
+        }, "error");
+        res.status(500).json({ ok: false, error: "Could not persist the cancelled schedule." });
+        return;
+      }
     } else if (!googleChromeDmRepeatBodies.has(profileId)) {
+      await persistGoogleChromeDmSchedule(profileId, {
+        enabled: true,
+        minMinutes,
+        maxMinutes,
+        nextRunAt: getGoogleChromeDmScheduledAt(),
+      });
       appendGoogleChromeDmDiagnostic(profileId, "schedule-awaiting-first-run", {
+        source,
         reason: "preference-enabled-before-a-run-has-saved-its-configuration",
         processId: process.pid,
       });
+    } else {
+      await persistGoogleChromeDmSchedule(profileId, {
+        enabled: true,
+        minMinutes,
+        maxMinutes,
+      });
+      if (!previousEnabled) {
+        await recordGoogleChromeDmScheduleAudit(profileId, "schedule-enabled", source, {
+          minMinutes,
+          maxMinutes,
+          hasSavedRunBody: true,
+        });
+      }
+      if (!getGoogleChromeDmScheduledAt() && !isGoogleChromeDmRunActive(profileId)) {
+        const savedBody = googleChromeDmRepeatBodies.get(profileId);
+        if (savedBody) {
+          await scheduleNextGoogleChromeDmRun(profileId, savedBody, {
+            source: "settings-sync-recovery",
+          });
+        }
+      }
     }
     res.json({
       ok: true,
@@ -6097,6 +6185,8 @@ export async function registerInstagramRoutes(
       schedule: getGoogleChromeDmScheduleDetails(),
     });
     let replyCommentsFailed = false;
+    let runFailed = false;
+    let manualRunSource = "facebook-outreach-play-button";
     try {
       if (!process.env.EB_IPC_PORT) {
         appendGoogleChromeDmDiagnostic(profileId, "run-route-rejected", {
@@ -6113,16 +6203,6 @@ export async function registerInstagramRoutes(
       }
       if (!isBackgroundScheduledRun) {
         const previousSchedule = getGoogleChromeDmScheduleDetails();
-        if (previousSchedule) {
-          appendGoogleChromeDmDiagnostic(profileId, "schedule-cancelled", {
-            reason: "manual-run-started-before-next-due-time",
-            runId,
-            previousSchedule,
-            processId: process.pid,
-          });
-        }
-        cancelGoogleChromeDmSchedule();
-        googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
         const enabled = body.scheduleEnabled === true;
         const minMinutes = Number(body.scheduleMinMinutes);
         const maxMinutes = Number(body.scheduleMaxMinutes);
@@ -6130,12 +6210,52 @@ export async function registerInstagramRoutes(
           minMinutes <= 0 || maxMinutes < minMinutes)) {
           throw new Error("Enter a valid minimum and maximum run interval");
         }
+        manualRunSource = parseScheduleSource(body.source, manualRunSource);
+        const previousSettings = googleChromeDmRepeatSettings.get(profileId);
+        cancelGoogleChromeDmSchedule();
         googleChromeDmRepeatSettings.set(profileId, {
           enabled,
           minMinutes: enabled ? minMinutes : 0,
           maxMinutes: enabled ? maxMinutes : 0,
         });
         googleChromeDmRepeatBodies.set(profileId, { ...body, _diagnosticRunId: runId });
+        await persistGoogleChromeDmSchedule(profileId, {
+          body: googleChromeDmRepeatBodies.get(profileId)!,
+          enabled,
+          minMinutes: enabled ? minMinutes : 0,
+          maxMinutes: enabled ? maxMinutes : 0,
+          nextRunAt: null,
+          runInProgress: true,
+        });
+        if (previousSchedule) {
+          await recordGoogleChromeDmScheduleAudit(
+            profileId,
+            enabled ? "schedule-replaced-by-manual-run" : "schedule-cancelled",
+            manualRunSource,
+            {
+              reason: enabled ? "manual-run-replaced-pending-timer" : "manual-run-repeat-setting-disabled",
+              runId,
+              previousSchedule,
+              nextExecutionEnabled: enabled,
+            },
+          );
+        } else if (previousSettings?.enabled && !enabled) {
+          await recordGoogleChromeDmScheduleAudit(
+            profileId,
+            "schedule-cancelled",
+            manualRunSource,
+            {
+              reason: "manual-run-repeat-setting-disabled",
+              runId,
+              nextExecutionEnabled: false,
+            },
+          );
+        } else {
+          await recordGoogleChromeDmScheduleAudit(profileId, "manual-run-started", manualRunSource, {
+            runId,
+            repeatEnabled: enabled,
+          });
+        }
       }
       const result = await executeGoogleChromeDmRequest(profileId, body, runId);
       const priorBody = googleChromeDmRepeatBodies.get(profileId) ?? body;
@@ -6236,8 +6356,19 @@ export async function registerInstagramRoutes(
       const message = err?.message ?? "Send DMs run failed";
       if (body.toolType === "reply-comments") {
         replyCommentsFailed = true;
-        cancelGoogleChromeDmSchedule();
-        googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
+      }
+      runFailed = true;
+      if (googleChromeDmRepeatSettings.get(profileId)?.enabled) {
+        await recordGoogleChromeDmScheduleAudit(profileId, "run-failed-schedule-kept", manualRunSource, {
+          runId,
+          trigger: isBackgroundScheduledRun ? "scheduled" : "manual",
+          reason: "execution-error-does-not-cancel-repeat",
+        }).catch(auditError => {
+          appendGoogleChromeDmDiagnostic(profileId, "schedule-audit-write-failed", {
+            source: manualRunSource,
+            errorMessage: String(auditError?.message ?? auditError).slice(0, 400),
+          }, "error");
+        });
       }
       console.error(`[googleChromeDm:${profileId}] run aborted: ${message}`);
       appendGoogleChromeDmDiagnostic(profileId, "run-route-error-response", {
@@ -6255,35 +6386,85 @@ export async function registerInstagramRoutes(
         : 500;
       res.status(status).json({ ok: false, error: message });
     } finally {
-      if (!isBackgroundScheduledRun && googleChromeDmRepeatSettings.get(profileId)?.enabled) {
-        scheduleNextGoogleChromeDmRun(
-          profileId,
-          googleChromeDmRepeatBodies.get(profileId) ?? body,
-        );
+      if (!isBackgroundScheduledRun) {
+        if (googleChromeDmRepeatSettings.get(profileId)?.enabled) {
+          await scheduleNextGoogleChromeDmRun(
+            profileId,
+            googleChromeDmRepeatBodies.get(profileId) ?? body,
+            { source: runFailed ? "manual-run-error" : "manual-run-completed" },
+          ).catch(async error => {
+            appendGoogleChromeDmDiagnostic(profileId, "schedule-rearm-failed", {
+              source: runFailed ? "manual-run-error" : "manual-run-completed",
+              runId,
+              errorMessage: String(error?.message ?? error).slice(0, 500),
+              processId: process.pid,
+            }, "error");
+            await recordGoogleChromeDmScheduleAudit(profileId, "schedule-rearm-failed", manualRunSource, {
+              runId,
+              reason: "schedule-could-not-be-rearmed",
+            }).catch(() => {});
+          });
+        } else {
+          await persistGoogleChromeDmSchedule(profileId, {
+            body: googleChromeDmRepeatBodies.get(profileId) ?? null,
+            enabled: false,
+            nextRunAt: null,
+            runInProgress: false,
+          }).catch(error => {
+            appendGoogleChromeDmDiagnostic(profileId, "schedule-final-state-persist-failed", {
+              runId,
+              errorMessage: String(error?.message ?? error).slice(0, 500),
+            }, "error");
+          });
+        }
       }
     }
   });
 
-  app.post("/api/browser/:profileId/send-dms/stop", (req, res): void => {
+  app.post("/api/browser/:profileId/send-dms/stop", async (req, res): Promise<void> => {
     const profileId = Number(req.params.profileId);
     if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
       res.status(404).json({ ok: false, error: "Send DMs is only available in the standalone Google Chrome browser" });
       return;
     }
+    const requestBody = (req.body ?? {}) as Record<string, unknown>;
+    const source = parseScheduleSource(requestBody.source, "stop-endpoint");
     const previousSchedule = getGoogleChromeDmScheduleDetails();
     appendGoogleChromeDmDiagnostic(profileId, "stop-route-requested", {
+      source,
       previousSchedule,
       activeRun: isGoogleChromeDmRunActive(profileId),
       processId: process.pid,
     }, "stop");
-    cancelGoogleChromeDmSchedule();
-    googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
     const stopped = stopGoogleChromeDmRun(profileId);
+    let persistenceError: string | null = null;
+    try {
+      await disableGoogleChromeDmSchedule(profileId, source, "stop-endpoint-called", {
+        previousSchedule,
+      });
+    } catch (error: any) {
+      persistenceError = String(error?.message ?? error).slice(0, 500);
+      appendGoogleChromeDmDiagnostic(profileId, "schedule-disable-persist-failed", {
+        source,
+        errorMessage: persistenceError,
+        processId: process.pid,
+      }, "error");
+    }
     appendGoogleChromeDmDiagnostic(profileId, "stop-route-completed", {
       stopped,
+      source,
+      schedulePersistenceSucceeded: persistenceError === null,
       activeAfterRequest: isGoogleChromeDmRunActive(profileId),
       processId: process.pid,
     }, "stop");
+    if (persistenceError) {
+      res.status(500).json({
+        ok: false,
+        stopped,
+        error: "The run was stopped, but the schedule cancellation could not be saved.",
+      });
+      return;
+    }
     res.json({ ok: true, stopped });
   });
 
@@ -9401,4 +9582,13 @@ If asked about something outside Aura Farming, say: "I can only help with Aura F
     } catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   });
 
+  try {
+    await restoreGoogleChromeDmSchedule(GOOGLE_CHROME_BROWSER_PROFILE_ID);
+  } catch (error: any) {
+    appendGoogleChromeDmDiagnostic(GOOGLE_CHROME_BROWSER_PROFILE_ID, "schedule-restore-failed", {
+      errorName: String(error?.name ?? "Error"),
+      errorMessage: String(error?.message ?? error).slice(0, 500),
+      processId: process.pid,
+    }, "error");
+  }
 }
