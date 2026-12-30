@@ -455,6 +455,7 @@ async function executeGoogleChromeReplyCommentsRequest(
       amount: body.amount,
       delayMinSeconds,
       delayMaxSeconds,
+      skipAlreadyMessaged: body.skipAlreadyMessaged === true,
       skipAlreadyReplied: body.skipAlreadyReplied !== false,
       continueWhereLeftOff: body.continueWhereLeftOff === true,
     });

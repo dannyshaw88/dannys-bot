@@ -365,10 +365,10 @@ export function inspectGoogleChromeReplyCommentsPage(
     return nodes.filter(node => {
       if (!visible(node) || node.matches?.("[contenteditable='true'],textarea") ||
           node.closest?.("[contenteditable='true'],textarea")) return false;
-      const exact = normalize(node.innerText || node.textContent);
-      if (exact !== expected) return false;
+      const text = normalize(node.innerText || node.textContent);
+      if (!text.includes(expected)) return false;
       return !Array.from(node.children || []).some((child: any) =>
-        normalize(child.innerText || child.textContent) === expected,
+        normalize(child.innerText || child.textContent).includes(expected),
       );
     }).length;
   };
@@ -960,6 +960,7 @@ export async function runGoogleChromeReplyComments(
         }
 
         handledComments.add(nextComment.commentKey);
+        log(`Reply to Comments: selected ${nextComment.name} as the next unhandled commenter.`);
         const authorKey = normalizeUrl(nextComment.profileUrl);
         const nameKey = normalizeIdentityName(nextComment.name);
         if (handledAuthors.has(authorKey)) {

@@ -1625,3 +1625,17 @@ mtime_ms = 1798629868443
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e643ca25-34e9-4c3c-9a55-1fcaa9512964/a7e57a6f-4765-4442-9b86-9156b7791153"
 storage_version_token = "1798629881041138"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "1_w8iTMh-fofLfTaj76XP"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-composer-hotpatch.zip"
+type = "unspecified"
+title = "Reply composer hot patch"
+description = "Windows API replacement bundle for the Reply to Comments composer fix."
+logical_id = "9b603944-04ba-4dd1-91f8-093a5e9acf45"
+content_hash = "sha256:b5722945f427760e844c5bd1ad9883b34479084013561bd3b410b565d4076a03"
+size = 2084784
+mtime_ms = 1798630355391
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/9b603944-04ba-4dd1-91f8-093a5e9acf45/e132cbee-bd87-4d5c-bd04-801d66526b16"
+storage_version_token = "1798630388967332"
+content_type = "application/octet-stream"

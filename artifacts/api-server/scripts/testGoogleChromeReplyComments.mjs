@@ -48,6 +48,11 @@ try {
         dialog.setAttribute("role", "dialog");
         dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
         dialog.innerHTML = "<h2>Author's Post</h2><button aria-label='Close'>×</button>";
+        const mainComposer = document.createElement("div");
+        mainComposer.setAttribute("contenteditable", "true");
+        mainComposer.setAttribute("role", "textbox");
+        mainComposer.setAttribute("aria-label", "Comment as Test User");
+        dialog.append(mainComposer);
         const names = post.dataset.post === "first"
           ? [{ name: "Saved Person", id: "11" }, { name: "New Person", id: "12" }]
           : [{ name: "New Person", id: "12" }];
@@ -65,16 +70,19 @@ try {
             editor.setAttribute("contenteditable", "true");
             editor.setAttribute("role", "textbox");
             editor.setAttribute("aria-label", "Write a reply");
+            editor.innerText = person.name;
+            const composer = document.createElement("div");
             const send = document.createElement("button");
             send.innerText = "Send";
             send.addEventListener("click", () => {
               const published = document.createElement("p");
               published.innerText = editor.innerText;
               row.append(published);
-              editor.remove();
-              send.remove();
+              composer.remove();
             });
-            row.append(editor, send);
+            composer.append(editor, send);
+            row.after(composer);
+            editor.focus();
           });
           row.append(author, reply);
           if (post.dataset.post === "first" && person.name === "New Person") {
@@ -93,16 +101,18 @@ try {
                 const editor = document.createElement("div");
                 editor.setAttribute("contenteditable", "true");
                 editor.setAttribute("role", "textbox");
+                editor.innerText = nestedAuthor.innerText;
+                const composer = document.createElement("div");
                 const send = document.createElement("button");
                 send.innerText = "Send";
                 send.addEventListener("click", () => {
                   const published = document.createElement("p");
                   published.innerText = editor.innerText;
                   nested.append(published);
-                  editor.remove();
-                  send.remove();
+                  composer.remove();
                 });
-                nested.append(editor, send);
+                composer.append(editor, send);
+                nested.after(composer);
                 editor.focus();
               });
               nested.append(nestedAuthor, nestedReply);
@@ -188,6 +198,11 @@ try {
         dialog.setAttribute("role", "dialog");
         dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
         dialog.innerHTML = "<h2>Unsent reply test Post</h2><button aria-label='Close'>×</button>";
+        const mainComposer = document.createElement("div");
+        mainComposer.setAttribute("contenteditable", "true");
+        mainComposer.setAttribute("role", "textbox");
+        mainComposer.setAttribute("aria-label", "Comment as Test User");
+        dialog.append(mainComposer);
         const row = document.createElement("div");
         row.setAttribute("role", "article");
         const author = document.createElement("a");
@@ -201,7 +216,10 @@ try {
           editor.setAttribute("contenteditable", "true");
           editor.setAttribute("role", "textbox");
           editor.setAttribute("aria-label", "Write a reply");
-          row.append(editor);
+          editor.innerText = author.innerText;
+          const composer = document.createElement("div");
+          composer.append(editor);
+          row.after(composer);
           editor.focus();
         });
         row.append(author, reply);
