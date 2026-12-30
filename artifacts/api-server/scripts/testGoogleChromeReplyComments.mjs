@@ -173,6 +173,78 @@ try {
     logs.filter(message => message.includes("one mouse-wheel scroll moved Group Posts to find more eligible posts")).length,
     "each confirmed feed-scroll log corresponds to exactly one wheel input",
   );
+
+  await page.setContent(`
+    <main>
+      <article role="article">
+        <a href="https://www.facebook.com/groups/321/permalink/999/">Unsent reply test post</a>
+        <button id="unsent-target">View more comments</button>
+      </article>
+    </main>
+    <script>
+      window.replyTriggerClicks = 0;
+      document.querySelector("#unsent-target").addEventListener("click", () => {
+        const dialog = document.createElement("section");
+        dialog.setAttribute("role", "dialog");
+        dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
+        dialog.innerHTML = "<h2>Unsent reply test Post</h2><button aria-label='Close'>×</button>";
+        const row = document.createElement("div");
+        row.setAttribute("role", "article");
+        const author = document.createElement("a");
+        author.href = "/profile.php?id=99";
+        author.innerText = "Unsent Reply Author";
+        const reply = document.createElement("button");
+        reply.innerText = "Reply";
+        reply.addEventListener("click", () => {
+          window.replyTriggerClicks++;
+          const editor = document.createElement("div");
+          editor.setAttribute("contenteditable", "true");
+          editor.setAttribute("role", "textbox");
+          editor.setAttribute("aria-label", "Write a reply");
+          row.append(editor);
+          editor.focus();
+        });
+        row.append(author, reply);
+        dialog.append(row);
+        document.body.append(dialog);
+      });
+    </script>
+  `);
+  let unsentReplyError;
+  try {
+    await runGoogleChromeReplyComments({
+      evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+      goto: async () => {},
+      url: () => "https://www.facebook.com/groups/321/",
+      keyboard: page.keyboard,
+      mouse: page.mouse,
+    }, {
+      sources: [{
+        type: "groupPosts",
+        name: "Group Posts",
+        url: "https://www.facebook.com/groups/321/",
+        messages: ["This must remain an unsent draft."],
+      }],
+      amount: 1,
+      delayMinSeconds: 0,
+      delayMaxSeconds: 0,
+      skipAlreadyReplied: false,
+      continueWhereLeftOff: false,
+      onLog: () => {},
+    });
+  } catch (error) {
+    unsentReplyError = error;
+  }
+  assert.ok(unsentReplyError instanceof Error, "a composer without a submit button fails explicitly");
+  assert.match(unsentReplyError.message, /did not expose a unique submit control/i,
+    "the actual submit-control failure remains visible");
+  assert.match(unsentReplyError.message, /cleanup also failed: Facebook still has an unsent reply draft/i,
+    "cleanup reports why it left the unsent draft open");
+  assert.equal(await page.evaluate(() => window.replyTriggerClicks), 1,
+    "the original Reply trigger is not clicked again as if it submitted the reply");
+  assert.notEqual(await page.$("[role='dialog']"), null,
+    "the post is left open instead of discarding an unsubmitted reply draft");
+
   console.log("Google Chrome Reply to Comments fixture passed.");
 } finally {
   await browser.close();

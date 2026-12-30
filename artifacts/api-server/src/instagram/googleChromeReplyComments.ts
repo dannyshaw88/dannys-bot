@@ -47,6 +47,8 @@ type ReplyPageResult = {
   author?: GoogleChromeRepliedAuthor;
   composerFound?: boolean;
   draftMatches?: boolean;
+  hasUnsentDraft?: boolean;
+  submitLabel?: string;
   beforeReplyCount?: number;
   sent?: boolean;
   wheelTargetFound?: boolean;
@@ -364,7 +366,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       return null;
     };
     return preferred("send") || preferred("send comment") ||
-      preferred("comment") || preferred("reply");
+      preferred("send reply") || preferred("comment") || preferred("post");
   };
   const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
   const prepareWheelTarget = (root: any, targetName: "feed" | "dialog", includeDocument = false) => {
@@ -541,15 +543,48 @@ export function inspectGoogleChromeReplyCommentsPage(
         return { pageUrl, dialogFound: true, composerFound: true, clicked: false, diagnostic: "The configured reply is not present in the selected comment composer." };
       }
       const submit = composerSubmitControl(row.row, editor);
-      if (!submit) return { pageUrl, dialogFound: true, composerFound: true, clicked: false, diagnostic: "The selected reply composer has no unique Send, Comment, or Reply submit control." };
+      if (!submit) {
+        const controls = buttonsIn(row.row)
+          .filter(button => visible(button))
+          .map(button => textOf(button))
+          .filter(Boolean)
+          .slice(0, 8);
+        return {
+          pageUrl,
+          dialogFound: true,
+          composerFound: true,
+          clicked: false,
+          diagnostic: `The selected reply composer has no unique Send, Send reply, Comment, or Post submit control. Visible row controls=${JSON.stringify(controls)}.`,
+        };
+      }
       submit.click();
-      return { pageUrl, dialogFound: true, composerFound: true, clicked: true };
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: true,
+        submitLabel: textOf(submit),
+      };
     }
     const expectedText = String(args.expectedText || "");
   }
   if (action === "close-comment-dialog") {
     const dialog = findCommentDialog();
     if (!dialog) return { pageUrl, dialogFound: false, closed: true };
+    const editors = allElements(
+      dialog,
+      "[contenteditable='true'][role='textbox'],textarea,[contenteditable='true']",
+    ).filter(visible);
+    const hasUnsentDraft = editors.some(editor => Boolean(editorText(editor)));
+    if (hasUnsentDraft) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        clicked: false,
+        hasUnsentDraft: true,
+        diagnostic: "A non-empty reply draft is still present; refusing to discard it.",
+      };
+    }
     const result = closeDialog(dialog);
     return { pageUrl, dialogFound: true, clicked: result.clicked };
   }
@@ -706,13 +741,19 @@ export async function runGoogleChromeReplyComments(
   };
   const closePostDialog = async (sourceUrl: string) => {
     let result = await evaluate("close-comment-dialog", { sourceUrl });
+    if (result.hasUnsentDraft) {
+      throw new Error(`Facebook still has an unsent reply draft; the post was left open to avoid discarding it (${sourceUrl}).`);
+    }
     if (result.dialogFound && !result.clicked) {
-      throw new Error(`Facebook's post dialog did not expose one visible X control (${sourceUrl}).`);
+      throw new Error(`Facebook's post dialog could not be safely closed: ${result.diagnostic || "no unique visible X control"} (${sourceUrl}).`);
     }
     const deadline = Date.now() + 5_000;
     while (result.dialogFound && Date.now() < deadline) {
       await wait(150);
       result = await evaluate("close-comment-dialog", { sourceUrl });
+      if (result.hasUnsentDraft) {
+        throw new Error(`Facebook still has an unsent reply draft; the post was left open to avoid discarding it (${sourceUrl}).`);
+      }
     }
     if (result.dialogFound) {
       throw new Error(`Facebook's post dialog remained open after its X control was clicked (${sourceUrl}).`);
@@ -805,6 +846,8 @@ export async function runGoogleChromeReplyComments(
       log(`Reply to Comments: opened a post through ${target.targetLabel || "its comment-expansion control"}.`);
       let commentScrollPasses = 0;
       let postExhausted = false;
+      let commentProcessingError: unknown = null;
+      let hasCommentProcessingError = false;
       try {
         await findDialog(source.url);
         const handledComments = new Set<string>();
@@ -916,6 +959,7 @@ export async function runGoogleChromeReplyComments(
           result.failed++;
           throw new Error(`Facebook did not expose a unique Reply control for ${nextComment.name}.`);
         }
+        log(`Reply to Comments: opened the reply composer for ${nextComment.name}.`);
         const beforeReplyCount = Number(clickedReply.beforeReplyCount || 0);
         await waitForEditor(source.url, nextComment.profileUrl, nextComment.commentKey);
         if (stopped()) break;
@@ -940,6 +984,7 @@ export async function runGoogleChromeReplyComments(
           result.failed++;
           throw new Error(`The reply text was not verified in ${nextComment.name}'s comment composer; nothing was submitted.`);
         }
+        log(`Reply to Comments: verified the unsent draft for ${nextComment.name}; submitting once.`);
         if (stopped()) break;
         const submitted = await evaluate("submit-reply", {
           sourceUrl: source.url,
@@ -949,8 +994,9 @@ export async function runGoogleChromeReplyComments(
         });
         if (!submitted.clicked) {
           result.failed++;
-          throw new Error(`Facebook did not expose a unique submit control for ${nextComment.name}'s reply.`);
+          throw new Error(`Facebook did not expose a unique submit control for ${nextComment.name}'s reply. ${submitted.diagnostic || ""}`.trim());
         }
+        log(`Reply to Comments: clicked the ${submitted.submitLabel || "reply"} submit control for ${nextComment.name}; checking for a published reply.`);
         const confirmation = await confirmReply(
           source.url,
           nextComment.profileUrl,
@@ -964,6 +1010,7 @@ export async function runGoogleChromeReplyComments(
             log(`Reply to Comments: stopped before Facebook confirmed ${nextComment.name}'s reply.`, "stop");
             break;
           }
+          result.failed++;
           throw new Error(`Facebook did not confirm the reply for ${nextComment.name}.`);
         }
         const author = {
@@ -987,9 +1034,26 @@ export async function runGoogleChromeReplyComments(
         if (commentScrollPasses >= 5000) {
           throw new Error(`The comment dialog for ${source.name} did not reach its end after 5,000 measured scrolls.`);
         }
+      } catch (error) {
+        commentProcessingError = error;
+        hasCommentProcessingError = true;
       } finally {
-        await closePostDialog(source.url);
+        try {
+          await closePostDialog(source.url);
+        } catch (cleanupError) {
+          if (hasCommentProcessingError) {
+            const processingMessage = commentProcessingError instanceof Error
+              ? commentProcessingError.message
+              : String(commentProcessingError);
+            const cleanupMessage = cleanupError instanceof Error
+              ? cleanupError.message
+              : String(cleanupError);
+            throw new Error(`${processingMessage}; cleanup also failed: ${cleanupMessage}`);
+          }
+          throw cleanupError;
+        }
       }
+      if (hasCommentProcessingError) throw commentProcessingError;
       if (postExhausted) {
         processedPosts.add(processedKey);
         result.processedUrls.push(processedKey);
