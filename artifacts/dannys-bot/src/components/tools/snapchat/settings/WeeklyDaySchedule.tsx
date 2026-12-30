@@ -10,14 +10,16 @@ const WEEKDAY_OPTIONS = [
 
 type WeeklyDayScheduleProps = {
   daysOfWeek: number[];
+  randomizeDays: boolean;
   disabled: boolean;
   testId: string;
   className?: string;
-  onChange: (patch: { daysOfWeek: number[] }) => void;
+  onChange: (patch: { daysOfWeek?: number[]; randomizeDays?: boolean }) => void;
 };
 
 export function WeeklyDaySchedule({
   daysOfWeek,
+  randomizeDays,
   disabled,
   testId,
   className,
@@ -29,6 +31,7 @@ export function WeeklyDaySchedule({
   const selectedDays = new Set(
     safeDaysOfWeek.filter(day => Number.isInteger(day) && day >= 0 && day <= 6),
   );
+  const selectedDayCount = selectedDays.size;
 
   const toggleDay = (day: number, checked: boolean) => {
     const next = new Set(selectedDays);
@@ -67,6 +70,26 @@ export function WeeklyDaySchedule({
           {short}
         </label>
       ))}
+      <label
+        className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2 text-[10px] text-muted-foreground cursor-pointer select-none"
+        title="Choose a different set of days each PC-local week. The number of checked day boxes sets how many days are chosen."
+      >
+        <input
+          type="checkbox"
+          checked={randomizeDays === true}
+          onChange={event => onChange({ randomizeDays: event.target.checked })}
+          disabled={disabled}
+          className="h-[15px] w-[15px] accent-primary"
+          aria-label="Randomiser"
+          data-testid={`${testId}-randomiser`}
+        />
+        Randomiser
+      </label>
+      {randomizeDays && (
+        <span className="w-full text-[9px] text-muted-foreground">
+          Chooses {selectedDayCount} day{selectedDayCount === 1 ? "" : "s"} each PC-local week.
+        </span>
+      )}
     </div>
   );
 }

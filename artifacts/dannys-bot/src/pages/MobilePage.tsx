@@ -6533,7 +6533,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "uploadSnap", label: "Upload a Snap", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
@@ -6546,7 +6546,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "uploadVideo", label: "Upload a Video", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "directory", label: "Directory", fields: ["directoryPath"] },
@@ -6559,7 +6559,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "massSnap", label: "Mass Snap", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Amount", fields: ["min", "max"] },
     { key: "maxMassSnaps", label: "Max Mass Snaps / Day", fields: ["maxMassSnapsEnabled", "maxMassSnapsMin", "maxMassSnapsMax"] },
@@ -6570,7 +6570,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "addFriends", label: "Add Friends", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Count", fields: ["min", "max"] },
     { key: "splitAdds", label: "Split Adds", fields: ["splitAdds"] },
@@ -6591,7 +6591,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "viewStories", label: "View Spotlights", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Swipes", fields: ["min", "max"] },
     { key: "likePercent", label: "Like %", fields: ["likePercentMin", "likePercentMax"] },
@@ -6599,14 +6599,14 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "viewSnaps", label: "View Snaps", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Snaps", fields: ["min", "max"] },
     { key: "watchSeconds", label: "Watch time (s)", fields: ["watchSecondsMin", "watchSecondsMax"] },
   ] },
   { key: "viewDiscover", label: "View Discover", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Items", fields: ["min", "max"] },
     { key: "likePercent", label: "Like %", fields: ["likePercentMin", "likePercentMax"] },
@@ -6614,7 +6614,7 @@ const SNAPCHAT_COPY_OPTIONS = [
   ] },
   { key: "replyUnreadChats", label: "Reply to Unread Chats", settings: [
     { key: "enabled", label: "Enabled", fields: ["enabled"] },
-    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek"] },
+    { key: "weeklySchedule", label: "Weekly schedule", fields: ["daysOfWeek", "randomizeDays"] },
     { key: "chance", label: "Chance %", fields: ["activatePctMin", "activatePctMax"] },
     { key: "amount", label: "Count", fields: ["min", "max"] },
     { key: "replyToEverything", label: "Reply to everything", fields: ["replyToEverything"] },

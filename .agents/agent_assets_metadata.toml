@@ -1597,3 +1597,17 @@ mtime_ms = 1798541851491
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a9efa946-0ad3-40c5-9863-91de642f4991/5c1123ac-e4fd-4575-9c46-33a2dfdfe252"
 storage_version_token = "1798541856844521"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "gI_GZtUAH-f1UMSwfXNgd"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-wheel-hotpatch.zip"
+type = "unspecified"
+title = "Aura Farming v1.2.691 Reply Scrolling Hot Patch"
+description = "Contains the replacement API bundle index.mjs for the installed desktop app."
+logical_id = "178b794f-edfe-4059-bda5-a34f3daf8c85"
+content_hash = "sha256:5b0240168649d32450b72b7728699105398c986f518448861c6467376c20ae32"
+size = 2111120
+mtime_ms = 1798628545859
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/178b794f-edfe-4059-bda5-a34f3daf8c85/8e180187-e49b-4d69-ae74-e800421fab49"
+storage_version_token = "1798628556136283"
+content_type = "application/octet-stream"

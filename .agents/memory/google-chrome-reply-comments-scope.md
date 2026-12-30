@@ -8,3 +8,9 @@ Reply to Comments execution is explicitly authorized. Keep its source settings a
 **Why:** The user first deferred execution, then explicitly requested the working automation. Facebook comment rows can change their rendered text after a reply, so the live row needs a stable marker for the remainder of that post scan.
 
 **How to apply:** Only open posts with “View more comments” or “View more answers”; reply to visible comments and expand their “View N replies” threads. Persist confirmed profile identities immediately, close the post dialog, and leave the Send DMs scanner unchanged.
+
+For Group Posts discovery and open comment views, scroll with one native browser mouse-wheel event per step and verify the resulting scroll offset. Never set `scrollTop` directly as a substitute for wheel input.
+
+**Why:** A real run logged repeated feed-scroll progress while the Facebook page did not visibly move; direct DOM scroll mutation did not trigger the page's native feed scrolling.
+
+**How to apply:** Move the pointer into the selected visible scroll region, send one wheel event with a small viewport-relative delta, then confirm that the feed or comment container moved before logging a successful scroll.

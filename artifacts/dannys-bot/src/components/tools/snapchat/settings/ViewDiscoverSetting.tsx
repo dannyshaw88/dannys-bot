@@ -22,6 +22,7 @@ export function ViewDiscoverSetting({ value, loading, onUpdate }: ViewDiscoverSe
       childrenChevron={
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
           disabled={loading}
           testId="view-discover"
           className="ml-0"

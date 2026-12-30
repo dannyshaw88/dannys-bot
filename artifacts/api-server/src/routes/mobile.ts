@@ -4838,8 +4838,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
             mergedTools.uploadVideo = { ...mergedTools.uploadVideo, directoryPath: assignedPath };
           }
         }
-        // Copy checked weekdays exactly. Clear the legacy randomizer flag so
-        // copied slots cannot retain the old rotating-weekday behavior.
+        // Preserve randomized weekly schedules when copying Snapchat settings.
         if (body.trustScoreCopy === true) {
           const targetSlotIdentity = accountSlotId(serial, slotIdx, requestedSlotId);
           for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
@@ -4848,6 +4847,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
               !copiedTool ||
               typeof copiedTool !== "object" ||
               Array.isArray(copiedTool) ||
+              copiedTool.randomizeDays !== true ||
               !Array.isArray(copiedTool.daysOfWeek)
             ) continue;
             const copiedSchedule = getSnapchatCopySchedule(
@@ -4860,7 +4860,7 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
                 ? mergedTools[toolKey]
                 : {}),
               daysOfWeek: copiedSchedule.daysOfWeek,
-              randomizeDays: false,
+              randomizeDays: copiedSchedule.randomizeDays === true,
             };
           }
         }

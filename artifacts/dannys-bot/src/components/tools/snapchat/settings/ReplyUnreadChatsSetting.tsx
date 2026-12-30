@@ -31,6 +31,7 @@ export function ReplyUnreadChatsSetting({
       childrenChevron={
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
           disabled={loading}
           testId="reply-unread-chats"
           className="ml-0"

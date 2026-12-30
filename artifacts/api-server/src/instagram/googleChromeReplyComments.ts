@@ -22,8 +22,10 @@ type ReplyPageAction =
   | "submit-reply"
   | "inspect-reply-confirmation"
   | "close-comment-dialog"
-  | "scroll-feed"
-  | "scroll-comment-dialog";
+  | "prepare-feed-wheel"
+  | "measure-feed-wheel"
+  | "prepare-dialog-wheel"
+  | "measure-dialog-wheel";
 
 type ReplyPageResult = {
   pageUrl: string;
@@ -47,9 +49,15 @@ type ReplyPageResult = {
   draftMatches?: boolean;
   beforeReplyCount?: number;
   sent?: boolean;
+  wheelTargetFound?: boolean;
   scrolled?: boolean;
+  canScroll?: boolean;
   top?: number;
   maxTop?: number;
+  x?: number;
+  y?: number;
+  deltaY?: number;
+  beforeWindowTop?: number;
   diagnostic?: string;
 };
 
@@ -67,6 +75,8 @@ export function inspectGoogleChromeReplyCommentsPage(
     commentKey?: string;
     expectedText?: string;
     beforeReplyCount?: number;
+    top?: number;
+    beforeWindowTop?: number;
   } = {},
 ): ReplyPageResult {
   const doc = (globalThis as any).document;
@@ -270,6 +280,8 @@ export function inspectGoogleChromeReplyCommentsPage(
       replyButton: any;
       author: GoogleChromeRepliedAuthor;
       commentKey: string;
+      hasMoreReplies?: boolean;
+      threadExpanded?: boolean;
     }> = [];
     for (const replyButton of buttonsIn(dialog).filter(isExactReplyControl)) {
       let ancestor = replyButton.parentElement;
@@ -354,25 +366,70 @@ export function inspectGoogleChromeReplyCommentsPage(
     return preferred("send") || preferred("send comment") ||
       preferred("comment") || preferred("reply");
   };
-  const scrollWithin = (root: any) => {
-    const elements = [root, ...allElements(root, "*")].filter(element =>
+  const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
+  const prepareWheelTarget = (root: any, targetName: "feed" | "dialog", includeDocument = false) => {
+    const candidates = [...new Set([
+      root,
+      ...allElements(root, "*"),
+      ...(includeDocument ? [doc.scrollingElement, doc.documentElement, doc.body] : []),
+    ])].filter(element =>
+      element && visible(element) &&
       Number(element.scrollHeight) > Number(element.clientHeight) + 3,
     );
-    elements.sort((a, b) =>
+    candidates.sort((a, b) =>
       (Number(b.scrollHeight) - Number(b.clientHeight)) -
       (Number(a.scrollHeight) - Number(a.clientHeight)),
     );
-    const element = elements[0];
-    if (!element) return { scrolled: false, top: 0, maxTop: 0 };
-    const before = Number(element.scrollTop || 0);
+    const element = candidates[0];
+    if (!element) return { pageUrl, wheelTargetFound: false, scrolled: false };
+    for (const previous of allElements(doc, "[data-aura-reply-wheel-target]")) {
+      previous.removeAttribute?.("data-aura-reply-wheel-target");
+    }
+    element.setAttribute?.("data-aura-reply-wheel-target", targetName);
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(0, Number(rect.left));
+    const right = Math.min(Number(win.innerWidth || doc.documentElement?.clientWidth || 0), Number(rect.right));
+    const top = Math.max(0, Number(rect.top));
+    const bottom = Math.min(Number(win.innerHeight || doc.documentElement?.clientHeight || 0), Number(rect.bottom));
+    const x = Math.max(1, Math.floor((left + right) / 2));
+    const y = Math.max(1, Math.floor((top + bottom) / 2));
+    const beforeTop = Number(element.scrollTop ?? win.scrollY ?? 0);
     const maxTop = Math.max(0, Number(element.scrollHeight) - Number(element.clientHeight));
-    const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(element.clientHeight) * 0.25)));
-    if (next <= before + 2) return { scrolled: false, top: before, maxTop };
-    element.scrollTop = next;
-    try { element.dispatchEvent(new Event("scroll", { bubbles: true })); } catch {}
-    return { scrolled: Number(element.scrollTop) > before + 2, top: Number(element.scrollTop), maxTop };
+    const visibleHeight = Math.min(
+      Number(element.clientHeight || win.innerHeight || 0),
+      Number(win.innerHeight || element.clientHeight || 0),
+    );
+    const wheelAmount = Math.max(120, Math.floor(visibleHeight * 0.25));
+    const deltaY = Math.min(wheelAmount, Math.max(0, maxTop - beforeTop));
+    return {
+      pageUrl,
+      wheelTargetFound: right > left && bottom > top,
+      canScroll: deltaY > 0,
+      scrolled: false,
+      x,
+      y,
+      deltaY,
+      top: beforeTop,
+      maxTop,
+      beforeWindowTop: Number(win.scrollY || 0),
+    };
   };
-  const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
+  const measureWheelTarget = (targetName: "feed" | "dialog", args: { top?: number; beforeWindowTop?: number }) => {
+    const element = doc.querySelector?.(`[data-aura-reply-wheel-target="${targetName}"]`);
+    const afterTop = Number(element?.scrollTop ?? win.scrollY ?? 0);
+    const afterWindowTop = Number(win.scrollY || 0);
+    const scrolled = afterTop > Number(args.top || 0) + 2 ||
+      (targetName === "feed" && afterWindowTop > Number(args.beforeWindowTop || 0) + 2);
+    return {
+      pageUrl,
+      wheelTargetFound: Boolean(element),
+      scrolled,
+      top: afterTop,
+      maxTop: element
+        ? Math.max(0, Number(element.scrollHeight) - Number(element.clientHeight))
+        : 0,
+    };
+  };
   const closeDialog = (dialog: any) => {
     const closes = buttonsIn(dialog).filter(isCloseControl);
     if (closes.length !== 1) return { clicked: false };
@@ -496,29 +553,19 @@ export function inspectGoogleChromeReplyCommentsPage(
     const result = closeDialog(dialog);
     return { pageUrl, dialogFound: true, clicked: result.clicked };
   }
-  if (action === "scroll-comment-dialog") {
+  if (action === "prepare-dialog-wheel") {
     const dialog = findCommentDialog();
     if (!dialog) return { pageUrl, dialogFound: false, scrolled: false };
-    return { pageUrl, dialogFound: true, ...scrollWithin(dialog) };
+    return { ...prepareWheelTarget(dialog, "dialog"), dialogFound: true };
   }
-  if (action === "scroll-feed") {
-    const scrollable = [mainRoot, ...allElements(mainRoot, "*")].filter(element =>
-      Number(element.scrollHeight) > Number(element.clientHeight) + 3,
-    );
-    scrollable.sort((a, b) =>
-      (Number(b.scrollHeight) - Number(b.clientHeight)) -
-      (Number(a.scrollHeight) - Number(a.clientHeight)),
-    );
-    const element = scrollable[0] ?? doc.scrollingElement ?? doc.documentElement;
-    const before = Number(element?.scrollTop ?? win.scrollY ?? 0);
-    const maxTop = Math.max(0, Number(element?.scrollHeight || 0) - Number(element?.clientHeight || win.innerHeight || 0));
-    const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(element?.clientHeight || win.innerHeight || 0) * 0.25)));
-    if (element && next > before + 2) {
-      element.scrollTop = next;
-      try { element.dispatchEvent(new Event("scroll", { bubbles: true })); } catch {}
-    }
-    const after = Number(element?.scrollTop ?? win.scrollY ?? 0);
-    return { pageUrl, scrolled: after > before + 2, top: after, maxTop };
+  if (action === "measure-dialog-wheel") {
+    return { ...measureWheelTarget("dialog", args), dialogFound: Boolean(findCommentDialog()) };
+  }
+  if (action === "prepare-feed-wheel") {
+    return prepareWheelTarget(mainRoot, "feed", true);
+  }
+  if (action === "measure-feed-wheel") {
+    return measureWheelTarget("feed", args);
   }
   return empty;
 }
@@ -542,6 +589,10 @@ export async function runGoogleChromeReplyComments(
     goto?: (url: string, options?: any) => Promise<unknown>;
     url?: () => string;
     keyboard?: { type: (text: string, options?: any) => Promise<void> };
+    mouse?: {
+      move: (x: number, y: number) => Promise<unknown>;
+      wheel: (options: { deltaX?: number; deltaY?: number }) => Promise<unknown>;
+    };
   },
   options: {
     sources: GoogleChromeReplyCommentSource[];
@@ -670,6 +721,9 @@ export async function runGoogleChromeReplyComments(
 
   if (!sources.length) throw new Error("Enable at least one Reply to Comments source.");
   if (!page.keyboard?.type) throw new Error("The Google Chrome page does not support typing replies.");
+  if (!page.mouse?.move || !page.mouse?.wheel) {
+    throw new Error("The Google Chrome page does not support mouse-wheel scrolling.");
+  }
   const startingIndex = options.continueWhereLeftOff
     ? Math.max(0, Math.min(sources.length - 1, result.nextIndex))
     : 0;
@@ -706,16 +760,29 @@ export async function runGoogleChromeReplyComments(
         processedPostKeys: [...processedPosts],
       });
       if (!target.postFound || !target.postKey) {
-        const movement = await evaluate("scroll-feed", { sourceUrl: source.url });
+        const wheelTarget = await evaluate("prepare-feed-wheel", { sourceUrl: source.url });
+        let movement: ReplyPageResult = { pageUrl: source.url, scrolled: false };
+        if (wheelTarget.wheelTargetFound && wheelTarget.canScroll) {
+          await page.mouse.move(Number(wheelTarget.x), Number(wheelTarget.y));
+          await page.mouse.wheel({ deltaX: 0, deltaY: Number(wheelTarget.deltaY) });
+          await wait(120);
+          movement = await evaluate("measure-feed-wheel", {
+            top: wheelTarget.top,
+            beforeWindowTop: wheelTarget.beforeWindowTop,
+          });
+        }
         result.scrollPasses++;
         feedScrollPasses++;
         if (movement.scrolled) {
           noMovementPasses = 0;
-          log(`Reply to Comments: scrolled ${source.name} to find more eligible posts (${feedScrollPasses}).`);
+          log(`Reply to Comments: one mouse-wheel scroll moved ${source.name} to find more eligible posts (${feedScrollPasses}, ${wheelTarget.deltaY}px).`);
           await wait(450);
           continue;
         }
         noMovementPasses++;
+        if (noMovementPasses >= 2 && wheelTarget.wheelTargetFound && wheelTarget.canScroll) {
+          throw new Error(`Facebook's ${source.name} feed did not move after a mouse-wheel scroll; stopping instead of reporting that no eligible posts exist.`);
+        }
         if (noMovementPasses < 2) {
           await wait(700);
           continue;
@@ -766,8 +833,21 @@ export async function runGoogleChromeReplyComments(
             }
             log(`Reply to Comments: could not expand additional replies under ${replyThread.name}; continuing with visible comments.`, "fail");
           }
-          const movement = await evaluate("scroll-comment-dialog", { sourceUrl: source.url });
+          const wheelTarget = await evaluate("prepare-dialog-wheel", { sourceUrl: source.url });
+          let movement: ReplyPageResult = { pageUrl: source.url, scrolled: false };
+          if (wheelTarget.wheelTargetFound && wheelTarget.canScroll) {
+            await page.mouse.move(Number(wheelTarget.x), Number(wheelTarget.y));
+            await page.mouse.wheel({ deltaX: 0, deltaY: Number(wheelTarget.deltaY) });
+            await wait(120);
+            movement = await evaluate("measure-dialog-wheel", {
+              top: wheelTarget.top,
+              beforeWindowTop: wheelTarget.beforeWindowTop,
+            });
+          }
           if (!movement.scrolled) {
+            if (wheelTarget.wheelTargetFound && wheelTarget.canScroll) {
+              throw new Error(`Facebook's comment view did not move after a mouse-wheel scroll (${source.name}).`);
+            }
             await wait(600);
             const refreshed = await evaluate("inspect-comment-dialog", { sourceUrl: source.url });
             const newlyRendered = (refreshed.commentRows ?? []).some(row =>
@@ -778,7 +858,7 @@ export async function runGoogleChromeReplyComments(
             break;
           }
           commentScrollPasses++;
-          log(`Reply to Comments: scrolled the open post to expose more Reply controls (${commentScrollPasses}).`);
+          log(`Reply to Comments: one mouse-wheel scroll moved the open post to expose more Reply controls (${commentScrollPasses}, ${wheelTarget.deltaY}px).`);
           await wait(400);
           continue;
         }

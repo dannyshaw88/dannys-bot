@@ -33,6 +33,7 @@ export function UploadSnapSetting({ value, loading, phoneSerial, slotIdx, onUpda
         <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
           <WeeklyDaySchedule
             daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
             disabled={loading}
             testId="upload-snap"
             onChange={onUpdate}

@@ -67,48 +67,60 @@ try {
   assert.equal(isSnapchatToolScheduledToday(fixedDays, "addFriends", "slot-a", sunday), false);
 
   const randomized = { daysOfWeek: [1, 3, 5], randomizeDays: true };
-  assert.deepEqual(
-    getWeeklyScheduledDays(randomized, "massSnap", "slot-a", monday),
-    [1, 3, 5],
-    "legacy Randomiser settings do not replace checked weekdays",
-  );
+  const nextMonday = new Date(2026, 10, 23, 12);
   const copiedSlotSettings = {
     daysOfWeek: [...randomized.daysOfWeek],
     randomizeDays: randomized.randomizeDays,
   };
+  for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
+    const thisWeek = getWeeklyScheduledDays(randomized, toolKey, "slot-a", monday);
+    const sameWeek = getWeeklyScheduledDays(randomized, toolKey, "slot-a", wednesday);
+    const followingWeek = getWeeklyScheduledDays(randomized, toolKey, "slot-a", nextMonday);
+    assert.equal(thisWeek.length, 3, `${toolKey} selects the configured number of days`);
+    assert.deepEqual(sameWeek, thisWeek, `${toolKey} keeps one stable schedule during the week`);
+    assert.notDeepEqual(
+      followingWeek,
+      thisWeek,
+      `${toolKey} does not repeat the same days in consecutive weeks`,
+    );
+    const copied = getSnapchatCopySchedule(randomized, toolKey, `copied-${toolKey}`, monday);
+    assert.equal(copied.daysOfWeek.length, 3, `${toolKey} copy preserves the selected day count`);
+    assert.equal(copied.randomizeDays, true, `${toolKey} copy preserves the weekly randomizer`);
+    assert.deepEqual(
+      copied.daysOfWeek,
+      getWeeklyScheduledDays(randomized, toolKey, `copied-${toolKey}`, monday),
+    );
+  }
+
   const copiedSlotA = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-a", monday);
   const copiedSlotB = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-b", monday);
-  assert.deepEqual(copiedSlotA.daysOfWeek, [1, 3, 5], "copying preserves the exact checked weekdays");
-  assert.deepEqual(copiedSlotB.daysOfWeek, [1, 3, 5], "every destination slot receives the same checked weekdays");
-  assert.equal(copiedSlotA.randomizeDays, false, "copying clears the legacy randomizer flag");
-  assert.equal(copiedSlotB.randomizeDays, false, "copying clears the legacy randomizer flag");
+  assert.equal(copiedSlotA.randomizeDays, true);
+  assert.equal(copiedSlotB.randomizeDays, true);
   assert.deepEqual(copiedSlotSettings.daysOfWeek, randomized.daysOfWeek,
     "copying a schedule does not change the source slot's checked weekdays");
 
   for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
-    const slotDays = getWeeklyScheduledDays(randomized, toolKey, "slot-a", monday);
-    assert.deepEqual(slotDays, randomized.daysOfWeek, `${toolKey} executes on the exact checked weekdays`);
-    assert.deepEqual(
-      getWeeklyScheduledDays(randomized, toolKey, "slot-a", sunday),
-      randomized.daysOfWeek,
-      `${toolKey} keeps the same checked weekdays every week`,
-    );
-    const copied = getSnapchatCopySchedule(randomized, toolKey, `copied-${toolKey}`, monday);
-    assert.deepEqual(copied.daysOfWeek, randomized.daysOfWeek, `${toolKey} copies the exact checked weekdays`);
-    assert.equal(copied.randomizeDays, false, `${toolKey} copy clears the legacy randomizer`);
+    for (let dayCount = 1; dayCount <= 6; dayCount++) {
+      const varyingCount = { daysOfWeek: Array.from({ length: dayCount }, (_, index) => index), randomizeDays: true };
+      const thisWeek = getWeeklyScheduledDays(varyingCount, toolKey, "slot-a", monday);
+      const followingWeek = getWeeklyScheduledDays(varyingCount, toolKey, "slot-a", nextMonday);
+      assert.equal(thisWeek.length, dayCount);
+      assert.notDeepEqual(followingWeek, thisWeek,
+        `${toolKey} count ${dayCount} never repeats adjacent weekly schedules`);
+    }
   }
 
   assert.deepEqual(
     getWeeklyScheduledDays({ daysOfWeek: [], randomizeDays: true }, "addFriends", "slot-a", monday),
     [],
-    "zero checked days schedules no runs, even with Randomiser on",
+    "zero selected days schedules no runs, even with Randomiser on",
   );
   assert.deepEqual(
     getWeeklyScheduledDays({ daysOfWeek: [0, 1, 2, 3, 4, 5, 6], randomizeDays: true }, "addFriends", "slot-a", monday),
     [0, 1, 2, 3, 4, 5, 6],
     "all seven checked days schedules every weekday",
   );
-  console.log("PASS: all active Snapchat tools use exact checked weekdays, ignore legacy randomizer flags, and copy schedules without rotating days.");
+  console.log("PASS: all Snapchat tools keep stable, randomized weekday selections per week and preserve them through Copy Settings.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }

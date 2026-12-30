@@ -277,6 +277,7 @@ export function AddFriendsSetting({
           <div className="ml-[163px] flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <WeeklyDaySchedule
               daysOfWeek={value.daysOfWeek}
+              randomizeDays={value.randomizeDays}
               disabled={loading}
               testId="add-friends"
               className="ml-0"

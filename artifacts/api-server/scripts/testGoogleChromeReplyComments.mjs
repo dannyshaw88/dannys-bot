@@ -21,11 +21,16 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 900 });
   await page.setContent(`
+    <script>
+      window.wheelCount = 0;
+      window.addEventListener("wheel", () => { window.wheelCount++; });
+    </script>
     <main>
       <article role="article" data-post="first">
         <a href="https://www.facebook.com/groups/321/permalink/543/">First post</a>
         <button id="first-target">View more comments</button>
       </article>
+      <div aria-hidden="true" style="height: 1200px"></div>
       <article role="article" data-post="second">
         <a href="https://www.facebook.com/groups/321/permalink/544/">Second post</a>
         <button id="second-target">View more answers</button>
@@ -41,6 +46,7 @@ try {
       const addDialog = post => {
         const dialog = document.createElement("section");
         dialog.setAttribute("role", "dialog");
+        dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
         dialog.innerHTML = "<h2>Author's Post</h2><button aria-label='Close'>×</button>";
         const names = post.dataset.post === "first"
           ? [{ name: "Saved Person", id: "11" }, { name: "New Person", id: "12" }]
@@ -120,29 +126,38 @@ try {
     </script>
   `);
   const replied = [];
-  const result = await runGoogleChromeReplyComments({
-    evaluate: (fn, action, args) => page.evaluate(fn, action, args),
-    goto: async () => {},
-    url: () => "https://www.facebook.com/groups/321/",
-    keyboard: page.keyboard,
-  }, {
-    sources: [{
-      type: "groupPosts",
-      name: "Group Posts",
-      url: "https://www.facebook.com/groups/321/",
-      messages: ["Thanks for sharing this."],
-    }],
-    amount: 5,
-    delayMinSeconds: 0,
-    delayMaxSeconds: 0,
-    skipAlreadyReplied: true,
-    alreadyRepliedAuthors: [{
-      name: "Saved Person",
-      profileUrl: "https://www.facebook.com/profile.php?id=11",
-    }],
-    continueWhereLeftOff: true,
-    onReplied: author => replied.push(author),
-  });
+  const logs = [];
+  let result;
+  try {
+    result = await runGoogleChromeReplyComments({
+      evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+      goto: async () => {},
+      url: () => "https://www.facebook.com/groups/321/",
+      keyboard: page.keyboard,
+      mouse: page.mouse,
+    }, {
+      sources: [{
+        type: "groupPosts",
+        name: "Group Posts",
+        url: "https://www.facebook.com/groups/321/",
+        messages: ["Thanks for sharing this."],
+      }],
+      amount: 5,
+      delayMinSeconds: 0,
+      delayMaxSeconds: 0,
+      skipAlreadyReplied: true,
+      alreadyRepliedAuthors: [{
+        name: "Saved Person",
+        profileUrl: "https://www.facebook.com/profile.php?id=11",
+      }],
+      continueWhereLeftOff: true,
+      onReplied: author => replied.push(author),
+      onLog: message => logs.push(message),
+    });
+  } catch (error) {
+    console.error(logs.join("\n"));
+    throw error;
+  }
 
   assert.equal(result.sent, 2, "the new commenter and their expanded reply should receive a reply");
   assert.equal(result.skipped, 2, "saved history and the duplicate author on the next post should both be skipped");
@@ -150,6 +165,14 @@ try {
   assert.deepEqual(await page.evaluate(() => window.openedPosts), ["first", "second"], "only posts with a View more control open");
   assert.equal(await page.$("[role='dialog']"), null, "the post dialog closes after comment processing");
   assert.equal(result.processedUrls.length, 2, "fully exhausted eligible posts are checkpointed");
+  assert.ok(result.scrollPasses > 0, "the feed is scrolled to reach a post below the initial viewport");
+  const wheelCount = await page.evaluate(() => window.wheelCount);
+  assert.ok(wheelCount > 0, "feed scrolling dispatches native mouse-wheel input");
+  assert.equal(
+    wheelCount,
+    logs.filter(message => message.includes("one mouse-wheel scroll moved Group Posts to find more eligible posts")).length,
+    "each confirmed feed-scroll log corresponds to exactly one wheel input",
+  );
   console.log("Google Chrome Reply to Comments fixture passed.");
 } finally {
   await browser.close();

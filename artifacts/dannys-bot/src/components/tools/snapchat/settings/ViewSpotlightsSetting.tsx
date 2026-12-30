@@ -22,6 +22,7 @@ export function ViewSpotlightsSetting({ value, loading, onUpdate }: ViewSpotligh
       childrenChevron={
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
+          randomizeDays={value.randomizeDays}
           disabled={loading}
           testId="view-spotlights"
           className="ml-0"

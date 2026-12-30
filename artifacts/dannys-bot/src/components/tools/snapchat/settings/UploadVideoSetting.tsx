@@ -39,6 +39,7 @@ export function UploadVideoSetting({
         <div id={advancedOptionsId} hidden={!showAdvancedOptions} className="space-y-3">
           <WeeklyDaySchedule
             daysOfWeek={value.daysOfWeek}
+            randomizeDays={value.randomizeDays}
             disabled={loading}
             testId="upload-video"
             onChange={onUpdate}
