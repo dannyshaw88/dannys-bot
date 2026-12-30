@@ -42,6 +42,7 @@ try {
     </main>
     <script>
       window.openedPosts = [];
+      window.replySendClicks = 0;
       const postText = post => post.dataset.post === "first" ? "First post" : "Second post";
       const addDialog = post => {
         const dialog = document.createElement("section");
@@ -72,15 +73,22 @@ try {
             editor.setAttribute("aria-label", "Write a reply");
             editor.innerText = person.name;
             const composer = document.createElement("div");
-            const send = document.createElement("button");
-            send.innerText = "Send";
+            const emoji = document.createElement("button");
+            emoji.setAttribute("aria-label", "Emoji");
+            emoji.style.cssText = "width:24px;height:24px;color:#65676b";
+            const send = document.createElement("div");
+            send.setAttribute("role", "button");
+            send.setAttribute("tabindex", "0");
+            send.style.cssText = "width:24px;height:24px;color:#0866ff";
+            send.innerHTML = "<svg width='20' height='20' viewBox='0 0 20 20'><path d='M2 10L18 2L13 18L9 12Z' fill='currentColor'></path></svg>";
             send.addEventListener("click", () => {
+              window.replySendClicks++;
               const published = document.createElement("p");
               published.innerText = editor.innerText;
               row.append(published);
               composer.remove();
             });
-            composer.append(editor, send);
+            composer.append(editor, emoji, send);
             row.after(composer);
             editor.focus();
           });
@@ -103,15 +111,22 @@ try {
                 editor.setAttribute("role", "textbox");
                 editor.innerText = nestedAuthor.innerText;
                 const composer = document.createElement("div");
-                const send = document.createElement("button");
-                send.innerText = "Send";
+                const emoji = document.createElement("button");
+                emoji.setAttribute("aria-label", "Emoji");
+                emoji.style.cssText = "width:24px;height:24px;color:#65676b";
+                const send = document.createElement("div");
+                send.setAttribute("role", "button");
+                send.setAttribute("tabindex", "0");
+                send.style.cssText = "width:24px;height:24px;color:#0866ff";
+                send.innerHTML = "<svg width='20' height='20' viewBox='0 0 20 20'><path d='M2 10L18 2L13 18L9 12Z' fill='currentColor'></path></svg>";
                 send.addEventListener("click", () => {
+                  window.replySendClicks++;
                   const published = document.createElement("p");
                   published.innerText = editor.innerText;
                   nested.append(published);
                   composer.remove();
                 });
-                composer.append(editor, send);
+                composer.append(editor, emoji, send);
                 nested.after(composer);
                 editor.focus();
               });
@@ -170,6 +185,8 @@ try {
   }
 
   assert.equal(result.sent, 2, "the new commenter and their expanded reply should receive a reply");
+  assert.equal(await page.evaluate(() => window.replySendClicks), 2,
+    "the visible blue send arrow is clicked exactly once for each reply");
   assert.equal(result.skipped, 2, "saved history and the duplicate author on the next post should both be skipped");
   assert.deepEqual(replied.map(author => author.name), ["New Person", "Nested Person"], "only confirmed replies are added to saved history");
   assert.deepEqual(await page.evaluate(() => window.openedPosts), ["first", "second"], "only posts with a View more control open");

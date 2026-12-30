@@ -49,6 +49,7 @@ type ReplyPageResult = {
   draftMatches?: boolean;
   hasUnsentDraft?: boolean;
   submitLabel?: string;
+  submitTarget?: { x: number; y: number };
   beforeReplyCount?: number;
   sent?: boolean;
   wheelTargetFound?: boolean;
@@ -374,29 +375,67 @@ export function inspectGoogleChromeReplyCommentsPage(
   };
   const composerSubmitControl = (editor: any, dialog: any) => {
     const visibleControls = new Set<string>();
+    const isBlue = (value: unknown) => {
+      const match = String(value || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (!match) return false;
+      const [, red, green, blue] = match.map(Number);
+      return blue >= 150 && blue > green * 1.25 && green > red * 1.5;
+    };
+    const styleIsBlue = (element: any) => {
+      const nodes = [element, ...allElements(element, "svg,path,circle,polygon")];
+      return nodes.some(node => {
+        const style = getStyle(node);
+        return isBlue(style.color) || isBlue(style.fill) || isBlue(style.stroke) ||
+          isBlue(style.backgroundColor);
+      });
+    };
+    const composerControls = (root: any) => [...new Set(allElements(
+      root,
+      "button,[role='button'],a[role='button'],[tabindex='0'],[aria-label],[title],[data-testid]",
+    ).filter(visible))];
     let ancestor = editor?.parentElement;
     for (let depth = 0; ancestor && ancestor !== dialog && depth < 12; depth++, ancestor = ancestor.parentElement) {
-      const controls = buttonsIn(ancestor).filter(visible);
+      const controls = composerControls(ancestor);
       for (const button of controls) {
         const label = textOf(button);
-        visibleControls.add(label || `[unlabeled role=${button.getAttribute?.("role") || button.tagName}]`);
+        const testId = button.getAttribute?.("data-testid") || "";
+        visibleControls.add(
+          label || testId || `[unlabeled role=${button.getAttribute?.("role") || button.tagName}; blue=${styleIsBlue(button)}]`,
+        );
       }
-      for (const label of ["send", "send comment", "send reply", "comment", "post"]) {
-        const matches = controls.filter(button =>
+      const semanticControls = controls.filter(button => {
+        const label = textOf(button).toLowerCase().replace(/[_-]+/g, " ");
+        const testId = String(button.getAttribute?.("data-testid") || "").toLowerCase().replace(/[_-]+/g, " ");
+        return /^(send|send comment|send reply|comment|post)$/.test(label) ||
+          /^(send|send comment|send reply|comment|post)$/.test(testId);
+      }).filter(button =>
           !button.disabled &&
           button.getAttribute?.("aria-disabled") !== "true" &&
           button.getAttribute?.("data-aura-reply-trigger") !== "true" &&
-          new RegExp(`^${label}$`, "i").test(textOf(button)),
-        );
-        if (matches.length === 1) {
-          return { control: matches[0], visibleControls: [...visibleControls] };
-        }
-        if (matches.length > 1) {
-          return { control: null, visibleControls: [...visibleControls] };
-        }
+          !isExactReplyControl(button),
+      );
+      if (semanticControls.length === 1) {
+        return { control: semanticControls[0], label: textOf(semanticControls[0]), visibleControls: [...visibleControls] };
+      }
+      if (semanticControls.length > 1) {
+        return { control: null, label: "", visibleControls: [...visibleControls] };
+      }
+
+      const blueControls = controls.filter(button =>
+        !button.disabled &&
+        button.getAttribute?.("aria-disabled") !== "true" &&
+        button.getAttribute?.("data-aura-reply-trigger") !== "true" &&
+        !isExactReplyControl(button) &&
+        styleIsBlue(button),
+      );
+      if (blueControls.length === 1) {
+        return { control: blueControls[0], label: "Facebook blue send button", visibleControls: [...visibleControls] };
+      }
+      if (blueControls.length > 1) {
+        return { control: null, label: "", visibleControls: [...visibleControls] };
       }
     }
-    return { control: null, visibleControls: [...visibleControls] };
+    return { control: null, label: "", visibleControls: [...visibleControls] };
   };
   const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
   const prepareWheelTarget = (root: any, targetName: "feed" | "dialog", includeDocument = false) => {
@@ -605,13 +644,26 @@ export function inspectGoogleChromeReplyCommentsPage(
           diagnostic: `The selected reply composer has no unique Send, Send reply, Comment, or Post submit control. Visible composer controls=${JSON.stringify(submit.visibleControls)}.`,
         };
       }
-      submit.control.click();
+      const rect = submit.control.getBoundingClientRect?.();
+      const x = Number(rect?.left) + Number(rect?.width) / 2;
+      const y = Number(rect?.top) + Number(rect?.height) / 2;
+      if (!rect?.width || !rect?.height ||
+          x < 0 || y < 0 || x >= Number(win.innerWidth) || y >= Number(win.innerHeight)) {
+        return {
+          pageUrl,
+          dialogFound: true,
+          composerFound: true,
+          clicked: false,
+          diagnostic: "The unique reply submit control was found but has no safe visible click point.",
+        };
+      }
       return {
         pageUrl,
         dialogFound: true,
         composerFound: true,
         clicked: true,
-        submitLabel: textOf(submit.control),
+        submitLabel: submit.label || textOf(submit.control),
+        submitTarget: { x, y },
       };
     }
     const expectedText = String(args.expectedText || "");
@@ -1050,6 +1102,12 @@ export async function runGoogleChromeReplyComments(
           result.failed++;
           throw new Error(`Facebook did not expose a unique submit control for ${nextComment.name}'s reply. ${submitted.diagnostic || ""}`.trim());
         }
+        if (!submitted.submitTarget) {
+          result.failed++;
+          throw new Error(`Facebook's reply submit control for ${nextComment.name} had no safe click target.`);
+        }
+        if (stopped()) break;
+        await page.mouse.click(submitted.submitTarget.x, submitted.submitTarget.y);
         log(`Reply to Comments: clicked the ${submitted.submitLabel || "reply"} submit control for ${nextComment.name}; checking for a published reply.`);
         const confirmation = await confirmReply(
           source.url,
