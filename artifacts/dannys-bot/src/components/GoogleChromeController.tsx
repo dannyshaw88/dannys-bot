@@ -124,10 +124,12 @@ function PersistedSettingsGroup({
   storageKey,
   title,
   children,
+  headerAction,
 }: {
   storageKey: string;
   title: string;
   children: ReactNode;
+  headerAction?: ReactNode;
 }) {
   const [expanded, setExpanded] = usePersistentBrowserSetting<boolean>(
     `aura.googleChrome.settingsGroup.${storageKey}.expanded`,
@@ -139,17 +141,20 @@ function PersistedSettingsGroup({
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-2xl leading-7 font-semibold">{title}</h3>
-        <button
-          type="button"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-muted"
-          aria-label={`${expanded ? "Collapse" : "Expand"} ${title} settings`}
-          aria-expanded={expanded}
-          aria-controls={contentId}
-          data-testid={`toggle-google-chrome-settings-${storageKey}`}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          {headerAction}
+          <button
+            type="button"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-muted"
+            aria-label={`${expanded ? "Collapse" : "Expand"} ${title} settings`}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            data-testid={`toggle-google-chrome-settings-${storageKey}`}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`} />
+          </button>
+        </div>
       </div>
       <div id={contentId} hidden={!expanded} className="space-y-4">
         {children}
@@ -298,23 +303,16 @@ function GoogleChromeSourceVideoAttachment({
 const GOOGLE_CHROME_REPLY_SOURCES = [
   { key: "followers", label: "Followers", placeholder: "https://www.facebook.com/…" },
   { key: "likes", label: "Likes", placeholder: "https://www.facebook.com/…" },
-  {
-    key: "groupMembers",
-    label: "Group Members",
-    placeholder: "https://www.facebook.com/groups/…/members",
-    description: "Scans only users under the “New to the group” heading.",
-  },
+  { key: "groupMembers", label: "Group Members", placeholder: "https://www.facebook.com/groups/…/members" },
   {
     key: "groupPosts",
     label: "Group Posts",
     placeholder: "https://www.facebook.com/groups/…/permalink/…",
-    description: "Scans the post author, people who reacted, commenters, and reply authors.",
   },
   {
     key: "search",
     label: "Search",
     placeholder: "https://www.facebook.com/search/top?…",
-    description: "Uses the post author’s name, whether it appears below a group name or as the post heading.",
   },
 ] as const;
 
@@ -360,9 +358,6 @@ function GoogleChromeReplySourceSettings({
         />
       }
     >
-      {"description" in source && source.description && (
-        <p className="text-xs text-muted-foreground">{source.description}</p>
-      )}
       <GoogleChromeSourceMessageField
         id={`chrome-reply-${source.key}-message`}
         sourceName={source.label}
@@ -444,6 +439,7 @@ export function GoogleChromeController() {
     googleChromeDmSourceMessageKey("search", "text"), legacyDmMessage,
   );
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
+  const [skipAlreadyReplied, setSkipAlreadyReplied] = usePersistentBrowserSetting<boolean>("aura.googleChrome.replyToComments.skipAlreadyReplied", true);
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [girlsOnly, setGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
   const [intervalMin, setIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "3", true);
@@ -458,6 +454,7 @@ export function GoogleChromeController() {
   const [groupPostsVideoEnabled, setGroupPostsVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.groupPosts.videoEnabled", false);
   const [searchVideoEnabled, setSearchVideoEnabled] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.sources.search.videoEnabled", false);
   const [progress, setProgress] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.progress", "");
+  const [replyProgress, setReplyProgress] = usePersistentBrowserSetting<string>("aura.googleChrome.replyToComments.progress", "");
   const [nextRunAt, setNextRunAt] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.nextRunAt", "");
   const [savedVideos, setSavedVideos] = useState<SavedVideos>({});
 
@@ -890,6 +887,159 @@ export function GoogleChromeController() {
     followersVideoEnabled, likesVideoEnabled, groupMembersVideoEnabled, groupPostsVideoEnabled, searchVideoEnabled,
     revealSettings,
   ]);
+
+  const runReplyComments = useCallback(async () => {
+    if (runLock.current || chromeRunActive || hasScheduledRun) return;
+    await writeDebugLog("Reply to Comments Run pressed; checking enabled sources.", "step");
+    if (!isDesktopApp) {
+      toast({
+        title: "Open Aura Farming desktop app",
+        description: "A web preview cannot open a browser window on your computer.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const readSaved = (key: string): unknown => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw === null ? null : JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    };
+    const configured = GOOGLE_CHROME_REPLY_SOURCES.flatMap(source => {
+      const key = `aura.googleChrome.replyToComments.sources.${source.key}`;
+      if (readSaved(`${key}.enabled`) !== true) return [];
+      const urlValue = readSaved(`${key}.url`);
+      const messageEnabled = readSaved(`${key}.messageEnabled`) === true;
+      const messageValue = readSaved(`${key}.message`);
+      const messages = googleChromeDmMessagesForSource(
+        messageEnabled,
+        typeof messageValue === "string" ? messageValue : "",
+      );
+      return [{
+        type: source.key,
+        name: source.label,
+        url: typeof urlValue === "string" ? urlValue.trim() : "",
+        messages,
+      }];
+    });
+    if (!configured.length) {
+      toast({ title: "Enable a Reply to Comments source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    if (configured.some(source => !source.url)) {
+      toast({ title: "Enter a URL for each enabled Reply source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    if (configured.some(source => source.messages.length === 0)) {
+      toast({ title: "Enter a Message to Reply for each enabled source", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    const minAmount = parsePositive(amountMin);
+    const maxAmount = parsePositive(amountMax);
+    if (minAmount === null || maxAmount === null || maxAmount < minAmount) {
+      toast({ title: "Enter a valid successful items per run range", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    const minDelay = Number(delayMin);
+    const maxDelay = Number(delayMax);
+    if (!delayMin.trim() || !delayMax.trim() || !Number.isFinite(minDelay) ||
+      !Number.isFinite(maxDelay) || minDelay < 0 || maxDelay < minDelay) {
+      toast({ title: "Enter a valid message delay range", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    const minInterval = parsePositive(intervalMin);
+    const maxInterval = parsePositive(intervalMax);
+    if (minInterval === null || maxInterval === null || maxInterval < minInterval) {
+      toast({ title: "Enter a valid repeated-run interval", variant: "destructive" });
+      revealSettings();
+      return;
+    }
+    let dmProgress: { messagedUrls?: unknown } = {};
+    try { dmProgress = JSON.parse(progress || "{}"); } catch {}
+    const alreadyMessagedUrls = skipAlreadyMessaged && Array.isArray(dmProgress.messagedUrls)
+      ? dmProgress.messagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+      : [];
+    const sourceSignature = JSON.stringify(configured.map(source => [source.type, source.url]));
+    let savedReplyProgress: {
+      sourceSignature?: string;
+      nextIndex?: number;
+      processedUrls?: unknown;
+    } = {};
+    try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
+    const continuing = continueWhereLeftOff && savedReplyProgress.sourceSignature === sourceSignature;
+    const processedUrls = continuing && Array.isArray(savedReplyProgress.processedUrls)
+      ? savedReplyProgress.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+      : [];
+    const amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
+
+    runLock.current = true;
+    setRunning(true);
+    setNextRunAt("");
+    try {
+      const response = await fetch(`/api/browser/${PROFILE_ID}/send-dms/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          toolType: "reply-comments",
+          sources: configured,
+          amount,
+          amountMin: minAmount,
+          amountMax: maxAmount,
+          delayMinSeconds: minDelay,
+          delayMaxSeconds: maxDelay,
+          skipAlreadyReplied,
+          skipAlreadyMessaged,
+          alreadyMessagedUrls,
+          continueWhereLeftOff,
+          processedUrls,
+          startIndex: continuing && Number.isFinite(savedReplyProgress.nextIndex)
+            ? Math.max(0, Math.floor(Number(savedReplyProgress.nextIndex)))
+            : 0,
+          girlsOnly,
+          scheduleEnabled: true,
+          scheduleMinMinutes: minInterval,
+          scheduleMaxMinutes: maxInterval,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) {
+        throw new Error(data.error ?? `Reply to Comments failed (${response.status})`);
+      }
+      const processedThisRun = Array.isArray(data.processedUrls)
+        ? data.processedUrls.filter((value: unknown): value is string => typeof value === "string")
+        : [];
+      setReplyProgress(JSON.stringify({
+        sourceSignature,
+        nextIndex: Number.isFinite(data.nextIndex) ? Math.max(0, data.nextIndex) : 0,
+        processedUrls: [...new Set([...processedUrls, ...processedThisRun])].slice(-5000),
+      }));
+      if (typeof data.notice === "string" && data.notice) {
+        toast({ title: "Reply to Comments", description: data.notice });
+      } else {
+        toast({ title: `Confirmed ${Number(data.sent) || 0} comment replies` });
+      }
+    } catch (error: any) {
+      const message = String(error?.message ?? "Reply to Comments failed.");
+      await writeDebugLog(`Reply to Comments run request failed: ${message}`, "error");
+      toast({ title: "Reply to Comments failed", description: message, variant: "destructive" });
+    } finally {
+      runLock.current = false;
+      setRunning(false);
+    }
+  }, [
+    amountMax, amountMin, chromeRunActive, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
+    hasScheduledRun, intervalMax, intervalMin, isDesktopApp, progress, replyProgress,
+    setNextRunAt, setReplyProgress, setRunning, skipAlreadyMessaged, skipAlreadyReplied,
+    toast, writeDebugLog, revealSettings,
+  ]);
+
   const downloadDebugLog = useCallback(() => {
     const contents = debugEntries.map(entry =>
       `${new Date(entry.at).toLocaleString()} [${entry.kind.toUpperCase()}] ${entry.message}`,
@@ -1061,12 +1211,16 @@ export function GoogleChromeController() {
                 <p className="text-sm font-medium">Message delay</p>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="min-w-0 space-y-2">
-                    <label className="text-sm" htmlFor="chrome-dm-delay-min">Min delay in sec</label>
-                    <Input id="chrome-dm-delay-min" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="w-full" />
+                    <div className="flex items-center gap-2">
+                      <Input id="chrome-dm-delay-min" aria-label="Minimum delay in seconds" type="number" min="0" step="any" value={delayMin} onChange={event => setDelayMin(event.target.value)} className="min-w-0 w-full" />
+                      <span aria-hidden="true" className="text-sm text-muted-foreground">s</span>
+                    </div>
                   </div>
                   <div className="min-w-0 space-y-2">
-                    <label className="text-sm" htmlFor="chrome-dm-delay-max">Max delay in sec</label>
-                    <Input id="chrome-dm-delay-max" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="w-full" />
+                    <div className="flex items-center gap-2">
+                      <Input id="chrome-dm-delay-max" aria-label="Maximum delay in seconds" type="number" min="0" step="any" value={delayMax} onChange={event => setDelayMax(event.target.value)} className="min-w-0 w-full" />
+                      <span aria-hidden="true" className="text-sm text-muted-foreground">s</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1081,9 +1235,36 @@ export function GoogleChromeController() {
               <CheckRow id="chrome-dm-girls-only" checked={girlsOnly} onCheckedChange={setGirlsOnly}>
                 Girls Only
               </CheckRow>
+              <CheckRow id="chrome-reply-skip-existing" checked={skipAlreadyReplied} onCheckedChange={setSkipAlreadyReplied}>
+                Skip already replied users
+              </CheckRow>
             </div>
-            <PersistedSettingsGroup storageKey="replyToComments" title="Reply to Comments">
+            <PersistedSettingsGroup
+              storageKey="replyToComments"
+              title="Reply to Comments"
+              headerAction={
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void runReplyComments()}
+                  disabled={!runStatusLoaded || chromeRunActive || hasScheduledRun || !isDesktopApp}
+                  aria-label="Run Reply to Comments"
+                  title={!isDesktopApp
+                    ? "Open the Aura Farming desktop app to run Facebook automation"
+                    : hasScheduledRun
+                      ? `Next run scheduled for ${new Date(scheduledRunTime).toLocaleTimeString()}`
+                      : "Run Reply to Comments"}
+                  data-testid="button-google-chrome-reply-comments-run"
+                >
+                  <Play className="mr-1.5 h-4 w-4" fill="currentColor" />
+                  Run
+                </Button>
+              }
+            >
               <h4 className="text-sm font-medium">Source</h4>
+              <p className="text-xs text-muted-foreground">
+                Only opens posts with “View more comments” or “View more answers”.
+              </p>
               <div className="space-y-2">
                 {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
                   <GoogleChromeReplySourceSettings

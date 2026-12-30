@@ -1,0 +1,944 @@
+export type GoogleChromeReplyCommentSource = {
+  type: "followers" | "likes" | "groupMembers" | "groupPosts" | "search";
+  name: string;
+  url: string;
+  messages: string[];
+};
+
+export type GoogleChromeRepliedAuthor = {
+  name: string;
+  profileUrl: string;
+  photoUrl?: string;
+};
+
+type ReplyPageAction =
+  | "find-target-post"
+  | "click-target-post"
+  | "inspect-comment-dialog"
+  | "click-comment-reply"
+  | "expand-comment-replies"
+  | "focus-reply-editor"
+  | "inspect-reply-draft"
+  | "submit-reply"
+  | "inspect-reply-confirmation"
+  | "close-comment-dialog"
+  | "scroll-feed"
+  | "scroll-comment-dialog";
+
+type ReplyPageResult = {
+  pageUrl: string;
+  postFound?: boolean;
+  postKey?: string;
+  postUrl?: string;
+  targetLabel?: string;
+  clicked?: boolean;
+  dialogFound?: boolean;
+  closed?: boolean;
+  commentRows?: Array<{
+    commentKey: string;
+    name: string;
+    profileUrl: string;
+    photoUrl?: string;
+    hasMoreReplies?: boolean;
+    threadExpanded?: boolean;
+  }>;
+  author?: GoogleChromeRepliedAuthor;
+  composerFound?: boolean;
+  draftMatches?: boolean;
+  beforeReplyCount?: number;
+  sent?: boolean;
+  scrolled?: boolean;
+  top?: number;
+  maxTop?: number;
+  diagnostic?: string;
+};
+
+/**
+ * This function is serialized into the Facebook page by Puppeteer.
+ * Keep its helpers self-contained; it cannot use module-scope bindings.
+ */
+export function inspectGoogleChromeReplyCommentsPage(
+  action: ReplyPageAction,
+  args: {
+    sourceUrl?: string;
+    postKey?: string;
+    processedPostKeys?: string[];
+    commenterUrl?: string;
+    commentKey?: string;
+    expectedText?: string;
+    beforeReplyCount?: number;
+  } = {},
+): ReplyPageResult {
+  const doc = (globalThis as any).document;
+  const win = (globalThis as any).window;
+  const actualUrl = String(doc?.location?.href ?? "");
+  let pageUrl = actualUrl;
+  try {
+    if (!/(^|\.)facebook\.com$/i.test(new URL(actualUrl).hostname) && args.sourceUrl) {
+      pageUrl = args.sourceUrl;
+    }
+  } catch {
+    pageUrl = args.sourceUrl || actualUrl;
+  }
+  const empty: ReplyPageResult = { pageUrl };
+  if (!doc || !win) return empty;
+
+  const getStyle = (globalThis as any).getComputedStyle as (node: any) => any;
+  const normalize = (value: unknown) => String(value ?? "")
+    .replace(/\u200b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const normalizedName = (value: string) => normalize(value)
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLocaleLowerCase();
+  const visible = (element: any) => {
+    if (!element?.getBoundingClientRect) return false;
+    const rect = element.getBoundingClientRect();
+    const width = Number(win.innerWidth || doc.documentElement?.clientWidth || 0);
+    const height = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
+    if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 ||
+      (width > 0 && rect.left >= width) || (height > 0 && rect.top >= height)) return false;
+    let ancestor = element;
+    while (ancestor) {
+      const style = getStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          Number(style.opacity ?? 1) === 0) return false;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  };
+  const textOf = (element: any) => normalize(
+    element?.getAttribute?.("aria-label") ||
+    element?.getAttribute?.("title") ||
+    element?.getAttribute?.("data-tooltip-content") ||
+    element?.innerText ||
+    element?.textContent ||
+    "",
+  );
+  const allElements = (root: any, selector: string) =>
+    Array.from(root?.querySelectorAll?.(selector) ?? []) as any[];
+  const buttonsIn = (root: any) =>
+    allElements(root, "button,[role='button'],a[role='button']");
+  const clickableFrom = (element: any) => {
+    if (!element) return null;
+    if (element.matches?.("button,[role='button'],a")) return element;
+    return element.closest?.("button,[role='button'],a") ?? null;
+  };
+  const profileFromAnchor = (anchor: any): GoogleChromeRepliedAuthor | null => {
+    try {
+      const url = new URL(String(anchor?.href || anchor?.getAttribute?.("href") || ""), pageUrl);
+      if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return null;
+      const path = url.pathname.replace(/\/+$/, "");
+      let profileUrl = "";
+      if (path.toLowerCase() === "/profile.php") {
+        const id = url.searchParams.get("id");
+        if (id && /^\d+$/.test(id)) profileUrl = `https://www.facebook.com/profile.php?id=${id}`;
+      } else {
+        const groupUser = path.match(/^\/groups\/\d+\/user\/\d+$/i);
+        const people = path.match(/^\/people\/[^/]+\/\d+$/i);
+        const vanity = path.match(/^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/);
+        const reserved = new Set([
+          "about", "ads", "business", "events", "friends", "groups", "help", "login",
+          "marketplace", "messages", "notifications", "pages", "permalink", "photo",
+          "photos", "posts", "privacy", "profile.php", "reel", "search", "settings",
+          "share", "story.php", "terms", "video", "videos", "watch",
+        ]);
+        if (groupUser || people) profileUrl = `https://www.facebook.com${path}/`;
+        else if (vanity && !reserved.has(vanity[1].toLowerCase())) {
+          profileUrl = `https://www.facebook.com/${vanity[1]}/`;
+        }
+      }
+      if (!profileUrl) return null;
+      const name = normalize(anchor?.innerText || anchor?.textContent || anchor?.getAttribute?.("aria-label"))
+        .replace(/^(?:profile picture of|profile picture for)\s+/i, "")
+        .replace(/\s+(?:'s)?\s*profile$/i, "")
+        .replace(/\s*[·|]\s*follow$/i, "");
+      if (!name || name.length > 100 ||
+          /^(?:profile|facebook|follow|reply|comment|share|like)$/i.test(name)) return null;
+      return { name, profileUrl };
+    } catch {
+      return null;
+    }
+  };
+  const canonicalPostUrl = (value: string) => {
+    try {
+      const url = new URL(value, pageUrl);
+      if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return "";
+      const isPost = /\/(?:groups\/\d+\/(?:permalink|posts)\/[^/]+|permalink\/[^/]+|posts\/[^/]+|videos\/[^/]+|reel\/[^/]+|watch)\/?$/i.test(url.pathname) ||
+        url.pathname.toLowerCase() === "/photo.php" ||
+        url.searchParams.has("story_fbid") ||
+        url.searchParams.has("fbid") ||
+        (url.pathname.toLowerCase() === "/watch" && url.searchParams.has("v"));
+      if (!isPost) return "";
+      const identityParam = ["story_fbid", "fbid", "v"].find(key => url.searchParams.has(key));
+      return identityParam
+        ? `${url.pathname}?${identityParam}=${url.searchParams.get(identityParam)}`
+        : url.pathname.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  };
+  const postLinkKeys = (root: any) => [...new Set(
+    allElements(root, "a[href]")
+      .map(anchor => canonicalPostUrl(String(anchor.href || anchor.getAttribute("href") || "")))
+      .filter(Boolean),
+  )];
+  const eligibleControl = (element: any) => {
+    const label = textOf(element);
+    return /^view more (?:comments|answers)$/i.test(label);
+  };
+  const expansionControls = (root: any) => {
+    const controls = new Set<any>();
+    for (const element of buttonsIn(root)) {
+      if (!visible(element) || !eligibleControl(element)) continue;
+      const control = clickableFrom(element);
+      if (control) controls.add(control);
+    }
+    return [...controls];
+  };
+  const postKeyForRoot = (root: any) => {
+    const linkKeys = postLinkKeys(root);
+    if (linkKeys.length === 1) return linkKeys[0];
+    const author = allElements(root, "a[href]")
+      .map(profileFromAnchor)
+      .find((candidate): candidate is GoogleChromeRepliedAuthor => Boolean(candidate));
+    const content = normalize(root?.innerText || root?.textContent || "").slice(0, 240);
+    if (!content) return "";
+    return `text:${normalizedName(author?.name || "")}:${normalizedName(content)}`;
+  };
+  const findPostRoot = (control: any) => {
+    const main = doc.querySelector?.("[role='main'],main") ?? doc.body;
+    let node = control?.parentElement;
+    let fallback: any = null;
+    for (let depth = 0; node && depth < 18; depth++, node = node.parentElement) {
+      const key = postKeyForRoot(node);
+      const targetCount = expansionControls(node).length;
+      const hasPostAnchor = postLinkKeys(node).length === 1;
+      if (!fallback && (node.getAttribute?.("role") === "article" ||
+          String(node.tagName || "").toLowerCase() === "article")) fallback = node;
+      if (key && targetCount === 1 && (hasPostAnchor || fallback === node)) {
+        return { root: node, key };
+      }
+      if (node === main || node === doc.body) break;
+    }
+    if (fallback && expansionControls(fallback).length === 1) {
+      return { root: fallback, key: postKeyForRoot(fallback) };
+    }
+    return null;
+  };
+  const findTargets = (processed: string[], sourceUrl = "") => {
+    const seenControls = new Set<any>();
+    const seenPosts = new Set<string>();
+    const results: Array<{ control: any; root: any; key: string; label: string; url: string }> = [];
+    for (const element of buttonsIn(doc)) {
+      if (!visible(element) || !eligibleControl(element)) continue;
+      const control = clickableFrom(element);
+      if (!control || seenControls.has(control)) continue;
+      seenControls.add(control);
+      const found = findPostRoot(control);
+      const processedKey = found?.key ? `${sourceUrl}|${found.key}` : "";
+      if (!found?.key ||
+          (processed.includes(found.key) || processed.includes(processedKey)) ||
+          seenPosts.has(found.key)) continue;
+      seenPosts.add(found.key);
+      const url = postLinkKeys(found.root)[0] || "";
+      results.push({ control, root: found.root, key: found.key, label: textOf(control), url });
+    }
+    return results;
+  };
+  const isCloseControl = (element: any) => {
+    if (!visible(element)) return false;
+    const label = textOf(element);
+    return /^close(?:\b|$)/i.test(label) &&
+      !/chat|tab|window|other|collapse|expand|minimi[sz]e|maximi[sz]e/i.test(label);
+  };
+  const isExactReplyControl = (element: any) =>
+    visible(element) && /^reply(?:\s+to\s+comment)?$/i.test(textOf(element));
+  const isViewRepliesControl = (element: any) =>
+    visible(element) && /^view \d[\d,.]* repl(?:y|ies)$/i.test(textOf(element));
+  const findCommentDialog = () => {
+    return allElements(doc, "[role='dialog']").filter(visible).find(dialog => {
+      const hasClose = buttonsIn(dialog).some(isCloseControl);
+      const title = allElements(dialog, "h1,h2,h3").map(textOf).find(value => /\bpost\b/i.test(value));
+      return hasClose && Boolean(title);
+    }) ?? null;
+  };
+  const rowsInDialog = (dialog: any) => {
+    const rows: Array<{
+      row: any;
+      replyButton: any;
+      author: GoogleChromeRepliedAuthor;
+      commentKey: string;
+    }> = [];
+    for (const replyButton of buttonsIn(dialog).filter(isExactReplyControl)) {
+      let ancestor = replyButton.parentElement;
+      let found: typeof rows[number] | null = null;
+      for (let depth = 0; ancestor && ancestor !== dialog && depth < 12; depth++, ancestor = ancestor.parentElement) {
+        const profiles = new Map<string, GoogleChromeRepliedAuthor>();
+        for (const anchor of allElements(ancestor, "a[href]")) {
+          if (!visible(anchor)) continue;
+          const author = profileFromAnchor(anchor);
+          if (author) profiles.set(author.profileUrl.toLowerCase(), author);
+        }
+        const replyButtons = buttonsIn(ancestor).filter(isExactReplyControl);
+        if (profiles.size !== 1 || replyButtons.length !== 1 || replyButtons[0] !== replyButton) continue;
+        const author = [...profiles.values()][0];
+        const avatar = allElements(ancestor, "img").find(image => visible(image) && image.getAttribute?.("src"));
+        const photoUrl = String(avatar?.getAttribute?.("src") || "");
+        const rowText = normalize(ancestor.innerText || ancestor.textContent || "");
+        const currentCommentKey = `${author.profileUrl.toLowerCase()}|${normalizedName(rowText).slice(0, 300)}`;
+        const commentKey = String(
+          ancestor.getAttribute?.("data-aura-reply-comment-key") || currentCommentKey,
+        );
+        found = {
+          row: ancestor,
+          replyButton,
+          author: { ...author, ...(photoUrl ? { photoUrl } : {}) },
+          commentKey,
+          hasMoreReplies: buttonsIn(ancestor).some(isViewRepliesControl),
+          threadExpanded: ancestor.getAttribute?.("data-aura-reply-thread-expanded") === "true",
+        };
+        break;
+      }
+      if (!found) continue;
+      if (!rows.some(item => item.commentKey === found?.commentKey)) rows.push(found);
+    }
+    return rows;
+  };
+  const findRow = (dialog: any, commenterUrl?: string, commentKey?: string) => {
+    const normalizedUrl = String(commenterUrl || "").replace(/\/+$/, "").toLowerCase();
+    const rows = rowsInDialog(dialog).filter(item =>
+      !normalizedUrl || item.author.profileUrl.replace(/\/+$/, "").toLowerCase() === normalizedUrl,
+    );
+    const exact = rows.find(item => !commentKey || item.commentKey === commentKey);
+    if (exact) return exact;
+    const marked = rows.filter(item =>
+      item.row.getAttribute?.("data-aura-reply-comment-key") === commentKey,
+    );
+    if (marked.length === 1) return marked[0];
+    return rows.length === 1 ? rows[0] : null;
+  };
+  const editorIn = (row: any) => {
+    const selectors = "[contenteditable='true'][role='textbox'],textarea,[contenteditable='true']";
+    const editors = allElements(row, selectors).filter(visible);
+    return editors.length === 1 ? editors[0] : null;
+  };
+  const editorText = (editor: any) => normalize(editor?.value ?? editor?.innerText ?? editor?.textContent);
+  const exactTextCount = (root: any, expected: string) => {
+    const nodes = allElements(root, "div,span,p,li,button,[role='paragraph']");
+    return nodes.filter(node => {
+      if (!visible(node) || node.matches?.("[contenteditable='true'],textarea") ||
+          node.closest?.("[contenteditable='true'],textarea")) return false;
+      const exact = normalize(node.innerText || node.textContent);
+      if (exact !== expected) return false;
+      return !Array.from(node.children || []).some((child: any) =>
+        normalize(child.innerText || child.textContent) === expected,
+      );
+    }).length;
+  };
+  const composerSubmitControl = (row: any, editor: any) => {
+    const preferred = (label: string) => {
+      let ancestor = editor?.parentElement;
+      for (let depth = 0; ancestor && depth < 12; depth++, ancestor = ancestor.parentElement) {
+        const matches = buttonsIn(ancestor).filter(button =>
+          visible(button) && !button.disabled && button.getAttribute?.("aria-disabled") !== "true" &&
+          new RegExp(`^${label}$`, "i").test(textOf(button)),
+        );
+        if (matches.length === 1) return matches[0];
+        if (matches.length > 1) return null;
+        if (ancestor === row) break;
+      }
+      return null;
+    };
+    return preferred("send") || preferred("send comment") ||
+      preferred("comment") || preferred("reply");
+  };
+  const scrollWithin = (root: any) => {
+    const elements = [root, ...allElements(root, "*")].filter(element =>
+      Number(element.scrollHeight) > Number(element.clientHeight) + 3,
+    );
+    elements.sort((a, b) =>
+      (Number(b.scrollHeight) - Number(b.clientHeight)) -
+      (Number(a.scrollHeight) - Number(a.clientHeight)),
+    );
+    const element = elements[0];
+    if (!element) return { scrolled: false, top: 0, maxTop: 0 };
+    const before = Number(element.scrollTop || 0);
+    const maxTop = Math.max(0, Number(element.scrollHeight) - Number(element.clientHeight));
+    const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(element.clientHeight) * 0.25)));
+    if (next <= before + 2) return { scrolled: false, top: before, maxTop };
+    element.scrollTop = next;
+    try { element.dispatchEvent(new Event("scroll", { bubbles: true })); } catch {}
+    return { scrolled: Number(element.scrollTop) > before + 2, top: Number(element.scrollTop), maxTop };
+  };
+  const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
+  const closeDialog = (dialog: any) => {
+    const closes = buttonsIn(dialog).filter(isCloseControl);
+    if (closes.length !== 1) return { clicked: false };
+    closes[0].click();
+    return { clicked: true };
+  };
+
+  if (action === "find-target-post") {
+    const target = findTargets(args.processedPostKeys ?? [], args.sourceUrl)[0];
+    if (!target) return { pageUrl, postFound: false };
+    target.root.setAttribute?.("data-aura-reply-post-key", target.key);
+    return {
+      pageUrl,
+      postFound: true,
+      postKey: target.key,
+      postUrl: target.url,
+      targetLabel: target.label,
+    };
+  }
+  if (action === "click-target-post") {
+    const target = findTargets([], args.sourceUrl).find(item => item.key === args.postKey);
+    if (!target) return { pageUrl, clicked: false, diagnostic: "The selected comment-expansion control is no longer present." };
+    target.root.setAttribute?.("data-aura-reply-post-key", target.key);
+    target.control.click();
+    return { pageUrl, postFound: true, postKey: target.key, postUrl: target.url, clicked: true };
+  }
+  if (action === "inspect-comment-dialog") {
+    const dialog = findCommentDialog();
+    if (!dialog) return { pageUrl, dialogFound: false };
+    const rows = rowsInDialog(dialog);
+    return {
+      pageUrl,
+      dialogFound: true,
+      commentRows: rows.map(item => ({
+        commentKey: item.commentKey,
+        name: item.author.name,
+        profileUrl: item.author.profileUrl,
+        hasMoreReplies: item.hasMoreReplies,
+        threadExpanded: item.threadExpanded,
+        ...(item.author.photoUrl ? { photoUrl: item.author.photoUrl } : {}),
+      })),
+    };
+  }
+  if (action === "expand-comment-replies") {
+    const dialog = findCommentDialog();
+    const row = dialog && findRow(dialog, args.commenterUrl, args.commentKey);
+    if (!row) return { pageUrl, dialogFound: Boolean(dialog), clicked: false, diagnostic: "The selected comment thread is no longer present." };
+    const expansionButtons = buttonsIn(row.row).filter(isViewRepliesControl);
+    if (!expansionButtons.length) return { pageUrl, dialogFound: true, clicked: false };
+    if (expansionButtons.length !== 1) {
+      return { pageUrl, dialogFound: true, clicked: false, diagnostic: "The comment has more than one possible replies-expansion control." };
+    }
+    row.row.setAttribute?.("data-aura-reply-comment-key", row.commentKey);
+    row.row.setAttribute?.("data-aura-reply-thread-expanded", "true");
+    expansionButtons[0].click();
+    return { pageUrl, dialogFound: true, clicked: true };
+  }
+  if (action === "click-comment-reply") {
+    const dialog = findCommentDialog();
+    const row = dialog && findRow(dialog, args.commenterUrl, args.commentKey);
+    if (!row) return { pageUrl, dialogFound: Boolean(dialog), clicked: false, diagnostic: "The selected comment or its Reply button is no longer present." };
+    row.row.setAttribute?.("data-aura-reply-comment-key", row.commentKey);
+    row.replyButton.click();
+    return {
+      pageUrl,
+      dialogFound: true,
+      clicked: true,
+      author: row.author,
+      beforeReplyCount: exactTextCount(row.row, String(args.expectedText || "")),
+    };
+  }
+  if (action === "focus-reply-editor" || action === "inspect-reply-draft" ||
+      action === "submit-reply" || action === "inspect-reply-confirmation") {
+    const dialog = findCommentDialog();
+    const row = dialog && findRow(dialog, args.commenterUrl, args.commentKey);
+    if (!row) return { pageUrl, dialogFound: Boolean(dialog), composerFound: false, diagnostic: "The selected comment row disappeared." };
+    const editor = editorIn(row.row);
+    if (action === "inspect-reply-confirmation") {
+      const expectedText = String(args.expectedText || "");
+      const renderedCount = exactTextCount(row.row, expectedText);
+      const draftRemains = Boolean(editor && editorText(editor).includes(expectedText));
+      const sent = expectedText.length > 0 &&
+        renderedCount > Number(args.beforeReplyCount || 0) &&
+        !draftRemains;
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: Boolean(editor),
+        sent,
+        beforeReplyCount: Number(args.beforeReplyCount || 0),
+        diagnostic: JSON.stringify({ renderedCount, draftRemains }),
+      };
+    }
+    if (!editor) return { pageUrl, dialogFound: true, composerFound: false };
+    if (action === "focus-reply-editor") {
+      editor.focus?.();
+      return { pageUrl, dialogFound: true, composerFound: true };
+    }
+    if (action === "inspect-reply-draft") {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        draftMatches: editorText(editor).includes(String(args.expectedText || "")),
+      };
+    }
+    if (action === "submit-reply") {
+      if (!editorText(editor).includes(String(args.expectedText || ""))) {
+        return { pageUrl, dialogFound: true, composerFound: true, clicked: false, diagnostic: "The configured reply is not present in the selected comment composer." };
+      }
+      const submit = composerSubmitControl(row.row, editor);
+      if (!submit) return { pageUrl, dialogFound: true, composerFound: true, clicked: false, diagnostic: "The selected reply composer has no unique Send, Comment, or Reply submit control." };
+      submit.click();
+      return { pageUrl, dialogFound: true, composerFound: true, clicked: true };
+    }
+    const expectedText = String(args.expectedText || "");
+  }
+  if (action === "close-comment-dialog") {
+    const dialog = findCommentDialog();
+    if (!dialog) return { pageUrl, dialogFound: false, closed: true };
+    const result = closeDialog(dialog);
+    return { pageUrl, dialogFound: true, clicked: result.clicked };
+  }
+  if (action === "scroll-comment-dialog") {
+    const dialog = findCommentDialog();
+    if (!dialog) return { pageUrl, dialogFound: false, scrolled: false };
+    return { pageUrl, dialogFound: true, ...scrollWithin(dialog) };
+  }
+  if (action === "scroll-feed") {
+    const scrollable = [mainRoot, ...allElements(mainRoot, "*")].filter(element =>
+      Number(element.scrollHeight) > Number(element.clientHeight) + 3,
+    );
+    scrollable.sort((a, b) =>
+      (Number(b.scrollHeight) - Number(b.clientHeight)) -
+      (Number(a.scrollHeight) - Number(a.clientHeight)),
+    );
+    const element = scrollable[0] ?? doc.scrollingElement ?? doc.documentElement;
+    const before = Number(element?.scrollTop ?? win.scrollY ?? 0);
+    const maxTop = Math.max(0, Number(element?.scrollHeight || 0) - Number(element?.clientHeight || win.innerHeight || 0));
+    const next = Math.min(maxTop, before + Math.max(1, Math.floor(Number(element?.clientHeight || win.innerHeight || 0) * 0.25)));
+    if (element && next > before + 2) {
+      element.scrollTop = next;
+      try { element.dispatchEvent(new Event("scroll", { bubbles: true })); } catch {}
+    }
+    const after = Number(element?.scrollTop ?? win.scrollY ?? 0);
+    return { pageUrl, scrolled: after > before + 2, top: after, maxTop };
+  }
+  return empty;
+}
+
+export type GoogleChromeReplyCommentsResult = {
+  totalEligible: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+  sentUrls: string[];
+  processedUrls: string[];
+  nextIndex: number;
+  scrollPasses: number;
+  stopped: boolean;
+  notice?: string;
+};
+
+export async function runGoogleChromeReplyComments(
+  page: {
+    evaluate: (fn: typeof inspectGoogleChromeReplyCommentsPage, action: ReplyPageAction, args?: any) => Promise<ReplyPageResult>;
+    goto?: (url: string, options?: any) => Promise<unknown>;
+    url?: () => string;
+    keyboard?: { type: (text: string, options?: any) => Promise<void> };
+  },
+  options: {
+    sources: GoogleChromeReplyCommentSource[];
+    amount: number;
+    delayMinSeconds: number;
+    delayMaxSeconds: number;
+    skipAlreadyReplied: boolean;
+    skipAlreadyMessaged?: boolean;
+    skipKnownNames?: string[];
+    alreadyRepliedAuthors?: GoogleChromeRepliedAuthor[];
+    processedPostKeys?: string[];
+    startIndex?: number;
+    continueWhereLeftOff?: boolean;
+    girlsOnly?: boolean;
+    isStopped?: () => boolean;
+    onLog?: (message: string, kind?: "step" | "ok" | "fail" | "stop") => void;
+    onReplied?: (author: GoogleChromeRepliedAuthor) => void | Promise<void>;
+  },
+): Promise<GoogleChromeReplyCommentsResult> {
+  const stopped = () => options.isStopped?.() === true;
+  const log = (message: string, kind: "step" | "ok" | "fail" | "stop" = "step") => options.onLog?.(message, kind);
+  const result: GoogleChromeReplyCommentsResult = {
+    totalEligible: 0,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    sentUrls: [],
+    processedUrls: [],
+    nextIndex: Math.max(0, Math.floor(options.startIndex ?? 0)),
+    scrollPasses: 0,
+    stopped: false,
+  };
+  const normalizeUrl = (value: string) => {
+    try {
+      const url = new URL(value);
+      url.hash = "";
+      url.searchParams.sort();
+      return url.toString().replace(/\/+$/, "").toLowerCase();
+    } catch {
+      return value.trim().replace(/\/+$/, "").toLowerCase();
+    }
+  };
+  const alreadyReplied = new Set<string>();
+  for (const author of options.alreadyRepliedAuthors ?? []) {
+    alreadyReplied.add(normalizeUrl(author.profileUrl));
+  }
+  const alreadyMessaged = new Set((options.skipKnownNames ?? []).map(value => {
+    return /^https?:\/\//i.test(value) ? normalizeUrl(value) : normalizeIdentityName(value);
+  }));
+  const processedPosts = new Set(options.continueWhereLeftOff ? options.processedPostKeys ?? [] : []);
+  const handledAuthors = new Set<string>();
+  const amount = Math.max(1, Math.floor(options.amount));
+  const sources = options.sources;
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const evaluate = (action: ReplyPageAction, args: Record<string, unknown> = {}) =>
+    page.evaluate(inspectGoogleChromeReplyCommentsPage, action, args);
+  const findDialog = async (sourceUrl: string) => {
+    const deadline = Date.now() + 20_000;
+    let latest: ReplyPageResult = { pageUrl: sourceUrl };
+    while (!stopped() && Date.now() < deadline) {
+      latest = await evaluate("inspect-comment-dialog", { sourceUrl });
+      if (latest.dialogFound) return latest;
+      await wait(250);
+    }
+    if (stopped()) return latest;
+    throw new Error(`Facebook did not open the comment post dialog within 20 seconds (${sourceUrl}).`);
+  };
+  const waitForEditor = async (sourceUrl: string, authorUrl: string, commentKey: string) => {
+    const deadline = Date.now() + 12_000;
+    let latest: ReplyPageResult = { pageUrl: sourceUrl };
+    while (!stopped() && Date.now() < deadline) {
+      latest = await evaluate("focus-reply-editor", {
+        sourceUrl,
+        commenterUrl: authorUrl,
+        commentKey,
+      });
+      if (latest.composerFound) return latest;
+      await wait(250);
+    }
+    if (stopped()) return latest;
+    throw new Error(`Facebook did not show a reply composer for ${authorUrl} after its Reply button was clicked.`);
+  };
+  const confirmReply = async (
+    sourceUrl: string,
+    authorUrl: string,
+    commentKey: string,
+    message: string,
+    beforeReplyCount: number,
+  ) => {
+    const deadline = Date.now() + 20_000;
+    let latest: ReplyPageResult = { pageUrl: sourceUrl };
+    let checkedOnce = false;
+    while (Date.now() < deadline && (!stopped() || !checkedOnce)) {
+      latest = await evaluate("inspect-reply-confirmation", {
+        sourceUrl,
+        commenterUrl: authorUrl,
+        commentKey,
+        expectedText: message,
+        beforeReplyCount,
+      });
+      checkedOnce = true;
+      if (latest.sent) return latest;
+      if (stopped()) break;
+      await wait(300);
+    }
+    if (stopped()) return latest;
+    throw new Error(
+      `Facebook did not confirm the reply for ${authorUrl}; no duplicate submission was attempted. ` +
+      `Last state=${latest.diagnostic ?? "unavailable"}.`,
+    );
+  };
+  const closePostDialog = async (sourceUrl: string) => {
+    let result = await evaluate("close-comment-dialog", { sourceUrl });
+    if (result.dialogFound && !result.clicked) {
+      throw new Error(`Facebook's post dialog did not expose one visible X control (${sourceUrl}).`);
+    }
+    const deadline = Date.now() + 5_000;
+    while (result.dialogFound && Date.now() < deadline) {
+      await wait(150);
+      result = await evaluate("close-comment-dialog", { sourceUrl });
+    }
+    if (result.dialogFound) {
+      throw new Error(`Facebook's post dialog remained open after its X control was clicked (${sourceUrl}).`);
+    }
+  };
+
+  if (!sources.length) throw new Error("Enable at least one Reply to Comments source.");
+  if (!page.keyboard?.type) throw new Error("The Google Chrome page does not support typing replies.");
+  const startingIndex = options.continueWhereLeftOff
+    ? Math.max(0, Math.min(sources.length - 1, result.nextIndex))
+    : 0;
+  result.nextIndex = startingIndex;
+
+  for (let sourceIndex = startingIndex; sourceIndex < sources.length && !stopped(); sourceIndex++) {
+    const source = sources[sourceIndex];
+    result.nextIndex = sourceIndex;
+    try {
+      let sameSource = false;
+      if (options.continueWhereLeftOff && page.url) {
+        try {
+          const current = new URL(page.url());
+          const target = new URL(source.url);
+          const currentGroup = current.pathname.match(/^\/groups\/(\d+)/i)?.[1];
+          const targetGroup = target.pathname.match(/^\/groups\/(\d+)/i)?.[1];
+          sameSource = current.origin === target.origin &&
+            (current.href === target.href || Boolean(currentGroup && currentGroup === targetGroup));
+        } catch {}
+      }
+      if (!sameSource) {
+        await page.goto?.(source.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      }
+    } catch (error: any) {
+      throw new Error(`${source.name} could not be opened: ${String(error?.message ?? error).slice(0, 300)}`);
+    }
+    await wait(700);
+    log(`Reply to Comments: scanning ${source.name} for posts with “View more comments” or “View more answers”.`);
+    let feedScrollPasses = 0;
+    let noMovementPasses = 0;
+    while (!stopped() && result.sent < amount && feedScrollPasses < 5000) {
+      const target = await evaluate("find-target-post", {
+        sourceUrl: source.url,
+        processedPostKeys: [...processedPosts],
+      });
+      if (!target.postFound || !target.postKey) {
+        const movement = await evaluate("scroll-feed", { sourceUrl: source.url });
+        result.scrollPasses++;
+        feedScrollPasses++;
+        if (movement.scrolled) {
+          noMovementPasses = 0;
+          log(`Reply to Comments: scrolled ${source.name} to find more eligible posts (${feedScrollPasses}).`);
+          await wait(450);
+          continue;
+        }
+        noMovementPasses++;
+        if (noMovementPasses < 2) {
+          await wait(700);
+          continue;
+        }
+        log(`Reply to Comments: no more posts with a “View more comments” or “View more answers” control were found in ${source.name}.`, "ok");
+        break;
+      }
+      noMovementPasses = 0;
+      const postKey = target.postKey;
+      const processedKey = `${source.url}|${postKey}`;
+      const opened = await evaluate("click-target-post", {
+        sourceUrl: source.url,
+        postKey,
+      });
+      if (!opened.clicked) {
+        log(`Reply to Comments: the post target disappeared before it could be opened; rescanning ${source.name}.`, "fail");
+        await wait(350);
+        continue;
+      }
+      log(`Reply to Comments: opened a post through ${target.targetLabel || "its comment-expansion control"}.`);
+      let commentScrollPasses = 0;
+      let postExhausted = false;
+      try {
+        await findDialog(source.url);
+        const handledComments = new Set<string>();
+        const expandedReplyThreads = new Set<string>();
+        while (!stopped() && result.sent < amount && commentScrollPasses < 5000) {
+        const dialog = await evaluate("inspect-comment-dialog", { sourceUrl: source.url });
+        const nextComment = (dialog.commentRows ?? []).find(row =>
+          row.name && row.profileUrl && !handledComments.has(row.commentKey),
+        );
+        if (!nextComment) {
+          const replyThread = (dialog.commentRows ?? []).find(row =>
+            row.name && row.profileUrl && row.hasMoreReplies && !row.threadExpanded &&
+            !expandedReplyThreads.has(row.commentKey),
+          );
+          if (replyThread) {
+            expandedReplyThreads.add(replyThread.commentKey);
+            const expanded = await evaluate("expand-comment-replies", {
+              sourceUrl: source.url,
+              commenterUrl: replyThread.profileUrl,
+              commentKey: replyThread.commentKey,
+            });
+            if (expanded.clicked) {
+              log(`Reply to Comments: expanded replies under ${replyThread.name}.`);
+              await wait(350);
+              continue;
+            }
+            log(`Reply to Comments: could not expand additional replies under ${replyThread.name}; continuing with visible comments.`, "fail");
+          }
+          const movement = await evaluate("scroll-comment-dialog", { sourceUrl: source.url });
+          if (!movement.scrolled) {
+            await wait(600);
+            const refreshed = await evaluate("inspect-comment-dialog", { sourceUrl: source.url });
+            const newlyRendered = (refreshed.commentRows ?? []).some(row =>
+              row.name && row.profileUrl && !handledComments.has(row.commentKey),
+            );
+            if (newlyRendered) continue;
+            postExhausted = true;
+            break;
+          }
+          commentScrollPasses++;
+          log(`Reply to Comments: scrolled the open post to expose more Reply controls (${commentScrollPasses}).`);
+          await wait(400);
+          continue;
+        }
+
+        handledComments.add(nextComment.commentKey);
+        const authorKey = normalizeUrl(nextComment.profileUrl);
+        const nameKey = normalizeIdentityName(nextComment.name);
+        if (handledAuthors.has(authorKey)) {
+          result.skipped++;
+          log(`Reply to Comments: skipped ${nextComment.name}; this run already handled that commenter.`);
+          continue;
+        }
+        if (options.skipAlreadyMessaged &&
+            (alreadyMessaged.has(authorKey) || alreadyMessaged.has(nameKey) ||
+             alreadyMessaged.has(nextComment.name.toLowerCase()))) {
+          handledAuthors.add(authorKey);
+          handledAuthors.add(nameKey);
+          result.skipped++;
+          log(`Reply to Comments: skipped ${nextComment.name}; the account has already messaged this person.`);
+          continue;
+        }
+        if (options.skipAlreadyReplied &&
+            alreadyReplied.has(authorKey)) {
+          handledAuthors.add(authorKey);
+          result.skipped++;
+          log(`Reply to Comments: skipped ${nextComment.name}; this person is already in the replied-user history.`);
+          continue;
+        }
+        if (options.girlsOnly) {
+          const { googleChromeGirlsOnlyRejection } = await import("./googleChromeDmEligibility");
+          const rejection = googleChromeGirlsOnlyRejection({
+            name: nextComment.name,
+            photoUrl: nextComment.photoUrl,
+          });
+          if (rejection) {
+            handledAuthors.add(authorKey);
+            result.skipped++;
+            log(`Reply to Comments: skipped ${nextComment.name} because Girls Only did not pass: ${rejection}`);
+            continue;
+          }
+        }
+        const message = source.messages[Math.floor(Math.random() * source.messages.length)]?.trim();
+        if (!message) {
+          result.failed++;
+          throw new Error(`Enter a reply message for the enabled ${source.name} source.`);
+        }
+        result.totalEligible++;
+        const clickedReply = await evaluate("click-comment-reply", {
+          sourceUrl: source.url,
+          commenterUrl: nextComment.profileUrl,
+          commentKey: nextComment.commentKey,
+          expectedText: message,
+        });
+        if (!clickedReply.clicked) {
+          result.failed++;
+          throw new Error(`Facebook did not expose a unique Reply control for ${nextComment.name}.`);
+        }
+        const beforeReplyCount = Number(clickedReply.beforeReplyCount || 0);
+        await waitForEditor(source.url, nextComment.profileUrl, nextComment.commentKey);
+        if (stopped()) break;
+        const focused = await evaluate("focus-reply-editor", {
+          sourceUrl: source.url,
+          commenterUrl: nextComment.profileUrl,
+          commentKey: nextComment.commentKey,
+        });
+        if (!focused.composerFound) {
+          result.failed++;
+          throw new Error(`The reply composer for ${nextComment.name} was not available.`);
+        }
+        if (stopped()) break;
+        await page.keyboard.type(message);
+        const draft = await evaluate("inspect-reply-draft", {
+          sourceUrl: source.url,
+          commenterUrl: nextComment.profileUrl,
+          commentKey: nextComment.commentKey,
+          expectedText: message,
+        });
+        if (!draft.draftMatches) {
+          result.failed++;
+          throw new Error(`The reply text was not verified in ${nextComment.name}'s comment composer; nothing was submitted.`);
+        }
+        if (stopped()) break;
+        const submitted = await evaluate("submit-reply", {
+          sourceUrl: source.url,
+          commenterUrl: nextComment.profileUrl,
+          commentKey: nextComment.commentKey,
+          expectedText: message,
+        });
+        if (!submitted.clicked) {
+          result.failed++;
+          throw new Error(`Facebook did not expose a unique submit control for ${nextComment.name}'s reply.`);
+        }
+        const confirmation = await confirmReply(
+          source.url,
+          nextComment.profileUrl,
+          nextComment.commentKey,
+          message,
+          beforeReplyCount,
+        );
+        if (!confirmation.sent) {
+          if (stopped()) {
+            result.failed++;
+            log(`Reply to Comments: stopped before Facebook confirmed ${nextComment.name}'s reply.`, "stop");
+            break;
+          }
+          throw new Error(`Facebook did not confirm the reply for ${nextComment.name}.`);
+        }
+        const author = {
+          name: nextComment.name,
+          profileUrl: nextComment.profileUrl,
+          ...(nextComment.photoUrl ? { photoUrl: nextComment.photoUrl } : {}),
+        };
+        await options.onReplied?.(author);
+        alreadyReplied.add(authorKey);
+        handledAuthors.add(authorKey);
+        result.sent++;
+        result.sentUrls.push(author.profileUrl);
+        log(`Reply to Comments: confirmed a reply to ${author.name} on ${source.name}.`, "ok");
+        if (result.sent < amount && options.delayMaxSeconds > 0) {
+          const delay = options.delayMinSeconds +
+            Math.random() * Math.max(0, options.delayMaxSeconds - options.delayMinSeconds);
+          const deadline = Date.now() + delay * 1000;
+          while (!stopped() && Date.now() < deadline) await wait(Math.min(250, deadline - Date.now()));
+        }
+        }
+        if (commentScrollPasses >= 5000) {
+          throw new Error(`The comment dialog for ${source.name} did not reach its end after 5,000 measured scrolls.`);
+        }
+      } finally {
+        await closePostDialog(source.url);
+      }
+      if (postExhausted) {
+        processedPosts.add(processedKey);
+        result.processedUrls.push(processedKey);
+      }
+      if (result.sent >= amount) {
+        result.notice = `The successful reply target of ${amount} was reached.`;
+        result.nextIndex = sourceIndex;
+        break;
+      }
+    }
+    if (feedScrollPasses >= 5000) {
+      throw new Error(`The ${source.name} feed did not reach its end after 5,000 measured scrolls.`);
+    }
+    if (result.sent >= amount) break;
+    result.nextIndex = (sourceIndex + 1) % sources.length;
+  }
+  result.stopped = stopped();
+  if (result.stopped) result.notice = "Reply to Comments was stopped.";
+  else if (result.sent === 0 && result.skipped === 0) {
+    result.notice = "No posts with “View more comments” or “View more answers” were found in the enabled sources.";
+  }
+  return result;
+}
+
+function normalizeIdentityName(value: string): string {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase();
+}

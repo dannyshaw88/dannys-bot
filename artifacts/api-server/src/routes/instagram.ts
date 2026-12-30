@@ -21,6 +21,11 @@ import {
 } from "../instagram/adapterProxy";
 import { LEAKS_PAGE_HTML } from "../instagram/leaksPage";
 import { isGoogleChromeGroupPostsUrl } from "../instagram/googleChromeDmGroupPosts";
+import {
+  runGoogleChromeReplyComments,
+  type GoogleChromeRepliedAuthor,
+  type GoogleChromeReplyCommentSource,
+} from "../instagram/googleChromeReplyComments";
 import { storage, statusEvents } from "../storage";
 import { generateEbFingerprint } from "../instagram/browserFingerprint";
 import { db } from "@workspace/db";
@@ -355,11 +360,183 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
   });
 }
 
+function repliedAuthorsSettingKey(profileId: number): string {
+  return `googleChrome.replyToComments.repliedUsers.${profileId}`;
+}
+
+function readRepliedAuthors(raw: string | undefined): GoogleChromeRepliedAuthor[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((value): GoogleChromeRepliedAuthor[] => {
+      if (!value || typeof value !== "object") return [];
+      const author = value as Record<string, unknown>;
+      const name = typeof author.name === "string" ? author.name.trim().slice(0, 150) : "";
+      const profileUrl = typeof author.profileUrl === "string" ? author.profileUrl.trim().slice(0, 500) : "";
+      if (!name || !profileUrl) return [];
+      return [{
+        name,
+        profileUrl,
+        ...(typeof author.photoUrl === "string" ? { photoUrl: author.photoUrl.slice(0, 1500) } : {}),
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function executeGoogleChromeReplyCommentsRequest(
+  profileId: number,
+  body: Record<string, unknown>,
+  runId: string,
+): Promise<Record<string, any>> {
+  const startedAt = Date.now();
+  if (profileId !== GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+    throw new Error("Reply to Comments is only available in the standalone Google Chrome browser.");
+  }
+  if (!process.env.EB_IPC_PORT) {
+    throw new Error("The detached Google Chrome window can only be opened from the Aura Farming desktop app.");
+  }
+  const allowedTypes = new Set(["followers", "likes", "groupMembers", "groupPosts", "search"]);
+  const rawSources = Array.isArray(body.sources) ? body.sources : [];
+  const sources: GoogleChromeReplyCommentSource[] = rawSources.map((raw, index) => {
+    if (!raw || typeof raw !== "object") throw new Error(`Reply source ${index + 1} is invalid.`);
+    const value = raw as Record<string, unknown>;
+    if (typeof value.type !== "string" || !allowedTypes.has(value.type)) {
+      throw new Error(`Reply source ${index + 1} has an invalid source type.`);
+    }
+    const name = typeof value.name === "string" ? value.name.trim().slice(0, 80) : "";
+    const urlText = typeof value.url === "string" ? value.url.trim() : "";
+    let url: URL;
+    try {
+      url = new URL(urlText);
+    } catch {
+      throw new Error(`Enter a valid URL for ${name || `reply source ${index + 1}`}.`);
+    }
+    if (!["http:", "https:"].includes(url.protocol) || !/(^|\.)facebook\.com$/i.test(url.hostname)) {
+      throw new Error(`${name || "Reply source"} must use a Facebook HTTP or HTTPS URL.`);
+    }
+    if (value.type === "groupPosts" && !isGoogleChromeGroupPostsUrl(url.href)) {
+      throw new Error("Group Posts needs a Facebook group URL or a specific group post link.");
+    }
+    const messages = Array.isArray(value.messages)
+      ? value.messages.filter((message): message is string => typeof message === "string")
+        .map(message => message.trim().slice(0, 4000)).filter(Boolean).slice(0, 100)
+      : [];
+    if (!messages.length) throw new Error(`Enter a reply message for the enabled ${name || "source"}.`);
+    return {
+      type: value.type as GoogleChromeReplyCommentSource["type"],
+      name: name || `Source ${index + 1}`,
+      url: url.href,
+      messages,
+    };
+  });
+  if (!sources.length) throw new Error("Enable at least one Reply to Comments source.");
+  if (!Number.isFinite(Number(body.amount)) || Number(body.amount) < 1) {
+    throw new Error("Enter a successful items per run target greater than zero.");
+  }
+  const delayMinSeconds = Number(body.delayMinSeconds ?? 30);
+  const delayMaxSeconds = Number(body.delayMaxSeconds ?? 60);
+  if (!Number.isFinite(delayMinSeconds) || !Number.isFinite(delayMaxSeconds) ||
+    delayMinSeconds < 0 || delayMaxSeconds < delayMinSeconds) {
+    throw new Error("Enter a valid minimum and maximum message delay.");
+  }
+  const numberList = (value: unknown) => Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string").slice(-5000)
+    : [];
+  const reservation = reserveGoogleChromeDmRun(profileId);
+  try {
+    appendGoogleChromeDmDiagnostic(profileId, "reply-comments-run-start", {
+      runId,
+      sourceCount: sources.length,
+      amount: body.amount,
+      delayMinSeconds,
+      delayMaxSeconds,
+      skipAlreadyReplied: body.skipAlreadyReplied !== false,
+      continueWhereLeftOff: body.continueWhereLeftOff === true,
+    });
+    const session = await getOrCreateSession(profileId, "", undefined);
+    const globalSettings = await storage.getGlobalSettings();
+    const historyKey = repliedAuthorsSettingKey(profileId);
+    const repliedAuthors = readRepliedAuthors(globalSettings[historyKey]);
+    const historyByIdentity = new Map<string, GoogleChromeRepliedAuthor>();
+    for (const author of repliedAuthors) {
+      historyByIdentity.set(author.profileUrl.replace(/\/+$/, "").toLowerCase(), author);
+    }
+    const alreadyMessagedUrls = numberList(body.alreadyMessagedUrls);
+    const processedPostKeys = numberList(body.processedUrls);
+    const result = await runGoogleChromeReplyComments(session.page, {
+      sources,
+      amount: Math.floor(Number(body.amount)),
+      delayMinSeconds,
+      delayMaxSeconds,
+      skipAlreadyReplied: body.skipAlreadyReplied !== false,
+      skipAlreadyMessaged: body.skipAlreadyMessaged === true,
+      skipKnownNames: alreadyMessagedUrls,
+      alreadyRepliedAuthors: repliedAuthors,
+      processedPostKeys,
+      startIndex: Number.isFinite(Number(body.startIndex)) ? Math.max(0, Math.floor(Number(body.startIndex))) : 0,
+      continueWhereLeftOff: body.continueWhereLeftOff === true,
+      girlsOnly: body.girlsOnly === true,
+      isStopped: () => reservation.stopped,
+      onLog: (message, kind = "step") => appendGoogleChromeDmDebugLog(profileId, message, kind),
+      onReplied: async author => {
+        const urlKey = author.profileUrl.replace(/\/+$/, "").toLowerCase();
+        const saved = historyByIdentity.get(urlKey);
+        const nextAuthor = {
+          ...(saved ?? {}),
+          name: author.name,
+          profileUrl: author.profileUrl,
+        };
+        historyByIdentity.set(urlKey, nextAuthor);
+        const unique = [...new Map(
+          [...historyByIdentity.values()].map(entry => [
+            entry.profileUrl.replace(/\/+$/, "").toLowerCase(),
+            entry,
+          ]),
+        ).values()];
+        await storage.setGlobalSetting(historyKey, JSON.stringify(unique));
+      },
+    });
+    appendGoogleChromeDmDiagnostic(profileId, "reply-comments-run-result", {
+      runId,
+      durationMs: Date.now() - startedAt,
+      sent: result.sent,
+      skipped: result.skipped,
+      failed: result.failed,
+      stopped: result.stopped,
+      sourceCount: sources.length,
+      nextIndex: result.nextIndex,
+      processedCount: result.processedUrls.length,
+      notice: result.notice,
+    }, result.stopped ? "stop" : result.sent > 0 ? "ok" : "step");
+    return {
+      ok: true,
+      ...result,
+      attempted: result.totalEligible,
+      attemptedUrls: result.sentUrls,
+    };
+  } catch (error: any) {
+    appendGoogleChromeDmDiagnostic(profileId, "reply-comments-run-error", {
+      runId,
+      durationMs: Date.now() - startedAt,
+      errorMessage: String(error?.message ?? error).slice(0, 800),
+    }, "error");
+    throw error;
+  } finally {
+    releaseGoogleChromeDmRun(profileId, reservation);
+  }
+}
+
 async function executeGoogleChromeDmRequest(
   profileId: number,
   body: Record<string, unknown>,
   runId: string,
 ): Promise<Record<string, any>> {
+  if (body.toolType === "reply-comments") {
+    return executeGoogleChromeReplyCommentsRequest(profileId, body, runId);
+  }
   const runStartedAt = Date.now();
   const backgroundScheduled = body._backgroundScheduled === true;
   appendGoogleChromeDmDiagnostic(profileId, "run-request-start", {
@@ -5544,6 +5721,7 @@ export async function registerInstagramRoutes(
       activeRun: isGoogleChromeDmRunActive(profileId),
       schedule: getGoogleChromeDmScheduleDetails(),
     });
+    let replyCommentsFailed = false;
     try {
       if (!process.env.EB_IPC_PORT) {
         appendGoogleChromeDmDiagnostic(profileId, "run-route-rejected", {
@@ -5595,12 +5773,16 @@ export async function registerInstagramRoutes(
       googleChromeDmRepeatBodies.set(profileId, {
         ...priorBody,
         _diagnosticRunId: runId,
-        alreadyMessagedUrls: [...new Set([
-          ...(Array.isArray(priorBody.alreadyMessagedUrls)
-            ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
-            : []),
-          ...sentUrls,
-        ])].slice(-5000),
+        alreadyMessagedUrls: body.toolType === "reply-comments"
+          ? (Array.isArray(priorBody.alreadyMessagedUrls)
+            ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
+            : [])
+          : [...new Set([
+            ...(Array.isArray(priorBody.alreadyMessagedUrls)
+              ? priorBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+              : []),
+            ...sentUrls,
+          ])].slice(-5000),
         processedUrls: [...new Set([
           ...(Array.isArray(priorBody.processedUrls)
             ? priorBody.processedUrls.filter((value): value is string => typeof value === "string")
@@ -5623,6 +5805,11 @@ export async function registerInstagramRoutes(
       res.json(result);
     } catch (err: any) {
       const message = err?.message ?? "Send DMs run failed";
+      if (body.toolType === "reply-comments") {
+        replyCommentsFailed = true;
+        cancelGoogleChromeDmSchedule();
+        googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
+      }
       console.error(`[googleChromeDm:${profileId}] run aborted: ${message}`);
       appendGoogleChromeDmDiagnostic(profileId, "run-route-error-response", {
         runId,
@@ -5633,7 +5820,8 @@ export async function registerInstagramRoutes(
         processId: process.pid,
       }, "error");
       appendGoogleChromeDmDebugLog(profileId, `Run request failed: ${String(message).slice(0, 1000)}`, "error");
-      const status = /already active|open the Google Chrome browser|valid URL|valid Google Chrome source type|valid minimum and maximum message delay|HTTP or HTTPS|Group Posts needs|enter a message|only available|Google Chrome was not found/i.test(message)
+      const status = replyCommentsFailed ||
+        /already active|open the Google Chrome browser|valid URL|valid Google Chrome source type|valid minimum and maximum message delay|HTTP or HTTPS|Group Posts needs|enter a message|only available|Google Chrome was not found/i.test(message)
         ? 400
         : 500;
       res.status(status).json({ ok: false, error: message });
