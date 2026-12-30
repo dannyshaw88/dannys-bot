@@ -5,6 +5,97 @@ type ScheduledRun = {
   timer: ReturnType<typeof setTimeout>;
 };
 
+export const GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY = "google_chrome_dm_schedule_v1";
+export const GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY = "google_chrome_dm_schedule_audit_v1";
+export const GOOGLE_CHROME_DM_SCHEDULE_AUDIT_LIMIT = 50;
+
+export type PersistedGoogleChromeDmSchedule = {
+  version: 1;
+  enabled: boolean;
+  minMinutes: number;
+  maxMinutes: number;
+  body: Record<string, unknown> | null;
+  nextRunAt: number | null;
+  runInProgress: boolean;
+  updatedAt: number;
+};
+
+export type GoogleChromeDmScheduleAuditEntry = {
+  at: number;
+  event: string;
+  source: string;
+  reason?: string;
+  processId?: number;
+  details?: Record<string, unknown>;
+};
+
+export function parsePersistedGoogleChromeDmSchedule(
+  raw: string | undefined,
+): PersistedGoogleChromeDmSchedule | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    if (!value || typeof value !== "object" || value.version !== 1 ||
+      typeof value.enabled !== "boolean" ||
+      typeof value.minMinutes !== "number" || !Number.isFinite(value.minMinutes) ||
+      typeof value.maxMinutes !== "number" || !Number.isFinite(value.maxMinutes) ||
+      typeof value.runInProgress !== "boolean" ||
+      typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt)) {
+      return null;
+    }
+    if (value.enabled && (value.minMinutes <= 0 || value.maxMinutes < value.minMinutes)) return null;
+    const body = value.body === null
+      ? null
+      : value.body && typeof value.body === "object" && !Array.isArray(value.body)
+        ? value.body as Record<string, unknown>
+        : undefined;
+    if (body === undefined) return null;
+    const nextRunAt = value.nextRunAt === null
+      ? null
+      : typeof value.nextRunAt === "number" && Number.isFinite(value.nextRunAt) && value.nextRunAt > 0
+        ? value.nextRunAt
+        : undefined;
+    if (nextRunAt === undefined) return null;
+    return {
+      version: 1,
+      enabled: value.enabled,
+      minMinutes: value.minMinutes,
+      maxMinutes: value.maxMinutes,
+      body,
+      nextRunAt,
+      runInProgress: value.runInProgress,
+      updatedAt: value.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseGoogleChromeDmScheduleAudit(
+  raw: string | undefined,
+): GoogleChromeDmScheduleAuditEntry[] {
+  if (!raw) return [];
+  try {
+    const value = JSON.parse(raw);
+    if (!Array.isArray(value)) return [];
+    return value.filter((entry): entry is GoogleChromeDmScheduleAuditEntry =>
+      !!entry && typeof entry === "object" &&
+      Number.isFinite(entry.at) &&
+      typeof entry.event === "string" &&
+      typeof entry.source === "string",
+    ).slice(-GOOGLE_CHROME_DM_SCHEDULE_AUDIT_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+export function appendGoogleChromeDmScheduleAudit(
+  previous: GoogleChromeDmScheduleAuditEntry[],
+  entry: GoogleChromeDmScheduleAuditEntry,
+): GoogleChromeDmScheduleAuditEntry[] {
+  return [...previous, entry].slice(-GOOGLE_CHROME_DM_SCHEDULE_AUDIT_LIMIT);
+}
+
 let scheduledRun: ScheduledRun | null = null;
 let generation = 0;
 

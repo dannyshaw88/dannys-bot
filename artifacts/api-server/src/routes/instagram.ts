@@ -131,13 +131,20 @@ import {
   type ProxyConfig,
 } from "../instagram/browserSession";
 import {
+  appendGoogleChromeDmScheduleAudit,
   cancelGoogleChromeDmSchedule,
   getGoogleChromeDmScheduledAt,
   getGoogleChromeDmScheduleDetails,
+  GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY,
+  GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY,
   isGoogleChromeDmScheduleCurrent,
+  parseGoogleChromeDmScheduleAudit,
+  parsePersistedGoogleChromeDmSchedule,
   prepareGoogleChromeDmRepeatBody,
   scheduleGoogleChromeDmRun,
   updateGoogleChromeReplyRefreshSetting,
+  type GoogleChromeDmScheduleAuditEntry,
+  type PersistedGoogleChromeDmSchedule,
 } from "../instagram/googleChromeDmScheduler";
 import {
   appendGoogleChromeDmDiagnostic,
@@ -161,8 +168,77 @@ const googleChromeDmRepeatSettings = new Map<number, GoogleChromeDmRepeatSetting
 const googleChromeDmRepeatBodies = new Map<number, Record<string, unknown>>();
 const googleChromeDmStatusSnapshots = new Map<number, string>();
 const googleChromeDmMissingScheduleWarnings = new Set<number>();
+let googleChromeDmPersistenceQueue: Promise<void> = Promise.resolve();
 let googleChromeDmDiagnosticSequence = 0;
 let googleChromeDmStartupDiagnosticWritten = false;
+
+function serializeGoogleChromeDmPersistence<T>(operation: () => Promise<T>): Promise<T> {
+  const result = googleChromeDmPersistenceQueue.then(operation, operation);
+  googleChromeDmPersistenceQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function currentPersistedGoogleChromeDmSchedule(
+  profileId: number,
+  overrides: Partial<PersistedGoogleChromeDmSchedule> = {},
+): PersistedGoogleChromeDmSchedule {
+  const settings = googleChromeDmRepeatSettings.get(profileId);
+  return {
+    version: 1,
+    enabled: settings?.enabled ?? false,
+    minMinutes: settings?.minMinutes ?? 0,
+    maxMinutes: settings?.maxMinutes ?? 0,
+    body: googleChromeDmRepeatBodies.get(profileId) ?? null,
+    nextRunAt: getGoogleChromeDmScheduledAt(),
+    runInProgress: isGoogleChromeDmRunActive(profileId),
+    updatedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+async function persistGoogleChromeDmSchedule(
+  profileId: number,
+  overrides: Partial<PersistedGoogleChromeDmSchedule> = {},
+): Promise<void> {
+  const state = currentPersistedGoogleChromeDmSchedule(profileId, overrides);
+  await serializeGoogleChromeDmPersistence(() =>
+    storage.setGlobalSetting(GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY, JSON.stringify(state)),
+  );
+}
+
+async function recordGoogleChromeDmScheduleAudit(
+  profileId: number,
+  event: string,
+  source: string,
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  const entry: GoogleChromeDmScheduleAuditEntry = {
+    at: Date.now(),
+    event,
+    source,
+    ...(typeof details.reason === "string" ? { reason: details.reason } : {}),
+    processId: process.pid,
+    details,
+  };
+  await serializeGoogleChromeDmPersistence(async () => {
+    const settings = await storage.getGlobalSettings();
+    const prior = parseGoogleChromeDmScheduleAudit(settings[GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY]);
+    const next = appendGoogleChromeDmScheduleAudit(prior, entry);
+    await storage.setGlobalSetting(GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY, JSON.stringify(next));
+  });
+  appendGoogleChromeDmDiagnostic(profileId, event, {
+    ...details,
+    source,
+    at: entry.at,
+    processId: process.pid,
+  }, event.includes("cancel") ? "stop" : "step");
+}
+
+function parseScheduleSource(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const normalized = value.trim().slice(0, 120);
+  return normalized || fallback;
+}
 
 function createGoogleChromeDmRunId(trigger: "manual" | "scheduled"): string {
   googleChromeDmDiagnosticSequence++;
@@ -210,11 +286,16 @@ async function inspectGoogleChromeDmSession(session: any): Promise<Record<string
   return snapshot;
 }
 
-function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, unknown>): void {
+async function scheduleNextGoogleChromeDmRun(
+  profileId: number,
+  body: Record<string, unknown>,
+  options: { delayMs?: number; source?: string } = {},
+): Promise<void> {
   const settings = googleChromeDmRepeatSettings.get(profileId);
   if (!settings?.enabled) {
     appendGoogleChromeDmDiagnostic(profileId, "schedule-not-armed", {
       reason: "schedule-disabled",
+      source: options.source ?? "run-completion",
       processId: process.pid,
       activeRun: isGoogleChromeDmRunActive(profileId),
       savedRunBody: googleChromeDmRepeatBodies.has(profileId),
@@ -225,6 +306,7 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
   if (!repeatBody) {
     appendGoogleChromeDmDiagnostic(profileId, "schedule-not-armed", {
       reason: "reply-refresh-each-execution-disabled",
+      source: options.source ?? "run-completion",
       processId: process.pid,
       activeRun: isGoogleChromeDmRunActive(profileId),
       savedRunBody: googleChromeDmRepeatBodies.has(profileId),
@@ -232,10 +314,21 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     return;
   }
   googleChromeDmRepeatBodies.set(profileId, repeatBody);
-  const delayMs = (settings.minMinutes +
+  const delayMs = options.delayMs ?? (settings.minMinutes +
     Math.random() * Math.max(0, settings.maxMinutes - settings.minMinutes)) * 60_000;
+  const plannedAt = Date.now() + Math.max(0, delayMs);
+  await persistGoogleChromeDmSchedule(profileId, {
+    body: repeatBody,
+    enabled: true,
+    minMinutes: settings.minMinutes,
+    maxMinutes: settings.maxMinutes,
+    nextRunAt: plannedAt,
+    runInProgress: false,
+  });
   const parentRunId = typeof repeatBody._diagnosticRunId === "string" ? repeatBody._diagnosticRunId : null;
-  const { fireAt, token } = scheduleGoogleChromeDmRun(delayMs, (currentToken, timing) => {
+  const { fireAt, token } = scheduleGoogleChromeDmRun(
+    Math.max(0, plannedAt - Date.now()),
+    (currentToken, timing) => {
     const runId = createGoogleChromeDmRunId("scheduled");
     appendGoogleChromeDmDebugLog(
       profileId,
@@ -277,8 +370,32 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
       minAmount > 0 && maxAmount >= minAmount) {
       scheduledBody.amount = Math.floor(minAmount + Math.random() * (maxAmount - minAmount + 1));
     }
-    void executeGoogleChromeDmRequest(profileId, scheduledBody, runId)
+    void persistGoogleChromeDmSchedule(profileId, {
+      body: latestRepeatBody,
+      enabled: true,
+      minMinutes: settings.minMinutes,
+      maxMinutes: settings.maxMinutes,
+      nextRunAt: null,
+      runInProgress: true,
+    }).then(async () => {
+      if (!isGoogleChromeDmScheduleCurrent(currentToken)) {
+        appendGoogleChromeDmDiagnostic(profileId, "scheduled-run-not-started", {
+          runId,
+          reason: "schedule-cancelled-while-persisting-start",
+          scheduleToken: currentToken,
+          processId: process.pid,
+        }, "stop");
+        return null;
+      }
+      await recordGoogleChromeDmScheduleAudit(profileId, "scheduled-run-started", "scheduler-timer", {
+        runId,
+        scheduleToken: currentToken,
+        scheduledAt: timing.scheduledAt,
+      });
+      return executeGoogleChromeDmRequest(profileId, scheduledBody, runId);
+    })
       .then(result => {
+        if (!result) return;
         appendGoogleChromeDmDiagnostic(profileId, "scheduled-run-result", {
           runId,
           scheduleToken: currentToken,
@@ -331,7 +448,15 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
         const refreshedNextBody = prepareGoogleChromeDmRepeatBody(nextBody);
         if (!refreshedNextBody) return;
         googleChromeDmRepeatBodies.set(profileId, refreshedNextBody);
-        scheduleNextGoogleChromeDmRun(profileId, refreshedNextBody);
+        void scheduleNextGoogleChromeDmRun(profileId, refreshedNextBody, {
+          source: "scheduled-run-completed",
+        }).catch(error => {
+          appendGoogleChromeDmDiagnostic(profileId, "schedule-rearm-failed", {
+            source: "scheduled-run-completed",
+            errorMessage: String(error?.message ?? error).slice(0, 500),
+            processId: process.pid,
+          }, "error");
+        });
       })
       .catch(error => {
         appendGoogleChromeDmDiagnostic(profileId, "scheduled-run-threw", {
@@ -354,13 +479,22 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
             scheduleToken: currentToken,
             processId: process.pid,
           }, "fail");
-          scheduleNextGoogleChromeDmRun(profileId, {
+          void scheduleNextGoogleChromeDmRun(profileId, {
             ...(googleChromeDmRepeatBodies.get(profileId) ?? latestRepeatBody),
             _diagnosticRunId: runId,
+          }, {
+            source: "scheduled-run-error",
+          }).catch(rearmError => {
+            appendGoogleChromeDmDiagnostic(profileId, "schedule-rearm-failed", {
+              source: "scheduled-run-error",
+              errorMessage: String(rearmError?.message ?? rearmError).slice(0, 500),
+              processId: process.pid,
+            }, "error");
           });
         }
       });
-  });
+    },
+  );
   const scheduleDetails = getGoogleChromeDmScheduleDetails();
   appendGoogleChromeDmDebugLog(
     profileId,
@@ -376,6 +510,7 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     configuredMinMinutes: settings.minMinutes,
     configuredMaxMinutes: settings.maxMinutes,
     trigger: parentRunId ? "after-run" : "configuration-update",
+    source: options.source ?? "run-completion",
     processId: process.pid,
     processUptimeMs: Math.round(process.uptime() * 1000),
     electronBridgeAvailable: !!process.env.EB_IPC_PORT,
@@ -395,6 +530,87 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     scrollPasses: repeatBody.startScrollPasses ?? 0,
     messagedCount: Array.isArray(repeatBody.alreadyMessagedUrls) ? repeatBody.alreadyMessagedUrls.length : 0,
     processedCount: Array.isArray(repeatBody.processedUrls) ? repeatBody.processedUrls.length : 0,
+  });
+}
+
+async function restoreGoogleChromeDmSchedule(profileId: number): Promise<void> {
+  const globalSettings = await storage.getGlobalSettings();
+  const audit = parseGoogleChromeDmScheduleAudit(
+    globalSettings[GOOGLE_CHROME_DM_SCHEDULE_AUDIT_SETTING_KEY],
+  );
+  for (const entry of audit.slice(-15)) {
+    appendGoogleChromeDmDiagnostic(profileId, "prior-session-schedule-audit", entry);
+  }
+
+  const persisted = parsePersistedGoogleChromeDmSchedule(
+    globalSettings[GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY],
+  );
+  if (!persisted) {
+    appendGoogleChromeDmDiagnostic(profileId, "schedule-restore-skipped", {
+      reason: globalSettings[GOOGLE_CHROME_DM_SCHEDULE_SETTING_KEY]
+        ? "persisted-schedule-invalid"
+        : "no-persisted-schedule",
+      processId: process.pid,
+    });
+    return;
+  }
+  googleChromeDmRepeatSettings.set(profileId, {
+    enabled: persisted.enabled,
+    minMinutes: persisted.minMinutes,
+    maxMinutes: persisted.maxMinutes,
+  });
+  if (persisted.body) googleChromeDmRepeatBodies.set(profileId, persisted.body);
+  appendGoogleChromeDmDiagnostic(profileId, "schedule-restore-state-loaded", {
+    enabled: persisted.enabled,
+    minMinutes: persisted.minMinutes,
+    maxMinutes: persisted.maxMinutes,
+    hasSavedRunBody: !!persisted.body,
+    nextRunAt: persisted.nextRunAt,
+    runInProgress: persisted.runInProgress,
+    updatedAt: persisted.updatedAt,
+    processId: process.pid,
+  });
+  if (!persisted.enabled || !persisted.body) {
+    appendGoogleChromeDmDiagnostic(profileId, "schedule-restore-skipped", {
+      reason: persisted.enabled ? "no-saved-run-body" : "schedule-was-disabled",
+      processId: process.pid,
+    });
+    return;
+  }
+  if (!prepareGoogleChromeDmRepeatBody(persisted.body)) {
+    googleChromeDmRepeatSettings.set(profileId, { enabled: false, minMinutes: 0, maxMinutes: 0 });
+    await persistGoogleChromeDmSchedule(profileId, {
+      ...persisted,
+      enabled: false,
+      nextRunAt: null,
+      runInProgress: false,
+    });
+    await recordGoogleChromeDmScheduleAudit(profileId, "schedule-cancelled", "api-startup-restore", {
+      reason: "saved-run-body-is-no-longer-repeatable",
+      previousNextRunAt: persisted.nextRunAt,
+    });
+    return;
+  }
+
+  let delayMs: number | undefined;
+  let restoreMode: string;
+  if (persisted.runInProgress) {
+    restoreMode = "after-interrupted-run";
+  } else if (persisted.nextRunAt !== null) {
+    restoreMode = persisted.nextRunAt <= Date.now() ? "overdue-run-once" : "remaining-delay";
+    delayMs = Math.max(0, persisted.nextRunAt - Date.now());
+  } else {
+    restoreMode = "enabled-without-pending-run";
+  }
+  await scheduleNextGoogleChromeDmRun(profileId, persisted.body, {
+    ...(delayMs === undefined ? {} : { delayMs }),
+    source: "api-process-restart",
+  });
+  await recordGoogleChromeDmScheduleAudit(profileId, "schedule-restored", "api-process-restart", {
+    restoreMode,
+    previousNextRunAt: persisted.nextRunAt,
+    runInProgress: persisted.runInProgress,
+    nextRunAt: getGoogleChromeDmScheduledAt(),
   });
 }
 
