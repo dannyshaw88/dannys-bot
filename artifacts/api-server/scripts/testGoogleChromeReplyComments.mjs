@@ -55,7 +55,11 @@ try {
         mainComposer.setAttribute("aria-label", "Comment as Test User");
         dialog.append(mainComposer);
         const names = post.dataset.post === "first"
-          ? [{ name: "Saved Person", id: "11" }, { name: "New Person", id: "12" }]
+          ? [
+              { name: "Saved Person", id: "11" },
+              { name: "New Person", id: "12" },
+              { name: "Daniel Shaw", id: "14", selfAttribution: true },
+            ]
           : [{ name: "New Person", id: "12" }];
         for (const person of names) {
           const row = document.createElement("div");
@@ -64,6 +68,11 @@ try {
           const author = document.createElement("a");
           author.href = "/profile.php?id=" + person.id;
           author.innerText = person.name;
+          if (person.selfAttribution) {
+            const selfMarker = document.createElement("span");
+            selfMarker.innerText = "Commented on by Daniel Shaw";
+            row.append(selfMarker);
+          }
           const reply = document.createElement("button");
           reply.innerText = "Reply";
           reply.addEventListener("click", () => {
@@ -187,8 +196,10 @@ try {
   assert.equal(result.sent, 2, "the new commenter and their expanded reply should receive a reply");
   assert.equal(await page.evaluate(() => window.replySendClicks), 2,
     "the visible blue send arrow is clicked exactly once for each reply");
-  assert.equal(result.skipped, 2, "saved history and the duplicate author on the next post should both be skipped");
+  assert.equal(result.skipped, 3, "saved history, the current account, and the duplicate author on the next post should be skipped");
   assert.deepEqual(replied.map(author => author.name), ["New Person", "Nested Person"], "only confirmed replies are added to saved history");
+  assert.ok(logs.some(message => message.includes("skipped Daniel Shaw; Facebook marked this comment as authored by the current account")),
+    "Facebook's own-comment attribution prevents replies to the current account");
   assert.deepEqual(await page.evaluate(() => window.openedPosts), ["first", "second"], "only posts with a View more control open");
   assert.equal(await page.$("[role='dialog']"), null, "the post dialog closes after comment processing");
   assert.equal(result.processedUrls.length, 2, "fully exhausted eligible posts are checkpointed");

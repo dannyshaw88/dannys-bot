@@ -1667,3 +1667,17 @@ mtime_ms = 1798640590813
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/4cf54303-d981-4429-943c-b158dc31f942/8a97ad21-b972-40f3-ab71-3e5591b27750"
 storage_version_token = "1798640624389208"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "l2aGAPywo36A_8ySN71kW"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-self-guard-hotpatch.zip"
+type = "unspecified"
+title = "Facebook self-reply guard hot patch"
+description = "Skips comments Facebook marks as authored by the current account, while continuing to process other commenters. Contains only the replacement API bundle."
+logical_id = "34275c30-7bec-406c-b49b-3a18c73bfd73"
+content_hash = "sha256:c1382cac8aace1ee022324aee8bc8703cd9f422a814073c28155f5d6d1ffd8e5"
+size = 2113517
+mtime_ms = 1798641075834
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/34275c30-7bec-406c-b49b-3a18c73bfd73/847eeb9b-6096-425a-bae5-b69f7b7315ea"
+storage_version_token = "1798641102475716"
+content_type = "application/octet-stream"

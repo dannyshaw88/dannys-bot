@@ -41,6 +41,7 @@ type ReplyPageResult = {
     name: string;
     profileUrl: string;
     photoUrl?: string;
+    selfAuthored?: boolean;
     hasMoreReplies?: boolean;
     threadExpanded?: boolean;
   }>;
@@ -50,6 +51,7 @@ type ReplyPageResult = {
   hasUnsentDraft?: boolean;
   submitLabel?: string;
   submitTarget?: { x: number; y: number };
+  submitScrolled?: boolean;
   beforeReplyCount?: number;
   sent?: boolean;
   wheelTargetFound?: boolean;
@@ -283,6 +285,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       replyButton: any;
       author: GoogleChromeRepliedAuthor;
       commentKey: string;
+      selfAuthored: boolean;
       hasMoreReplies?: boolean;
       threadExpanded?: boolean;
     }> = [];
@@ -307,6 +310,7 @@ export function inspectGoogleChromeReplyCommentsPage(
         const avatar = allElements(ancestor, "img").find(image => visible(image) && image.getAttribute?.("src"));
         const photoUrl = String(avatar?.getAttribute?.("src") || "");
         const rowText = normalize(ancestor.innerText || ancestor.textContent || "");
+        const selfAttribution = `commented on by ${author.name}`.toLowerCase();
         const currentCommentKey = `${author.profileUrl.toLowerCase()}|${normalizedName(rowText).slice(0, 300)}`;
         const commentKey = String(
           ancestor.getAttribute?.("data-aura-reply-comment-key") || currentCommentKey,
@@ -316,6 +320,7 @@ export function inspectGoogleChromeReplyCommentsPage(
           replyButton,
           author: { ...author, ...(photoUrl ? { photoUrl } : {}) },
           commentKey,
+          selfAuthored: rowText.toLowerCase().includes(selfAttribution),
           hasMoreReplies: buttonsIn(ancestor).some(isViewRepliesControl),
           threadExpanded: ancestor.getAttribute?.("data-aura-reply-thread-expanded") === "true",
         };
@@ -395,6 +400,8 @@ export function inspectGoogleChromeReplyCommentsPage(
     ).filter(visible))];
     let ancestor = editor?.parentElement;
     for (let depth = 0; ancestor && ancestor !== dialog && depth < 12; depth++, ancestor = ancestor.parentElement) {
+      const localEditors = editorsIn(ancestor);
+      if (localEditors.length !== 1 || localEditors[0] !== editor) continue;
       const controls = composerControls(ancestor);
       for (const button of controls) {
         const label = textOf(button);
@@ -426,6 +433,9 @@ export function inspectGoogleChromeReplyCommentsPage(
         button.getAttribute?.("aria-disabled") !== "true" &&
         button.getAttribute?.("data-aura-reply-trigger") !== "true" &&
         !isExactReplyControl(button) &&
+        !/(?:gif|sticker|emoji|camera|photo|attach|reaction|like|share)/i.test(
+          `${textOf(button)} ${button.getAttribute?.("data-testid") || ""}`,
+        ) &&
         styleIsBlue(button),
       );
       if (blueControls.length === 1) {
@@ -538,6 +548,7 @@ export function inspectGoogleChromeReplyCommentsPage(
         commentKey: item.commentKey,
         name: item.author.name,
         profileUrl: item.author.profileUrl,
+        selfAuthored: item.selfAuthored,
         hasMoreReplies: item.hasMoreReplies,
         threadExpanded: item.threadExpanded,
         ...(item.author.photoUrl ? { photoUrl: item.author.photoUrl } : {}),
@@ -644,6 +655,19 @@ export function inspectGoogleChromeReplyCommentsPage(
           diagnostic: `The selected reply composer has no unique Send, Send reply, Comment, or Post submit control. Visible composer controls=${JSON.stringify(submit.visibleControls)}.`,
         };
       }
+      if (!submit.control.isConnected) {
+        return {
+          pageUrl,
+          dialogFound: true,
+          composerFound: true,
+          clicked: false,
+          diagnostic: "The reply submit control detached before it could be brought into view.",
+        };
+      }
+      const beforeScroll = submit.control.getBoundingClientRect?.();
+      const beforeLeft = Number(beforeScroll?.left);
+      const beforeTop = Number(beforeScroll?.top);
+      submit.control.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       const rect = submit.control.getBoundingClientRect?.();
       const x = Number(rect?.left) + Number(rect?.width) / 2;
       const y = Number(rect?.top) + Number(rect?.height) / 2;
@@ -657,6 +681,16 @@ export function inspectGoogleChromeReplyCommentsPage(
           diagnostic: "The unique reply submit control was found but has no safe visible click point.",
         };
       }
+      const hitTarget = doc.elementFromPoint?.(x, y);
+      if (!hitTarget || (hitTarget !== submit.control && !submit.control.contains?.(hitTarget))) {
+        return {
+          pageUrl,
+          dialogFound: true,
+          composerFound: true,
+          clicked: false,
+          diagnostic: "The reply send button is covered or clipped at its live click point; no nearby composer control was clicked.",
+        };
+      }
       return {
         pageUrl,
         dialogFound: true,
@@ -664,6 +698,8 @@ export function inspectGoogleChromeReplyCommentsPage(
         clicked: true,
         submitLabel: submit.label || textOf(submit.control),
         submitTarget: { x, y },
+        submitScrolled: Math.abs(Number(rect.left) - beforeLeft) > 1 ||
+          Math.abs(Number(rect.top) - beforeTop) > 1,
       };
     }
     const expectedText = String(args.expectedText || "");
@@ -1015,6 +1051,13 @@ export async function runGoogleChromeReplyComments(
         log(`Reply to Comments: selected ${nextComment.name} as the next unhandled commenter.`);
         const authorKey = normalizeUrl(nextComment.profileUrl);
         const nameKey = normalizeIdentityName(nextComment.name);
+        if (nextComment.selfAuthored) {
+          handledAuthors.add(authorKey);
+          handledAuthors.add(nameKey);
+          result.skipped++;
+          log(`Reply to Comments: skipped ${nextComment.name}; Facebook marked this comment as authored by the current account.`);
+          continue;
+        }
         if (handledAuthors.has(authorKey)) {
           result.skipped++;
           log(`Reply to Comments: skipped ${nextComment.name}; this run already handled that commenter.`);
@@ -1107,6 +1150,9 @@ export async function runGoogleChromeReplyComments(
           throw new Error(`Facebook's reply submit control for ${nextComment.name} had no safe click target.`);
         }
         if (stopped()) break;
+        if (submitted.submitScrolled) {
+          log(`Reply to Comments: scrolled the active composer to expose its send button for ${nextComment.name}.`);
+        }
         await page.mouse.click(submitted.submitTarget.x, submitted.submitTarget.y);
         log(`Reply to Comments: clicked the ${submitted.submitLabel || "reply"} submit control for ${nextComment.name}; checking for a published reply.`);
         const confirmation = await confirmReply(

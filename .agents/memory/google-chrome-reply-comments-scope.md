@@ -26,3 +26,9 @@ Confirm published replies across the entire post dialog, not only inside the ori
 **Why:** A real run visibly published the reply, but the row-local confirmation returned zero and aborted the post scan.
 
 **How to apply:** Capture the dialog-wide baseline before opening the reply composer, then require a new matching rendered message anywhere in the dialog and no remaining draft before advancing to another commenter.
+
+When a Facebook comment row explicitly says “Commented on by [the same profile name]”, treat that row as authored by the current account and skip it before opening Reply. Facebook may expose the attribution link as the row's apparent author, so ordinary duplicate-user history does not protect against replying to the bot's own comment.
+
+**Why:** A live run selected “Daniel Shaw” from Facebook's own-comment attribution and posted another reply to the current account.
+
+**How to apply:** Compare the row's normalized attribution text with its detected profile name, skip the matching self-authored row, and log the reason. Do not skip other users' rows or their replies.
