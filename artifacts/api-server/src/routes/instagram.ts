@@ -135,7 +135,9 @@ import {
   getGoogleChromeDmScheduledAt,
   getGoogleChromeDmScheduleDetails,
   isGoogleChromeDmScheduleCurrent,
+  prepareGoogleChromeDmRepeatBody,
   scheduleGoogleChromeDmRun,
+  updateGoogleChromeReplyRefreshSetting,
 } from "../instagram/googleChromeDmScheduler";
 import {
   appendGoogleChromeDmDiagnostic,
@@ -219,9 +221,20 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     });
     return;
   }
+  const repeatBody = prepareGoogleChromeDmRepeatBody(body);
+  if (!repeatBody) {
+    appendGoogleChromeDmDiagnostic(profileId, "schedule-not-armed", {
+      reason: "reply-refresh-each-execution-disabled",
+      processId: process.pid,
+      activeRun: isGoogleChromeDmRunActive(profileId),
+      savedRunBody: googleChromeDmRepeatBodies.has(profileId),
+    });
+    return;
+  }
+  googleChromeDmRepeatBodies.set(profileId, repeatBody);
   const delayMs = (settings.minMinutes +
     Math.random() * Math.max(0, settings.maxMinutes - settings.minMinutes)) * 60_000;
-  const parentRunId = typeof body._diagnosticRunId === "string" ? body._diagnosticRunId : null;
+  const parentRunId = typeof repeatBody._diagnosticRunId === "string" ? repeatBody._diagnosticRunId : null;
   const { fireAt, token } = scheduleGoogleChromeDmRun(delayMs, (currentToken, timing) => {
     const runId = createGoogleChromeDmRunId("scheduled");
     appendGoogleChromeDmDebugLog(
@@ -241,11 +254,22 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
       electronBridgeAvailable: !!process.env.EB_IPC_PORT,
       activeRunBeforeStart: isGoogleChromeDmRunActive(profileId),
     }, timing.driftMs > 10_000 ? "fail" : "step");
+    const latestRepeatBody = prepareGoogleChromeDmRepeatBody(
+      googleChromeDmRepeatBodies.get(profileId) ?? repeatBody,
+    );
+    if (!latestRepeatBody) {
+      appendGoogleChromeDmDiagnostic(profileId, "scheduled-run-skipped", {
+        runId,
+        reason: "reply-refresh-each-execution-disabled-before-fire",
+        scheduleToken: currentToken,
+      }, "stop");
+      return;
+    }
     const scheduledBody: Record<string, unknown> = {
-      ...body,
+      ...latestRepeatBody,
       _backgroundScheduled: true,
       _diagnosticRunId: runId,
-      _preserveSourceViewport: true,
+      _preserveSourceViewport: latestRepeatBody.toolType !== "reply-comments",
     };
     const minAmount = Number(scheduledBody.amountMin);
     const maxAmount = Number(scheduledBody.amountMax);
@@ -282,27 +306,32 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
         const processedUrls = Array.isArray(result.processedUrls)
           ? result.processedUrls.filter((value): value is string => typeof value === "string")
           : [];
-        const priorSent = Array.isArray(body.alreadyMessagedUrls)
-          ? body.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
+        const latestBody = prepareGoogleChromeDmRepeatBody(
+          googleChromeDmRepeatBodies.get(profileId) ?? latestRepeatBody,
+        ) ?? latestRepeatBody;
+        const priorSent = Array.isArray(latestBody.alreadyMessagedUrls)
+          ? latestBody.alreadyMessagedUrls.filter((value): value is string => typeof value === "string")
           : [];
-        const priorProcessed = Array.isArray(body.processedUrls)
-          ? body.processedUrls.filter((value): value is string => typeof value === "string")
+        const priorProcessed = Array.isArray(latestBody.processedUrls)
+          ? latestBody.processedUrls.filter((value): value is string => typeof value === "string")
           : [];
         const nextBody: Record<string, unknown> = {
-          ...body,
+          ...latestBody,
           _diagnosticRunId: runId,
-          _preserveSourceViewport: true,
+          _preserveSourceViewport: latestBody.toolType !== "reply-comments",
           alreadyMessagedUrls: [...new Set([...priorSent, ...sentUrls])].slice(-5000),
           processedUrls: [...new Set([...priorProcessed, ...processedUrls])].slice(-5000),
           startIndex: Number.isFinite(result.nextIndex)
             ? result.nextIndex
-            : body.startIndex ?? 0,
+            : latestBody.startIndex ?? 0,
           startScrollPasses: Number.isFinite(result.scrollPasses)
             ? result.scrollPasses
-            : body.startScrollPasses ?? 0,
+            : latestBody.startScrollPasses ?? 0,
         };
-        googleChromeDmRepeatBodies.set(profileId, nextBody);
-        scheduleNextGoogleChromeDmRun(profileId, nextBody);
+        const refreshedNextBody = prepareGoogleChromeDmRepeatBody(nextBody);
+        if (!refreshedNextBody) return;
+        googleChromeDmRepeatBodies.set(profileId, refreshedNextBody);
+        scheduleNextGoogleChromeDmRun(profileId, refreshedNextBody);
       })
       .catch(error => {
         appendGoogleChromeDmDiagnostic(profileId, "scheduled-run-threw", {
@@ -325,7 +354,10 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
             scheduleToken: currentToken,
             processId: process.pid,
           }, "fail");
-          scheduleNextGoogleChromeDmRun(profileId, { ...body, _diagnosticRunId: runId });
+          scheduleNextGoogleChromeDmRun(profileId, {
+            ...(googleChromeDmRepeatBodies.get(profileId) ?? latestRepeatBody),
+            _diagnosticRunId: runId,
+          });
         }
       });
   });
@@ -347,16 +379,22 @@ function scheduleNextGoogleChromeDmRun(profileId: number, body: Record<string, u
     processId: process.pid,
     processUptimeMs: Math.round(process.uptime() * 1000),
     electronBridgeAvailable: !!process.env.EB_IPC_PORT,
-    sourceType: body.sourceType,
-    targetUrl: body.url,
-    attachVideo: body.attachVideo === true,
-    amount: body.amount,
-    continueWhereLeftOff: body.continueWhereLeftOff === true,
-    preserveSourceViewport: body._preserveSourceViewport === true,
-    cursor: body.startIndex ?? 0,
-    scrollPasses: body.startScrollPasses ?? 0,
-    messagedCount: Array.isArray(body.alreadyMessagedUrls) ? body.alreadyMessagedUrls.length : 0,
-    processedCount: Array.isArray(body.processedUrls) ? body.processedUrls.length : 0,
+    sourceType: repeatBody.sourceType,
+    targetUrl: repeatBody.url,
+    attachVideo: repeatBody.attachVideo === true,
+    amount: repeatBody.amount,
+    continueWhereLeftOff: repeatBody.continueWhereLeftOff === true,
+    refreshEachExecution: repeatBody.refreshEachExecution === true ||
+      (Array.isArray(repeatBody.tasks) && repeatBody.tasks.some(task =>
+        task && typeof task === "object" &&
+        (task as Record<string, unknown>).toolType === "reply-comments" &&
+        (task as Record<string, unknown>).refreshEachExecution === true,
+      )),
+    preserveSourceViewport: repeatBody._preserveSourceViewport === true,
+    cursor: repeatBody.startIndex ?? 0,
+    scrollPasses: repeatBody.startScrollPasses ?? 0,
+    messagedCount: Array.isArray(repeatBody.alreadyMessagedUrls) ? repeatBody.alreadyMessagedUrls.length : 0,
+    processedCount: Array.isArray(repeatBody.processedUrls) ? repeatBody.processedUrls.length : 0,
   });
 }
 
@@ -5762,11 +5800,23 @@ export async function registerInstagramRoutes(
       enabled,
       minMinutes: enabled ? minMinutes : null,
       maxMinutes: enabled ? maxMinutes : null,
+      refreshEachExecution: typeof body.refreshEachExecution === "boolean"
+        ? body.refreshEachExecution
+        : null,
       previousSchedule: getGoogleChromeDmScheduleDetails(),
       activeRun: isGoogleChromeDmRunActive(profileId),
       hasSavedRunBody: googleChromeDmRepeatBodies.has(profileId),
       processId: process.pid,
     });
+    if (typeof body.refreshEachExecution === "boolean") {
+      const savedBody = googleChromeDmRepeatBodies.get(profileId);
+      if (savedBody) {
+        googleChromeDmRepeatBodies.set(
+          profileId,
+          updateGoogleChromeReplyRefreshSetting(savedBody, body.refreshEachExecution),
+        );
+      }
+    }
     googleChromeDmRepeatSettings.set(profileId, {
       enabled,
       minMinutes: enabled ? minMinutes : 0,

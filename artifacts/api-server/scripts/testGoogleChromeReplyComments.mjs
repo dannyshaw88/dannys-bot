@@ -10,6 +10,53 @@ const { code } = await transform(source, { loader: "ts", format: "esm" });
 const module = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const { inspectGoogleChromeReplyCommentsPage, runGoogleChromeReplyComments } = module;
 
+const schedulerSourcePath = new URL("../src/instagram/googleChromeDmScheduler.ts", import.meta.url);
+const schedulerSource = await fs.readFile(schedulerSourcePath, "utf8");
+const { code: schedulerCode } = await transform(schedulerSource, { loader: "ts", format: "esm" });
+const schedulerModule = await import(`data:text/javascript;base64,${Buffer.from(schedulerCode).toString("base64")}`);
+const { prepareGoogleChromeDmRepeatBody, updateGoogleChromeReplyRefreshSetting } = schedulerModule;
+const replyRepeatBody = {
+  toolType: "reply-comments",
+  refreshEachExecution: true,
+  continueWhereLeftOff: true,
+  processedUrls: ["old-post"],
+  startIndex: 8,
+  nextIndex: 9,
+};
+assert.deepEqual(prepareGoogleChromeDmRepeatBody(replyRepeatBody), {
+  ...replyRepeatBody,
+  continueWhereLeftOff: false,
+  processedUrls: [],
+  startIndex: 0,
+  nextIndex: 0,
+});
+assert.equal(prepareGoogleChromeDmRepeatBody({
+  ...replyRepeatBody,
+  refreshEachExecution: false,
+}), null);
+const mixedRepeatBody = {
+  toolType: "universal",
+  tasks: [
+    { toolType: "send-dms", startIndex: 4 },
+    replyRepeatBody,
+  ],
+};
+assert.deepEqual(prepareGoogleChromeDmRepeatBody(mixedRepeatBody)?.tasks, [
+  mixedRepeatBody.tasks[0],
+  {
+    ...replyRepeatBody,
+    continueWhereLeftOff: false,
+    processedUrls: [],
+    startIndex: 0,
+    nextIndex: 0,
+  },
+]);
+const disabledMixedBody = updateGoogleChromeReplyRefreshSetting(mixedRepeatBody, false);
+assert.deepEqual(
+  prepareGoogleChromeDmRepeatBody(disabledMixedBody)?.tasks,
+  [mixedRepeatBody.tasks[0]],
+);
+
 const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH ||
   execFileSync("which", ["chromium"], { encoding: "utf8" }).trim();
 const browser = await puppeteer.launch({

@@ -8,6 +8,53 @@ type ScheduledRun = {
 let scheduledRun: ScheduledRun | null = null;
 let generation = 0;
 
+function resetReplyStart(body: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...body,
+    continueWhereLeftOff: false,
+    processedUrls: [],
+    startIndex: 0,
+    nextIndex: 0,
+  };
+}
+
+export function updateGoogleChromeReplyRefreshSetting(
+  body: Record<string, unknown>,
+  refreshEachExecution: boolean,
+): Record<string, unknown> {
+  const updateTask = (task: Record<string, unknown>) => {
+    if (task.toolType !== "reply-comments") return task;
+    const updated = { ...task, refreshEachExecution };
+    return refreshEachExecution ? resetReplyStart(updated) : updated;
+  };
+  if (body.toolType === "reply-comments") return updateTask(body);
+  if (body.toolType !== "universal" || !Array.isArray(body.tasks)) return body;
+  return {
+    ...body,
+    tasks: body.tasks.map(task =>
+      task && typeof task === "object" && !Array.isArray(task)
+        ? updateTask(task as Record<string, unknown>)
+        : task,
+    ),
+  };
+}
+
+export function prepareGoogleChromeDmRepeatBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (body.toolType === "reply-comments") {
+    return body.refreshEachExecution === true ? resetReplyStart(body) : null;
+  }
+  if (body.toolType !== "universal" || !Array.isArray(body.tasks)) return body;
+  const tasks = body.tasks.flatMap(task => {
+    if (!task || typeof task !== "object" || Array.isArray(task)) return [];
+    const record = task as Record<string, unknown>;
+    if (record.toolType !== "reply-comments") return [record];
+    return record.refreshEachExecution === true ? [resetReplyStart(record)] : [];
+  });
+  return tasks.length > 0 ? { ...body, tasks } : null;
+}
+
 /** Schedule one backend-owned run; it does not depend on a renderer timer. */
 export function scheduleGoogleChromeDmRun(
   delayMs: number,

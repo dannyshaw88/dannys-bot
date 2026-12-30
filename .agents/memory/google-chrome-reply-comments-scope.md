@@ -38,3 +38,9 @@ Keep submit-button lookup inside the nearest ancestor containing only the active
 **Why:** An adjacent GIF control was clicked when the reply composer was clipped inside Facebook's scrollable post dialog.
 
 **How to apply:** If the button remains clipped, covered, or ambiguous after scrolling, stop without clicking a nearby control; log the failure and leave the unsent draft open.
+
+“Refresh Each Execution” is the opt-in repeat setting for Reply to Comments. Each scheduled reply run reloads its configured source pages and starts its scan at the top, even when Continue Where I Left Off is enabled. In a mixed run, an unchecked setting must not repeat the reply task, though Send DMs may continue on its own schedule.
+
+**Why:** The user requested that this checkbox schedule the next Reply to Comments execution and refresh each source before starting from the top.
+
+**How to apply:** Keep the repeat flag in the persisted reply task and scheduler body; reset only the reply cursor and processed-post list for its next run, leaving Send DM progress and replied-user history independent.

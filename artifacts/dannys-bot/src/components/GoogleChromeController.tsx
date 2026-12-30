@@ -471,6 +471,10 @@ export function GoogleChromeController() {
   );
   const [skipAlreadyMessaged, setSkipAlreadyMessaged] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.skipAlreadyMessaged", false);
   const [skipAlreadyReplied, setSkipAlreadyReplied] = usePersistentBrowserSetting<boolean>("aura.googleChrome.replyToComments.skipAlreadyReplied", true);
+  const [refreshEachExecution, setRefreshEachExecution] = usePersistentBrowserSetting<boolean>(
+    "aura.googleChrome.replyToComments.refreshEachExecution",
+    false,
+  );
   const [continueWhereLeftOff, setContinueWhereLeftOff] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.continueWhereLeftOff", false);
   const [girlsOnly, setGirlsOnly] = usePersistentBrowserSetting<boolean>("aura.googleChrome.sendDms.girlsOnly", false);
   const [intervalMin, setIntervalMin] = usePersistentBrowserSetting<string>("aura.googleChrome.sendDms.intervalMin", "3", true);
@@ -868,7 +872,8 @@ export function GoogleChromeController() {
       } = {};
       try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
       const sourceSignature = JSON.stringify(replySources.map(source => [source.type, source.url]));
-      const continueReply = continueWhereLeftOff && savedReplyProgress.sourceSignature === sourceSignature;
+      const continueReply = !refreshEachExecution && continueWhereLeftOff &&
+        savedReplyProgress.sourceSignature === sourceSignature;
       const replyProcessedUrls = continueReply && Array.isArray(savedReplyProgress.processedUrls)
         ? savedReplyProgress.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
         : [];
@@ -882,8 +887,9 @@ export function GoogleChromeController() {
         delayMaxSeconds,
         skipAlreadyReplied,
         skipAlreadyMessaged,
+        refreshEachExecution,
         alreadyMessagedUrls,
-        continueWhereLeftOff,
+        continueWhereLeftOff: !refreshEachExecution && continueWhereLeftOff,
         processedUrls: replyProcessedUrls,
         startIndex: continueReply && Number.isFinite(savedReplyProgress.nextIndex)
           ? Math.max(0, Math.floor(Number(savedReplyProgress.nextIndex)))
@@ -1009,7 +1015,8 @@ export function GoogleChromeController() {
     searchUrl, searchUrlEnabled,
     likesUrl, likesUrlEnabled,
     intervalMax, intervalMin, isDesktopApp, progress,
-    replyProgress, setNextRunAt, setProgress, setReplyProgress, skipAlreadyMessaged, skipAlreadyReplied,
+    refreshEachExecution, replyProgress, setNextRunAt, setProgress, setReplyProgress,
+    skipAlreadyMessaged, skipAlreadyReplied,
     savedVideos, toast, url, urlEnabled, writeDebugLog,
     followersMessage, followersMessageEnabled, groupMembersMessage, groupMembersMessageEnabled,
     groupPostsMessage, groupPostsMessageEnabled, likesMessage, likesMessageEnabled,
@@ -1079,7 +1086,8 @@ export function GoogleChromeController() {
       processedUrls?: unknown;
     } = {};
     try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
-    const continuing = continueWhereLeftOff && savedReplyProgress.sourceSignature === sourceSignature;
+    const continuing = !refreshEachExecution && continueWhereLeftOff &&
+      savedReplyProgress.sourceSignature === sourceSignature;
     const processedUrls = continuing && Array.isArray(savedReplyProgress.processedUrls)
       ? savedReplyProgress.processedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
       : [];
@@ -1102,14 +1110,15 @@ export function GoogleChromeController() {
           delayMaxSeconds: maxDelay,
           skipAlreadyReplied,
           skipAlreadyMessaged,
+          refreshEachExecution,
           alreadyMessagedUrls,
-          continueWhereLeftOff,
+          continueWhereLeftOff: !refreshEachExecution && continueWhereLeftOff,
           processedUrls,
           startIndex: continuing && Number.isFinite(savedReplyProgress.nextIndex)
             ? Math.max(0, Math.floor(Number(savedReplyProgress.nextIndex)))
             : 0,
           girlsOnly,
-          scheduleEnabled: true,
+          scheduleEnabled: refreshEachExecution,
           scheduleMinMinutes: minInterval,
           scheduleMaxMinutes: maxInterval,
         }),
@@ -1142,7 +1151,8 @@ export function GoogleChromeController() {
   }, [
     amountMax, amountMin, chromeRunActive, continueWhereLeftOff, delayMax, delayMin, girlsOnly,
     hasScheduledRun, intervalMax, intervalMin, isDesktopApp, progress, replyProgress,
-    setNextRunAt, setReplyProgress, setRunning, skipAlreadyMessaged, skipAlreadyReplied,
+    refreshEachExecution, setNextRunAt, setReplyProgress, setRunning,
+    skipAlreadyMessaged, skipAlreadyReplied,
     toast, writeDebugLog, revealSettings,
   ]);
 
@@ -1187,17 +1197,24 @@ export function GoogleChromeController() {
     if (!isDesktopApp) return;
     const minMinutes = parsePositive(intervalMin);
     const maxMinutes = parsePositive(intervalMax);
-    const enabled = minMinutes !== null && maxMinutes !== null && maxMinutes >= minMinutes;
+    const hasSendDmSources = urlEnabled || likesUrlEnabled || groupMembersUrlEnabled ||
+      groupPostsUrlEnabled || searchUrlEnabled;
+    const enabled = minMinutes !== null && maxMinutes !== null && maxMinutes >= minMinutes &&
+      (hasSendDmSources || refreshEachExecution);
     fetch(`/api/browser/${PROFILE_ID}/send-dms/schedule`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         enabled,
+        refreshEachExecution,
         minMinutes: enabled ? minMinutes : undefined,
         maxMinutes: enabled ? maxMinutes : undefined,
       }),
     }).catch(() => {});
-  }, [intervalMax, intervalMin, isDesktopApp]);
+  }, [
+    intervalMax, intervalMin, isDesktopApp, likesUrlEnabled, groupMembersUrlEnabled,
+    groupPostsUrlEnabled, refreshEachExecution, searchUrlEnabled, urlEnabled,
+  ]);
 
   const CheckRow = ({ id, checked, onCheckedChange, children, disabled = false }: {
     id: string;
@@ -1207,7 +1224,7 @@ export function GoogleChromeController() {
     disabled?: boolean;
   }) => (
     <div className="flex items-center gap-3">
-      <Checkbox id={id} checked={checked} onCheckedChange={value => onCheckedChange(value === true)} disabled={disabled} />
+      <Checkbox id={id} data-testid={id} checked={checked} onCheckedChange={value => onCheckedChange(value === true)} disabled={disabled} />
       <label htmlFor={id} className={`text-sm ${disabled ? "text-muted-foreground" : ""}`}>{children}</label>
     </div>
   );
@@ -1349,6 +1366,13 @@ export function GoogleChromeController() {
               </CheckRow>
               <CheckRow id="chrome-reply-skip-existing" checked={skipAlreadyReplied} onCheckedChange={setSkipAlreadyReplied}>
                 Skip already replied users
+              </CheckRow>
+              <CheckRow
+                id="chrome-reply-refresh-each-execution"
+                checked={refreshEachExecution}
+                onCheckedChange={setRefreshEachExecution}
+              >
+                Refresh Each Execution
               </CheckRow>
             </div>
             <PersistedSettingsGroup
