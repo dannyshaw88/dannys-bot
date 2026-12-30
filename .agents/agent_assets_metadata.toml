@@ -1611,3 +1611,17 @@ mtime_ms = 1798628545859
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/178b794f-edfe-4059-bda5-a34f3daf8c85/8e180187-e49b-4d69-ae74-e800421fab49"
 storage_version_token = "1798628556136283"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "SLHGIW894k0guuu9ryb_J"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-submit-fix-hotpatch.zip"
+type = "unspecified"
+title = "Aura Farming v1.2.691 Reply Submit Hot Patch"
+description = "Replacement API bundle for the installed desktop app; includes safer reply submission diagnostics and unsent-draft protection."
+logical_id = "e643ca25-34e9-4c3c-9a55-1fcaa9512964"
+content_hash = "sha256:973745ab865c2953afef86115e2e61388b32e1cbb0d929045aa35e28075ba4fe"
+size = 2112337
+mtime_ms = 1798629868443
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/e643ca25-34e9-4c3c-9a55-1fcaa9512964/a7e57a6f-4765-4442-9b86-9156b7791153"
+storage_version_token = "1798629881041138"
+content_type = "application/octet-stream"

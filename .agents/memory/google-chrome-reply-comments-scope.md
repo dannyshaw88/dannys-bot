@@ -14,3 +14,9 @@ For Group Posts discovery and open comment views, scroll with one native browser
 **Why:** A real run logged repeated feed-scroll progress while the Facebook page did not visibly move; direct DOM scroll mutation did not trigger the page's native feed scrolling.
 
 **How to apply:** Move the pointer into the selected visible scroll region, send one wheel event with a small viewport-relative delta, then confirm that the feed or comment container moved before logging a successful scroll.
+
+Never treat a generic “Reply” button as a submit control; it opens the composer. Submit only through a distinct Send, Send reply, Comment, or Post control. If a non-empty draft remains, leave the post dialog open rather than discarding it, and preserve the original reply error if cleanup also fails.
+
+**Why:** A real run left an unsent draft and raised Facebook's discard prompt. The cleanup failure masked the original submit failure, and the generic Reply fallback could click the composer-opening control again.
+
+**How to apply:** Log composer open, draft verification, submit click, and published-reply confirmation separately. On a failed submit, include visible row controls in the diagnostic; never click the post X while a non-empty draft remains.
