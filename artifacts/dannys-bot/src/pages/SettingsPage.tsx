@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useLocation } from "wouter";
-import { Users, Ban, Shield, ShieldAlert, CheckCircle2, XCircle, Loader2, RefreshCw, Database, KeyRound, Timer, FileText, AlertCircle, ScrollText, HardDrive, FolderOpen, RotateCcw, Trash2, Palette, Moon, Sun, BookOpen, ChevronRight, Phone, Power, Terminal, Download, Pencil, X, Crown, LogOut, UserCircle, Camera, Upload, Plus, Settings, Activity, Globe, MessageCircle, Ghost } from "lucide-react";
+import { Users, Ban, Shield, ShieldAlert, CheckCircle2, XCircle, Loader2, RefreshCw, Database, KeyRound, Timer, FileText, AlertCircle, ScrollText, HardDrive, FolderOpen, RotateCcw, Trash2, Palette, Moon, Sun, BookOpen, ChevronRight, Phone, Power, Terminal, Download, Pencil, X, Crown, LogOut, UserCircle, Camera, Upload, Plus, Settings, Activity, MessageCircle, Ghost } from "lucide-react";
 import type { GlobalSettings } from "@shared/schema";
 import { useTheme, THEME_COLORS } from "@/hooks/use-theme";
 
@@ -29,10 +29,6 @@ const LunaTestPage = lazy(() =>
 const GhostBrowserTabContent = lazy(() =>
   import("@/pages/CreateGhostPage").then((module) => ({ default: module.GhostBrowserTabContent })),
 );
-const GoogleChromeTabContent = lazy(() =>
-  import("@/pages/GoogleChromePage").then((module) => ({ default: module.GoogleChromeTabContent })),
-);
-
 function SettingsTabLoading() {
   return (
     <div className="flex items-center justify-center py-10 text-sm text-muted-foreground" role="status">
@@ -57,7 +53,6 @@ const SETTINGS_TABS = [
   { label: "Prompt Test", icon: MessageCircle },
   { label: "Data", icon: HardDrive },
   { label: "Ghost Browser", icon: Ghost },
-  { label: "Google Chrome", icon: Globe },
 ] as const;
 
 // ─── Jarvee parser helpers ───────────────────────────────────────────────────
@@ -699,13 +694,7 @@ export function SettingsPage() {
           <GhostBrowserTabContent />
         </Suspense>
       )}
-      {settingsTab === "google chrome" && (
-        <Suspense fallback={<SettingsTabLoading />}>
-          <GoogleChromeTabContent />
-        </Suspense>
-      )}
-
-      <div className={`space-y-4 w-full ${["my account", "trust scores", "fix images", "import/export", "prompt test", "ghost browser", "google chrome"].includes(settingsTab) ? "hidden" : ""}`}>
+      <div className={`space-y-4 w-full ${["my account", "trust scores", "fix images", "import/export", "prompt test", "ghost browser"].includes(settingsTab) ? "hidden" : ""}`}>
 
         {/* Talk to Equinox Bot shortcut */}
         <button
