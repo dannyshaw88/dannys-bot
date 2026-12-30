@@ -43,6 +43,7 @@ try {
     <script>
       window.openedPosts = [];
       window.replySendClicks = 0;
+      window.gifClicks = 0;
       const postText = post => post.dataset.post === "first" ? "First post" : "Second post";
       const addDialog = post => {
         const dialog = document.createElement("section");
@@ -85,6 +86,10 @@ try {
             const emoji = document.createElement("button");
             emoji.setAttribute("aria-label", "Emoji");
             emoji.style.cssText = "width:24px;height:24px;color:#65676b";
+            const gif = document.createElement("button");
+            gif.setAttribute("aria-label", "GIF");
+            gif.style.cssText = "width:24px;height:24px;color:#0866ff";
+            gif.addEventListener("click", () => { window.gifClicks++; });
             const send = document.createElement("div");
             send.setAttribute("role", "button");
             send.setAttribute("tabindex", "0");
@@ -97,7 +102,7 @@ try {
               dialog.append(published);
               composer.remove();
             });
-            composer.append(editor, emoji, send);
+            composer.append(editor, emoji, gif, send);
             row.after(composer);
             editor.focus();
           });
@@ -123,6 +128,10 @@ try {
                 const emoji = document.createElement("button");
                 emoji.setAttribute("aria-label", "Emoji");
                 emoji.style.cssText = "width:24px;height:24px;color:#65676b";
+                const gif = document.createElement("button");
+                gif.setAttribute("aria-label", "GIF");
+                gif.style.cssText = "width:24px;height:24px;color:#0866ff";
+                gif.addEventListener("click", () => { window.gifClicks++; });
                 const send = document.createElement("div");
                 send.setAttribute("role", "button");
                 send.setAttribute("tabindex", "0");
@@ -135,7 +144,7 @@ try {
                   dialog.append(published);
                   composer.remove();
                 });
-                composer.append(editor, emoji, send);
+                composer.append(editor, emoji, gif, send);
                 nested.after(composer);
                 editor.focus();
               });
@@ -196,6 +205,8 @@ try {
   assert.equal(result.sent, 2, "the new commenter and their expanded reply should receive a reply");
   assert.equal(await page.evaluate(() => window.replySendClicks), 2,
     "the visible blue send arrow is clicked exactly once for each reply");
+  assert.equal(await page.evaluate(() => window.gifClicks), 0,
+    "the nearby blue GIF control is never mistaken for the send arrow");
   assert.equal(result.skipped, 3, "saved history, the current account, and the duplicate author on the next post should be skipped");
   assert.deepEqual(replied.map(author => author.name), ["New Person", "Nested Person"], "only confirmed replies are added to saved history");
   assert.ok(logs.some(message => message.includes("skipped Daniel Shaw; Facebook marked this comment as authored by the current account")),
@@ -290,6 +301,100 @@ try {
     "the original Reply trigger is not clicked again as if it submitted the reply");
   assert.notEqual(await page.$("[role='dialog']"), null,
     "the post is left open instead of discarding an unsubmitted reply draft");
+
+  await page.setContent(`
+    <article role="article">
+      <a href="https://www.facebook.com/groups/321/permalink/1000/">Scroll target post</a>
+      <button id="scroll-target">View more comments</button>
+    </article>
+    <script>
+      window.replySendClicks = 0;
+      window.gifClicks = 0;
+      window.focusScrollTop = 0;
+      window.scrollTopAtSend = 0;
+      document.querySelector("#scroll-target").addEventListener("click", () => {
+        const dialog = document.createElement("section");
+        dialog.setAttribute("role", "dialog");
+        dialog.style.cssText = "position:fixed;top:20px;left:20px;width:600px;height:260px;overflow:auto;background:white";
+        dialog.innerHTML = "<div style='position:sticky;top:0;background:white'><h2>Scroll Target Post</h2><button aria-label='Close'>×</button></div>";
+        const mainComposer = document.createElement("div");
+        mainComposer.setAttribute("contenteditable", "true");
+        mainComposer.setAttribute("role", "textbox");
+        mainComposer.setAttribute("aria-label", "Comment as Test User");
+        const row = document.createElement("div");
+        row.setAttribute("role", "article");
+        const author = document.createElement("a");
+        author.href = "/profile.php?id=21";
+        author.innerText = "Scroll Test Person";
+        const reply = document.createElement("button");
+        reply.innerText = "Reply";
+        reply.addEventListener("click", () => {
+          const editor = document.createElement("div");
+          editor.setAttribute("contenteditable", "true");
+          editor.setAttribute("role", "textbox");
+          editor.setAttribute("aria-label", "Write a reply");
+          editor.innerText = author.innerText;
+          editor.addEventListener("focus", () => {
+            requestAnimationFrame(() => { window.focusScrollTop = dialog.scrollTop; });
+          }, { once: true });
+          const composer = document.createElement("div");
+          const gif = document.createElement("button");
+          gif.setAttribute("aria-label", "GIF");
+          gif.style.cssText = "width:24px;height:24px;color:#0866ff";
+          gif.addEventListener("click", () => { window.gifClicks++; });
+          const spacerInsideComposer = document.createElement("div");
+          spacerInsideComposer.style.height = "400px";
+          const send = document.createElement("div");
+          send.setAttribute("role", "button");
+          send.setAttribute("tabindex", "0");
+          send.style.cssText = "width:24px;height:24px;color:#0866ff";
+          send.innerHTML = "<svg width='20' height='20' viewBox='0 0 20 20'><path d='M2 10L18 2L13 18L9 12Z' fill='currentColor'></path></svg>";
+          send.addEventListener("click", () => {
+            window.replySendClicks++;
+            window.scrollTopAtSend = dialog.scrollTop;
+            const published = document.createElement("p");
+            published.innerText = editor.innerText;
+            dialog.append(published);
+            composer.remove();
+          });
+          composer.append(editor, gif, spacerInsideComposer, send);
+          row.after(composer);
+          editor.focus();
+        });
+        row.append(author, reply);
+        dialog.append(mainComposer, row);
+        dialog.querySelector("button[aria-label='Close']").addEventListener("click", () => dialog.remove());
+        document.body.append(dialog);
+      });
+    </script>
+  `);
+  const scrolledResult = await runGoogleChromeReplyComments({
+    evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+    goto: async () => {},
+    url: () => "https://www.facebook.com/groups/321/",
+    keyboard: page.keyboard,
+    mouse: page.mouse,
+  }, {
+    sources: [{
+      type: "groupPosts",
+      name: "Group Posts",
+      url: "https://www.facebook.com/groups/321/",
+      messages: ["The send control must be visible before clicking."],
+    }],
+    amount: 1,
+    delayMinSeconds: 0,
+    delayMaxSeconds: 0,
+    skipAlreadyReplied: false,
+    continueWhereLeftOff: false,
+    onLog: () => {},
+  });
+  assert.equal(scrolledResult.sent, 1, "a reply submits after its send arrow is scrolled into view");
+  assert.equal(await page.evaluate(() => window.replySendClicks), 1,
+    "the exposed blue send arrow receives the single click");
+  assert.equal(await page.evaluate(() => window.gifClicks), 0,
+    "the adjacent blue GIF button does not receive the click");
+  assert.ok(await page.evaluate(() => window.scrollTopAtSend > window.focusScrollTop),
+    "the active composer scrolls farther after focus to expose the send button");
 
   console.log("Google Chrome Reply to Comments fixture passed.");
 } finally {

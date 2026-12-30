@@ -268,10 +268,14 @@ export function inspectGoogleChromeReplyCommentsPage(
     return /^close(?:\b|$)/i.test(label) &&
       !/chat|tab|window|other|collapse|expand|minimi[sz]e|maximi[sz]e/i.test(label);
   };
+  const isExactReplyLabel = (element: any) =>
+    /^reply(?:\s+to\s+comment)?$/i.test(textOf(element));
   const isExactReplyControl = (element: any) =>
-    visible(element) && /^reply(?:\s+to\s+comment)?$/i.test(textOf(element));
+    visible(element) && isExactReplyLabel(element);
+  const isViewRepliesLabel = (element: any) =>
+    /^view \d[\d,.]* repl(?:y|ies)$/i.test(textOf(element));
   const isViewRepliesControl = (element: any) =>
-    visible(element) && /^view \d[\d,.]* repl(?:y|ies)$/i.test(textOf(element));
+    visible(element) && isViewRepliesLabel(element);
   const findCommentDialog = () => {
     return allElements(doc, "[role='dialog']").filter(visible).find(dialog => {
       const hasClose = buttonsIn(dialog).some(isCloseControl);
@@ -279,7 +283,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       return hasClose && Boolean(title);
     }) ?? null;
   };
-  const rowsInDialog = (dialog: any) => {
+  const rowsInDialog = (dialog: any, includeOffscreen = false) => {
     const rows: Array<{
       row: any;
       replyButton: any;
@@ -289,17 +293,21 @@ export function inspectGoogleChromeReplyCommentsPage(
       hasMoreReplies?: boolean;
       threadExpanded?: boolean;
     }> = [];
-    for (const replyButton of buttonsIn(dialog).filter(isExactReplyControl)) {
+    for (const replyButton of buttonsIn(dialog).filter(button =>
+      includeOffscreen ? isExactReplyLabel(button) : isExactReplyControl(button),
+    )) {
       let ancestor = replyButton.parentElement;
       let found: typeof rows[number] | null = null;
       for (let depth = 0; ancestor && ancestor !== dialog && depth < 12; depth++, ancestor = ancestor.parentElement) {
         const profiles = new Map<string, GoogleChromeRepliedAuthor>();
         for (const anchor of allElements(ancestor, "a[href]")) {
-          if (!visible(anchor)) continue;
+          if (!includeOffscreen && !visible(anchor)) continue;
           const author = profileFromAnchor(anchor);
           if (author) profiles.set(author.profileUrl.toLowerCase(), author);
         }
-        const replyButtons = buttonsIn(ancestor).filter(isExactReplyControl);
+        const replyButtons = buttonsIn(ancestor).filter(button =>
+          includeOffscreen ? isExactReplyLabel(button) : isExactReplyControl(button),
+        );
         const markedTriggers = replyButtons.filter(button =>
           button.getAttribute?.("data-aura-reply-trigger") === "true",
         );
@@ -321,7 +329,9 @@ export function inspectGoogleChromeReplyCommentsPage(
           author: { ...author, ...(photoUrl ? { photoUrl } : {}) },
           commentKey,
           selfAuthored: rowText.toLowerCase().includes(selfAttribution),
-          hasMoreReplies: buttonsIn(ancestor).some(isViewRepliesControl),
+          hasMoreReplies: buttonsIn(ancestor).some(button =>
+            includeOffscreen ? isViewRepliesLabel(button) : isViewRepliesControl(button),
+          ),
           threadExpanded: ancestor.getAttribute?.("data-aura-reply-thread-expanded") === "true",
         };
         break;
@@ -333,7 +343,7 @@ export function inspectGoogleChromeReplyCommentsPage(
   };
   const findRow = (dialog: any, commenterUrl?: string, commentKey?: string) => {
     const normalizedUrl = String(commenterUrl || "").replace(/\/+$/, "").toLowerCase();
-    const rows = rowsInDialog(dialog).filter(item =>
+    const rows = rowsInDialog(dialog, Boolean(commentKey)).filter(item =>
       !normalizedUrl || item.author.profileUrl.replace(/\/+$/, "").toLowerCase() === normalizedUrl,
     );
     const exact = rows.find(item => !commentKey || item.commentKey === commentKey);
@@ -849,7 +859,10 @@ export async function runGoogleChromeReplyComments(
       await wait(250);
     }
     if (stopped()) return latest;
-    throw new Error(`Facebook did not show a reply composer for ${authorUrl} after its Reply button was clicked.`);
+    throw new Error(
+      `Facebook did not show a reply composer for ${authorUrl} after its Reply button was clicked. ` +
+      `Last state=${latest.diagnostic ?? "unavailable"}.`,
+    );
   };
   const confirmReply = async (
     sourceUrl: string,

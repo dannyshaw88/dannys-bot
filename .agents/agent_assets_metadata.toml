@@ -1681,3 +1681,17 @@ mtime_ms = 1798641075834
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/34275c30-7bec-406c-b49b-3a18c73bfd73/847eeb9b-6096-425a-bae5-b69f7b7315ea"
 storage_version_token = "1798641102475716"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Va-y7cdMA7yxVLc6PovDL"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-send-scroll-hotpatch.zip"
+type = "unspecified"
+title = "Reply send-button scroll hot patch"
+description = "Scopes lookup to the active reply composer, scrolls the exact send control into view, and refuses clicks if another control covers it. Includes the earlier self-reply and confirmation fixes."
+logical_id = "2d44df9e-afee-41b3-bace-e537faf61676"
+content_hash = "sha256:8100977e5ef62ecfc1df97555174250c528ca8a734c2ba01a8ce9f52b44fd6f4"
+size = 2113944
+mtime_ms = 1798641475686
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/2d44df9e-afee-41b3-bace-e537faf61676/5f9cd75c-460d-42ee-b68e-78d5a179d23c"
+storage_version_token = "1798641502056719"
+content_type = "application/octet-stream"

@@ -32,3 +32,9 @@ When a Facebook comment row explicitly says “Commented on by [the same profile
 **Why:** A live run selected “Daniel Shaw” from Facebook's own-comment attribution and posted another reply to the current account.
 
 **How to apply:** Compare the row's normalized attribution text with its detected profile name, skip the matching self-authored row, and log the reason. Do not skip other users' rows or their replies.
+
+Keep submit-button lookup inside the nearest ancestor containing only the active reply editor. Exclude labeled GIF/sticker/media controls, scroll the selected send button into view, recompute its live center, and require `elementFromPoint` to resolve inside that button before clicking. Preserve the selected comment row by its marker even if the composer scrolls it out of view.
+
+**Why:** An adjacent GIF control was clicked when the reply composer was clipped inside Facebook's scrollable post dialog.
+
+**How to apply:** If the button remains clipped, covered, or ambiguous after scrolling, stop without clicking a nearby control; log the failure and leave the unsent draft open.
