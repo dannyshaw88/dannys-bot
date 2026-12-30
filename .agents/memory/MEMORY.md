@@ -34,6 +34,7 @@
 - [Git remote history and runtime-state cleanup](git-remote-runtime-state.md) — preserve remote history and runtime-state safety; the user handles every GitHub push
 - [Instagram Stories safety pointers](instagram-stories-safety.md) — consult the detailed notes for viewer timing/exits, action identity, dialog handling, tray markers, and composers
 - [Snapchat account banner wait](snapchat-account-banner-wait.md) — wait indefinitely through recurring Camera banners; tap the profile avatar once they clear
+- [Snapchat weekly weekdays](snapchat-weekly-days.md) — checked Phone Farm days are exact; never rotate them or treat their count as a random weekday count
 - [Snapchat spam-block threshold](snapchat-spam-block-threshold.md) — include unread rows with six or more new Snaps, excluding mixed Snap-and-Chat statuses
 - [Snapchat unread block settle](snapchat-unread-block-settle.md) — wait five seconds after confirmed spam blocks before choosing another unread row
 - [Snapchat unread chat age filter](snapchat-unread-chat-age.md) — parse the trailing age in combined row labels, then apply one random hourly cutoff per run

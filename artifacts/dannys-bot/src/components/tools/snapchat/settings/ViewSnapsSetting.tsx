@@ -21,7 +21,6 @@ export function ViewSnapsSetting({ value, loading, onUpdate }: ViewSnapsSettingP
       childrenChevron={
         <WeeklyDaySchedule
           daysOfWeek={value.daysOfWeek}
-          randomizeDays={value.randomizeDays}
           disabled={loading}
           testId="view-snaps"
           className="ml-0"

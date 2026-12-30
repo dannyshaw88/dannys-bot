@@ -10,16 +10,14 @@ const WEEKDAY_OPTIONS = [
 
 type WeeklyDayScheduleProps = {
   daysOfWeek: number[];
-  randomizeDays: boolean;
   disabled: boolean;
   testId: string;
   className?: string;
-  onChange: (patch: { daysOfWeek?: number[]; randomizeDays?: boolean }) => void;
+  onChange: (patch: { daysOfWeek: number[] }) => void;
 };
 
 export function WeeklyDaySchedule({
   daysOfWeek,
-  randomizeDays,
   disabled,
   testId,
   className,
@@ -69,21 +67,6 @@ export function WeeklyDaySchedule({
           {short}
         </label>
       ))}
-      <label
-        className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2 text-[10px] text-muted-foreground cursor-pointer select-none"
-        title="Choose a new set of days each PC-local week."
-      >
-        <input
-          type="checkbox"
-          checked={randomizeDays === true}
-          onChange={event => onChange({ randomizeDays: event.target.checked })}
-          disabled={disabled}
-          className="h-[15px] w-[15px] accent-primary"
-          aria-label="Randomiser"
-          data-testid={`${testId}-randomiser`}
-        />
-        Randomiser
-      </label>
     </div>
   );
 }

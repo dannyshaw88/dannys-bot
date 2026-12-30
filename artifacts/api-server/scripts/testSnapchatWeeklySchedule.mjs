@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
+const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "snapchat-weekly-schedule-"));
 try {
   const outfile = path.join(directory, "weekly-schedule.mjs");
   await build({
-    entryPoints: ["artifacts/api-server/src/mobile/hst/snapchat/weeklySchedule.ts"],
+    entryPoints: [path.join(workspaceRoot, "artifacts/api-server/src/mobile/hst/snapchat/weeklySchedule.ts")],
     outfile,
     bundle: true,
     platform: "node",
@@ -20,12 +21,11 @@ try {
     getSnapchatCopySchedule,
     getWeeklyScheduledDays,
     isSnapchatToolScheduledToday,
-    localWeekStartKey,
     SNAPCHAT_WEEKLY_TOOL_KEYS,
   } = await import(pathToFileURL(outfile).href);
   const settingsOutfile = path.join(directory, "snapchat-settings.mjs");
   await build({
-    entryPoints: ["artifacts/api-server/src/mobile/hst/settings/snapchat/index.ts"],
+    entryPoints: [path.join(workspaceRoot, "artifacts/api-server/src/mobile/hst/settings/snapchat/index.ts")],
     outfile: settingsOutfile,
     bundle: true,
     platform: "node",
@@ -35,7 +35,7 @@ try {
   const { snapchatToolsSettingsSchema } = await import(pathToFileURL(settingsOutfile).href);
   const legacySettings = snapchatToolsSettingsSchema.parse({});
   const runnerSource = await fs.readFile(
-    "artifacts/api-server/src/mobile/hst/snapchat/runner.ts",
+    path.join(workspaceRoot, "artifacts/api-server/src/mobile/hst/snapchat/runner.ts"),
     "utf8",
   );
   for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
@@ -52,31 +52,25 @@ try {
   }
 
   const monday = new Date(2026, 10, 16, 12);
-  const sundayInSameWeek = new Date(2026, 10, 22, 23);
-  const nextMonday = new Date(2026, 10, 23, 0);
-  assert.equal(localWeekStartKey(monday), "2026-11-16");
-  assert.equal(localWeekStartKey(sundayInSameWeek), "2026-11-16");
-  assert.equal(localWeekStartKey(nextMonday), "2026-11-23");
+  const wednesday = new Date(2026, 10, 18, 12);
+  const sunday = new Date(2026, 10, 22, 23);
 
   const fixedDays = { daysOfWeek: [1, 3, 5], randomizeDays: false };
   for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
     assert.deepEqual(getWeeklyScheduledDays(fixedDays, toolKey, "slot-a", monday), [1, 3, 5]);
     assert.equal(isSnapchatToolScheduledToday(fixedDays, toolKey, "slot-a", monday), true);
     assert.equal(
-      isSnapchatToolScheduledToday(fixedDays, toolKey, "slot-a", new Date(2026, 10, 18, 12)),
+      isSnapchatToolScheduledToday(fixedDays, toolKey, "slot-a", wednesday),
       true,
     );
   }
-  assert.equal(isSnapchatToolScheduledToday(fixedDays, "addFriends", "slot-a", sundayInSameWeek), false);
+  assert.equal(isSnapchatToolScheduledToday(fixedDays, "addFriends", "slot-a", sunday), false);
 
   const randomized = { daysOfWeek: [1, 3, 5], randomizeDays: true };
-  const firstWeek = getWeeklyScheduledDays(randomized, "massSnap", "slot-a", monday);
-  assert.equal(firstWeek.length, 3, "the ticked-day count sets the weekly randomized day count");
-  assert(firstWeek.every(day => day >= 0 && day <= 6));
   assert.deepEqual(
-    getWeeklyScheduledDays(randomized, "massSnap", "slot-a", sundayInSameWeek),
-    firstWeek,
-    "the randomized set remains fixed across cycles in the same PC-local week",
+    getWeeklyScheduledDays(randomized, "massSnap", "slot-a", monday),
+    [1, 3, 5],
+    "legacy Randomiser settings do not replace checked weekdays",
   );
   const copiedSlotSettings = {
     daysOfWeek: [...randomized.daysOfWeek],
@@ -84,51 +78,24 @@ try {
   };
   const copiedSlotA = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-a", monday);
   const copiedSlotB = getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-b", monday);
-  assert.equal(copiedSlotA.daysOfWeek?.length, randomized.daysOfWeek.length);
-  assert.equal(copiedSlotB.daysOfWeek?.length, randomized.daysOfWeek.length);
-  assert.deepEqual(
-    copiedSlotA.daysOfWeek,
-    getWeeklyScheduledDays(copiedSlotSettings, "massSnap", "copied-slot-a", monday),
-    "copy-time randomization matches the schedule that slot runs this week",
-  );
-  assert.deepEqual(
-    getSnapchatCopySchedule(copiedSlotSettings, "massSnap", "copied-slot-a", monday),
-    copiedSlotA,
-    "re-copying to the same slot within the week keeps its weekly schedule",
-  );
-  assert.notDeepEqual(copiedSlotA.daysOfWeek, copiedSlotB.daysOfWeek,
-    "copied account slots use their own slot identity to randomize independently");
+  assert.deepEqual(copiedSlotA.daysOfWeek, [1, 3, 5], "copying preserves the exact checked weekdays");
+  assert.deepEqual(copiedSlotB.daysOfWeek, [1, 3, 5], "every destination slot receives the same checked weekdays");
+  assert.equal(copiedSlotA.randomizeDays, false, "copying clears the legacy randomizer flag");
+  assert.equal(copiedSlotB.randomizeDays, false, "copying clears the legacy randomizer flag");
   assert.deepEqual(copiedSlotSettings.daysOfWeek, randomized.daysOfWeek,
-    "randomizing copied slots does not change the source slot's checked-day count");
-  assert.equal(
-    getWeeklyScheduledDays(randomized, "massSnap", "slot-a", nextMonday).length,
-    3,
-    "the next week gets a newly generated schedule with the same count",
-  );
-  const nextWeekSchedule = getWeeklyScheduledDays(randomized, "massSnap", "slot-a", nextMonday);
-  let someWeekChanged = !nextWeekSchedule.every((day, index) => day === firstWeek[index]);
-  for (let week = 2; week < 20 && !someWeekChanged; week++) {
-    const date = new Date(2026, 10, 16 + week * 7, 12);
-    const schedule = getWeeklyScheduledDays(randomized, "massSnap", "slot-a", date);
-    someWeekChanged = !schedule.every((day, index) => day === firstWeek[index]);
-  }
-  assert(someWeekChanged, "weekly randomization changes the selected days over time");
+    "copying a schedule does not change the source slot's checked weekdays");
 
   for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
     const slotDays = getWeeklyScheduledDays(randomized, toolKey, "slot-a", monday);
-    assert.equal(slotDays.length, randomized.daysOfWeek.length, `${toolKey} keeps the selected day count`);
+    assert.deepEqual(slotDays, randomized.daysOfWeek, `${toolKey} executes on the exact checked weekdays`);
     assert.deepEqual(
-      getWeeklyScheduledDays(randomized, toolKey, "slot-a", sundayInSameWeek),
-      slotDays,
-      `${toolKey} stays stable during the same PC-local week`,
+      getWeeklyScheduledDays(randomized, toolKey, "slot-a", sunday),
+      randomized.daysOfWeek,
+      `${toolKey} keeps the same checked weekdays every week`,
     );
     const copied = getSnapchatCopySchedule(randomized, toolKey, `copied-${toolKey}`, monday);
-    assert.equal(copied.daysOfWeek?.length, randomized.daysOfWeek.length);
-    assert.deepEqual(
-      copied.daysOfWeek,
-      getWeeklyScheduledDays(randomized, toolKey, `copied-${toolKey}`, monday),
-      `${toolKey} copy-time randomization matches the runner`,
-    );
+    assert.deepEqual(copied.daysOfWeek, randomized.daysOfWeek, `${toolKey} copies the exact checked weekdays`);
+    assert.equal(copied.randomizeDays, false, `${toolKey} copy clears the legacy randomizer`);
   }
 
   assert.deepEqual(
@@ -139,9 +106,9 @@ try {
   assert.deepEqual(
     getWeeklyScheduledDays({ daysOfWeek: [0, 1, 2, 3, 4, 5, 6], randomizeDays: true }, "addFriends", "slot-a", monday),
     [0, 1, 2, 3, 4, 5, 6],
-    "seven checked days schedules all weekdays",
+    "all seven checked days schedules every weekday",
   );
-  console.log("PASS: all active Snapchat tools get defaults, fixed weekday gates, PC-local weekly boundaries, stable randomization, copy-time slot schedules, and checked-day counts.");
+  console.log("PASS: all active Snapchat tools use exact checked weekdays, ignore legacy randomizer flags, and copy schedules without rotating days.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }

@@ -323,17 +323,9 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     if (!scheduledDays.includes(today)) {
       context.onLog(
         `Snapchat: ${tool.name} skipped; ${SNAPCHAT_WEEKDAYS[today]} is not scheduled` +
-        `${tool.settings.randomizeDays
-          ? ` (this week's randomized days: ${scheduledNames.join(", ") || "none"})`
-          : ` (selected days: ${scheduledNames.join(", ") || "none"})`}.`,
+        ` (selected days: ${scheduledNames.join(", ") || "none"}).`,
       );
       continue;
-    }
-    if (tool.settings.randomizeDays) {
-      context.onLog(
-        `Snapchat: ${tool.name} randomized schedule for this PC-local week: ` +
-        `${scheduledNames.join(", ") || "no days"} (${scheduledDays.length} day(s)).`,
-      );
     }
     if (tool.key === "addFriends") {
       if (splitCycleState && splitCycleState.addedCount >= splitCycleState.totalTarget) {
