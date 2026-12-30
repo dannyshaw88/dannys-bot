@@ -20,3 +20,9 @@ Never treat a generic “Reply” button as a submit control; it opens the compo
 **Why:** A real run left an unsent draft and raised Facebook's discard prompt. The cleanup failure masked the original submit failure, and the generic Reply fallback could click the composer-opening control again.
 
 **How to apply:** Mark visible editors before opening Reply, then bind the unique newly rendered composer even when Facebook places it beside (not inside) the comment row. Record Facebook's author mention as prefilled text so cleanup only treats text added after that prefill as an unsent draft. Submit through a uniquely labeled control or the unique blue icon beside the active editor, using its live screen position for one mouse click; never treat the row's Reply trigger as submit. Log composer controls and published-reply confirmation separately, and never click the post X while a real draft remains.
+
+Confirm published replies across the entire post dialog, not only inside the original comment row. Facebook can render a successfully posted reply in a sibling node, so a row-local text check falsely reports failure and closes the post before remaining comments are processed. Compare the dialog-wide occurrence count before and after submission while also confirming the composer draft cleared.
+
+**Why:** A real run visibly published the reply, but the row-local confirmation returned zero and aborted the post scan.
+
+**How to apply:** Capture the dialog-wide baseline before opening the reply composer, then require a new matching rendered message anywhere in the dialog and no remaining draft before advancing to another commenter.

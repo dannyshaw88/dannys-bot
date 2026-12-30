@@ -157,7 +157,7 @@
 - [Button overlay positioning](button-overlay-positioning.md) — position toolbar overlays through wrappers so shared Button elevation does not override their layout
 - [Keyguard unlock uses device swipe](keyguard-unlock-device-swipe.md) — all automation unlocks must use the saved My Device swipe profile, shared before platform-specific actions
 - [Google Chrome DM navigation and diagnostics](google-chrome-dm-navigation.md) — verified-profile Message clicks require one visible button with exact text; preserve safe navigation and logs
-- [Google Chrome reply automation scope](google-chrome-reply-comments-scope.md) — keep profile history separate; never treat the Reply trigger as submit or discard unsent drafts during cleanup
+- [Google Chrome reply automation scope](google-chrome-reply-comments-scope.md) — separate profile history; confirm published replies across the post dialog, not only the original comment row
 - [Google Chrome group-member route](google-chrome-dm-navigation.md) — preserve Facebook's native group-member URL; synthesized profile.php links can redirect to a different profile
 - [Google Chrome DM send confirmation](google-chrome-dm-send-confirmation.md) — confirm sends by re-querying the live document (composer nodes detach on submit); page-evaluated functions must be self-contained
 - [Google Chrome visible wait verification](google-chrome-visible-wait-verification.md) — server timer elapsed time does not prove Messenger stayed open on the Windows screen; validate the visible chat separately

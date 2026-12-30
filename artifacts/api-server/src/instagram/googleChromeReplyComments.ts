@@ -578,7 +578,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       dialogFound: true,
       clicked: true,
       author: row.author,
-      beforeReplyCount: exactTextCount(row.row, String(args.expectedText || "")),
+      beforeReplyCount: exactTextCount(dialog, String(args.expectedText || "")),
     };
   }
   if (action === "focus-reply-editor" || action === "inspect-reply-draft" ||
@@ -589,7 +589,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     const editor = editorIn(row, dialog);
     if (action === "inspect-reply-confirmation") {
       const expectedText = String(args.expectedText || "");
-      const renderedCount = exactTextCount(row.row, expectedText);
+      const renderedCount = exactTextCount(dialog, expectedText);
       const draftRemains = Boolean(editor && editorText(editor).includes(expectedText));
       const sent = expectedText.length > 0 &&
         renderedCount > Number(args.beforeReplyCount || 0) &&

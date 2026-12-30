@@ -85,7 +85,7 @@ try {
               window.replySendClicks++;
               const published = document.createElement("p");
               published.innerText = editor.innerText;
-              row.append(published);
+              dialog.append(published);
               composer.remove();
             });
             composer.append(editor, emoji, send);
@@ -123,7 +123,7 @@ try {
                   window.replySendClicks++;
                   const published = document.createElement("p");
                   published.innerText = editor.innerText;
-                  nested.append(published);
+                  dialog.append(published);
                   composer.remove();
                 });
                 composer.append(editor, emoji, send);

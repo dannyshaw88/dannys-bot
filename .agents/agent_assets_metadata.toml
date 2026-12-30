@@ -1653,3 +1653,17 @@ mtime_ms = 1798630851075
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/bf9b9a01-6e43-4248-9c15-2dc67a574f1f/b3a1393b-f981-400e-a69e-ee9c7694b8b4"
 storage_version_token = "1798630881827645"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "u1iUhqo3z3CG5LAV9Xpof"
+uri = "file://generated-artifacts/aura-farming-v1.2.691-reply-confirmation-fix-hotpatch.zip"
+type = "unspecified"
+title = "Reply continuation hot patch"
+description = "Fixes false reply failures when Facebook renders a posted reply outside its original comment row. Contains only the replacement API bundle."
+logical_id = "4cf54303-d981-4429-943c-b158dc31f942"
+content_hash = "sha256:a9e949f17c61b74b4514daee0c15309b93652baa73e93e7122c5904333edc407"
+size = 2113419
+mtime_ms = 1798640590813
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/4cf54303-d981-4429-943c-b158dc31f942/8a97ad21-b972-40f3-ab71-3e5591b27750"
+storage_version_token = "1798640624389208"
+content_type = "application/octet-stream"
