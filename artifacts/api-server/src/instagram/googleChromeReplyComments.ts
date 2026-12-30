@@ -296,7 +296,12 @@ export function inspectGoogleChromeReplyCommentsPage(
           if (author) profiles.set(author.profileUrl.toLowerCase(), author);
         }
         const replyButtons = buttonsIn(ancestor).filter(isExactReplyControl);
-        if (profiles.size !== 1 || replyButtons.length !== 1 || replyButtons[0] !== replyButton) continue;
+        const markedTriggers = replyButtons.filter(button =>
+          button.getAttribute?.("data-aura-reply-trigger") === "true",
+        );
+        const identityReplyButtons = markedTriggers.length === 1 ? markedTriggers : replyButtons;
+        if (profiles.size !== 1 || identityReplyButtons.length !== 1 ||
+            identityReplyButtons[0] !== replyButton) continue;
         const author = [...profiles.values()][0];
         const avatar = allElements(ancestor, "img").find(image => visible(image) && image.getAttribute?.("src"));
         const photoUrl = String(avatar?.getAttribute?.("src") || "");
@@ -333,12 +338,28 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (marked.length === 1) return marked[0];
     return rows.length === 1 ? rows[0] : null;
   };
-  const editorIn = (row: any) => {
-    const selectors = "[contenteditable='true'][role='textbox'],textarea,[contenteditable='true']";
-    const editors = allElements(row, selectors).filter(visible);
-    return editors.length === 1 ? editors[0] : null;
-  };
+  const editorSelector = "[contenteditable='true'][role='textbox'],textarea,[contenteditable='true']";
+  const editorsIn = (root: any) => allElements(root, editorSelector).filter(visible);
   const editorText = (editor: any) => normalize(editor?.value ?? editor?.innerText ?? editor?.textContent);
+  const editorIn = (row: any, dialog: any) => {
+    const assigned = editorsIn(dialog).filter(editor =>
+      editor.getAttribute?.("data-aura-reply-editor-for") === row.commentKey,
+    );
+    if (assigned.length === 1) return assigned[0];
+    if (assigned.length > 1) return null;
+
+    const existingInRow = editorsIn(row.row);
+    if (existingInRow.length > 1) return null;
+    const freshEditors = editorsIn(dialog).filter(editor =>
+      editor.getAttribute?.("data-aura-reply-editor-before") !== "true",
+    );
+    const editor = existingInRow[0] ??
+      (freshEditors.length === 1 ? freshEditors[0] : null);
+    if (!editor || editor.getAttribute?.("data-aura-reply-editor-before") === "true") return null;
+    editor.setAttribute?.("data-aura-reply-editor-for", row.commentKey);
+    editor.setAttribute?.("data-aura-reply-editor-prefill", editorText(editor));
+    return editor;
+  };
   const exactTextCount = (root: any, expected: string) => {
     const nodes = allElements(root, "div,span,p,li,button,[role='paragraph']");
     return nodes.filter(node => {
@@ -351,22 +372,31 @@ export function inspectGoogleChromeReplyCommentsPage(
       );
     }).length;
   };
-  const composerSubmitControl = (row: any, editor: any) => {
-    const preferred = (label: string) => {
-      let ancestor = editor?.parentElement;
-      for (let depth = 0; ancestor && depth < 12; depth++, ancestor = ancestor.parentElement) {
-        const matches = buttonsIn(ancestor).filter(button =>
-          visible(button) && !button.disabled && button.getAttribute?.("aria-disabled") !== "true" &&
+  const composerSubmitControl = (editor: any, dialog: any) => {
+    const visibleControls = new Set<string>();
+    let ancestor = editor?.parentElement;
+    for (let depth = 0; ancestor && ancestor !== dialog && depth < 12; depth++, ancestor = ancestor.parentElement) {
+      const controls = buttonsIn(ancestor).filter(visible);
+      for (const button of controls) {
+        const label = textOf(button);
+        visibleControls.add(label || `[unlabeled role=${button.getAttribute?.("role") || button.tagName}]`);
+      }
+      for (const label of ["send", "send comment", "send reply", "comment", "post"]) {
+        const matches = controls.filter(button =>
+          !button.disabled &&
+          button.getAttribute?.("aria-disabled") !== "true" &&
+          button.getAttribute?.("data-aura-reply-trigger") !== "true" &&
           new RegExp(`^${label}$`, "i").test(textOf(button)),
         );
-        if (matches.length === 1) return matches[0];
-        if (matches.length > 1) return null;
-        if (ancestor === row) break;
+        if (matches.length === 1) {
+          return { control: matches[0], visibleControls: [...visibleControls] };
+        }
+        if (matches.length > 1) {
+          return { control: null, visibleControls: [...visibleControls] };
+        }
       }
-      return null;
-    };
-    return preferred("send") || preferred("send comment") ||
-      preferred("send reply") || preferred("comment") || preferred("post");
+    }
+    return { control: null, visibleControls: [...visibleControls] };
   };
   const mainRoot = doc.querySelector?.("[role='main'],main") ?? doc.scrollingElement ?? doc.documentElement;
   const prepareWheelTarget = (root: any, targetName: "feed" | "dialog", includeDocument = false) => {
@@ -493,7 +523,16 @@ export function inspectGoogleChromeReplyCommentsPage(
     const dialog = findCommentDialog();
     const row = dialog && findRow(dialog, args.commenterUrl, args.commentKey);
     if (!row) return { pageUrl, dialogFound: Boolean(dialog), clicked: false, diagnostic: "The selected comment or its Reply button is no longer present." };
+    for (const previous of allElements(dialog, "[data-aura-reply-trigger]")) {
+      previous.removeAttribute?.("data-aura-reply-trigger");
+    }
+    for (const editor of editorsIn(dialog)) {
+      editor.setAttribute?.("data-aura-reply-editor-before", "true");
+      editor.removeAttribute?.("data-aura-reply-editor-for");
+      editor.removeAttribute?.("data-aura-reply-editor-prefill");
+    }
     row.row.setAttribute?.("data-aura-reply-comment-key", row.commentKey);
+    row.replyButton.setAttribute?.("data-aura-reply-trigger", "true");
     row.replyButton.click();
     return {
       pageUrl,
@@ -508,7 +547,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     const dialog = findCommentDialog();
     const row = dialog && findRow(dialog, args.commenterUrl, args.commentKey);
     if (!row) return { pageUrl, dialogFound: Boolean(dialog), composerFound: false, diagnostic: "The selected comment row disappeared." };
-    const editor = editorIn(row.row);
+    const editor = editorIn(row, dialog);
     if (action === "inspect-reply-confirmation") {
       const expectedText = String(args.expectedText || "");
       const renderedCount = exactTextCount(row.row, expectedText);
@@ -525,7 +564,21 @@ export function inspectGoogleChromeReplyCommentsPage(
         diagnostic: JSON.stringify({ renderedCount, draftRemains }),
       };
     }
-    if (!editor) return { pageUrl, dialogFound: true, composerFound: false };
+    if (!editor) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: false,
+        diagnostic: JSON.stringify({
+          rowEditorCount: editorsIn(row.row).length,
+          dialogEditors: editorsIn(dialog).map(candidate => ({
+            label: textOf(candidate),
+            preexisting: candidate.getAttribute?.("data-aura-reply-editor-before") === "true",
+            assigned: Boolean(candidate.getAttribute?.("data-aura-reply-editor-for")),
+          })),
+        }),
+      };
+    }
     if (action === "focus-reply-editor") {
       editor.focus?.();
       return { pageUrl, dialogFound: true, composerFound: true };
@@ -542,28 +595,23 @@ export function inspectGoogleChromeReplyCommentsPage(
       if (!editorText(editor).includes(String(args.expectedText || ""))) {
         return { pageUrl, dialogFound: true, composerFound: true, clicked: false, diagnostic: "The configured reply is not present in the selected comment composer." };
       }
-      const submit = composerSubmitControl(row.row, editor);
-      if (!submit) {
-        const controls = buttonsIn(row.row)
-          .filter(button => visible(button))
-          .map(button => textOf(button))
-          .filter(Boolean)
-          .slice(0, 8);
+      const submit = composerSubmitControl(editor, dialog);
+      if (!submit.control) {
         return {
           pageUrl,
           dialogFound: true,
           composerFound: true,
           clicked: false,
-          diagnostic: `The selected reply composer has no unique Send, Send reply, Comment, or Post submit control. Visible row controls=${JSON.stringify(controls)}.`,
+          diagnostic: `The selected reply composer has no unique Send, Send reply, Comment, or Post submit control. Visible composer controls=${JSON.stringify(submit.visibleControls)}.`,
         };
       }
-      submit.click();
+      submit.control.click();
       return {
         pageUrl,
         dialogFound: true,
         composerFound: true,
         clicked: true,
-        submitLabel: textOf(submit),
+        submitLabel: textOf(submit.control),
       };
     }
     const expectedText = String(args.expectedText || "");
@@ -571,11 +619,16 @@ export function inspectGoogleChromeReplyCommentsPage(
   if (action === "close-comment-dialog") {
     const dialog = findCommentDialog();
     if (!dialog) return { pageUrl, dialogFound: false, closed: true };
-    const editors = allElements(
-      dialog,
-      "[contenteditable='true'][role='textbox'],textarea,[contenteditable='true']",
-    ).filter(visible);
-    const hasUnsentDraft = editors.some(editor => Boolean(editorText(editor)));
+    const editors = editorsIn(dialog);
+    const hasUnsentDraft = editors.some(editor => {
+      const draft = editorText(editor);
+      if (!draft) return false;
+      if (editor.getAttribute?.("data-aura-reply-editor-before") === "true") return true;
+      if (editor.getAttribute?.("data-aura-reply-editor-for")) {
+        return draft !== normalize(editor.getAttribute?.("data-aura-reply-editor-prefill") || "");
+      }
+      return true;
+    });
     if (hasUnsentDraft) {
       return {
         pageUrl,
