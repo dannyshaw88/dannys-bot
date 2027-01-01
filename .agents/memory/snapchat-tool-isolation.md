@@ -184,6 +184,12 @@ After typing an Upload a Video or Upload a Snap URL, activate the keyboard’s S
 
 **How to apply:** Use the keyboard’s Search action for URL submission and keep Enter for caption commit only. After the page-settle wait, locate Attach to Snap in the screenshot and tap its screenshot pixel center directly; do not add the UI-root left/top offset. After caption Enter, allow the existing brief settle, then tap Send To directly at the confirmed bottom-right position for link/caption flows. Retain accessibility discovery for flows without a link or caption, and keep audience selection identical to Upload a Snap.
 
+For Mass Snap, the live Attach to Snap button can be yellow and can appear above the open keyboard, around the middle of the device screenshot. Detect both blue and yellow button variants in that centered lower-half region; keep the button-shape and unique-candidate checks so ambiguous screens still receive no tap. Do not change Upload a Snap's separate matcher.
+
+**Why:** On January 1, 2027, the user supplied a Mass Snap failure screenshot showing a yellow Attach to Snap button; the existing blue-only scan searched only the screen's bottom quarter and would miss it.
+
+**How to apply:** Keep color and position handling in Mass Snap's own screenshot matcher. Test yellow at the mid-screen position, preserve blue detection, and verify ambiguous candidates remain fail-closed.
+
 For Add Friends in All Contacts, identify contact rows beneath “Already on Snapchat” and stop before “Invite to Snapchat.” Learn the horizontal Add center from a live Find Friends Add control; pair it with the current row’s `add_button` placeholder vertical center, and refuse taps unless X is in the row’s right half. Run Skip Added against both visible display name and username, and run Avoid Users Containing against visible row identity text. If a filtered contact is encountered, scroll past without tapping Hide/X. Verify a single Add tap; if it leaves Add visible or opens a profile sheet, do not count or retry, close a profile sheet only through its exact live Done control, then stop.
 
 **Why:** The user confirmed Add taps work but reported row-center Y could open a contact profile, and the first run bypassed filters because All Contacts uses a different row hierarchy and exposes username text outside the normal resource IDs.

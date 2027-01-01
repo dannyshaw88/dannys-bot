@@ -1723,3 +1723,17 @@ mtime_ms = 1798800461146
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/5550b551-4542-441e-b3db-eef1bc6e800a/126957ef-749e-4882-ad95-acfeb96e68d0"
 storage_version_token = "1798800521110502"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "12ZtmPnDstt8yS9jzZamw"
+uri = "file://generated-artifacts/mass-snap-yellow-attach-hotpatch.zip"
+type = "unspecified"
+title = "Latest Snapchat HST API hot-patch"
+description = "Contains the replacement index.mjs, including the Mass Snap blue/yellow Attach button fix and the weekday display correction."
+logical_id = "8219fd5c-7143-455f-b4e3-db39b33fdbe2"
+content_hash = "sha256:545dd5fcd6a1bfd6a816fbb39a323cde4b8377bbff7e8b983a9b7e100281f2e0"
+size = 2118066
+mtime_ms = 1798801147061
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8219fd5c-7143-455f-b4e3-db39b33fdbe2/1533686a-62c9-4df8-b5c6-c1a26bcee96f"
+storage_version_token = "1798801158437589"
+content_type = "application/octet-stream"

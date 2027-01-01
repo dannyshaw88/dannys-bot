@@ -1,7 +1,7 @@
 import * as android from "../../../androidManager";
-import type { ScreenPixels } from "../../../androidManager";
 import type { SnapchatContext, UiNode, UiState } from "../context";
 import { center, dump, tapNode, waitForSnapchatPageSettle } from "../runtime";
+import { scanMassSnapAttachButton } from "./massSnapAttachButton";
 import { findMassSnapLinkCardCenter } from "./massSnapLinkCard";
 
 function normalized(value: string): string {
@@ -42,87 +42,6 @@ async function waitForLabel(
     }
   }
   return null;
-}
-
-type BlueButtonMatch = { point: { x: number; y: number }; bounds: [number, number, number, number] };
-
-function scanAttachButton(image: ScreenPixels): { match?: BlueButtonMatch; count: number } {
-  const { width, height, channels, pixels } = image;
-  if (width <= 0 || height <= 0 || channels < 3 || pixels.length < width * height * channels) return { count: 0 };
-  const left = Math.floor(width * 0.15);
-  const right = Math.ceil(width * 0.85);
-  const top = Math.floor(height * 0.75);
-  const bottom = Math.ceil(height * 0.98);
-  const scanWidth = right - left;
-  const scanHeight = bottom - top;
-  const mask = new Uint8Array(scanWidth * scanHeight);
-  const visited = new Uint8Array(mask.length);
-  const queue = new Int32Array(mask.length);
-  for (let y = top; y < bottom; y++) {
-    for (let x = left; x < right; x++) {
-      const pixel = (y * width + x) * channels;
-      const red = pixels[pixel];
-      const green = pixels[pixel + 1];
-      const blue = pixels[pixel + 2];
-      if (blue >= 120 && green >= 90 && blue - red >= 45 && green - red >= 30 && blue >= green * 0.92) {
-        mask[(y - top) * scanWidth + (x - left)] = 1;
-      }
-    }
-  }
-  const matches: BlueButtonMatch[] = [];
-  for (let start = 0; start < mask.length; start++) {
-    if (!mask[start] || visited[start]) continue;
-    let head = 0;
-    let tail = 0;
-    queue[tail++] = start;
-    visited[start] = 1;
-    let area = 0;
-    let minX = scanWidth;
-    let maxX = -1;
-    let minY = scanHeight;
-    let maxY = -1;
-    while (head < tail) {
-      const index = queue[head++];
-      const x = index % scanWidth;
-      const y = Math.floor(index / scanWidth);
-      area++;
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nextX = x + dx;
-          const nextY = y + dy;
-          if (nextX < 0 || nextX >= scanWidth || nextY < 0 || nextY >= scanHeight) continue;
-          const next = nextY * scanWidth + nextX;
-          if (!mask[next] || visited[next]) continue;
-          visited[next] = 1;
-          queue[tail++] = next;
-        }
-      }
-    }
-    const boxWidth = maxX - minX + 1;
-    const boxHeight = maxY - minY + 1;
-    const centerX = left + (minX + maxX) / 2;
-    const centerY = top + (minY + maxY) / 2;
-    if (
-      area >= Math.max(400, Math.round(width * height * 0.0004)) &&
-      boxWidth >= width * 0.22 && boxWidth <= width * 0.7 &&
-      boxHeight >= height * 0.025 && boxHeight <= height * 0.09 &&
-      boxWidth / boxHeight >= 2.4 &&
-      centerX >= width * 0.34 && centerX <= width * 0.66 &&
-      centerY >= height * 0.8 && centerY <= height * 0.96
-    ) {
-      const bounds: [number, number, number, number] = [left + minX, top + minY, left + maxX + 1, top + maxY + 1];
-      matches.push({
-        point: { x: Math.round((bounds[0] + bounds[2]) / 2), y: Math.round((bounds[1] + bounds[3]) / 2) },
-        bounds,
-      });
-    }
-  }
-  return matches.length === 1 ? { match: matches[0], count: 1 } : { count: matches.length };
 }
 
 async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, dragSetting: number | null): Promise<boolean> {
@@ -197,11 +116,15 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
     context.onLog("Mass Snap stopped: the link preview screenshot was unavailable; no Attach tap was sent.");
     return false;
   }
-  const scan = scanAttachButton(screenshot);
+  const scan = scanMassSnapAttachButton(screenshot);
   if (!scan.match) {
     context.onLog(`Mass Snap stopped: Attach to Snap was not uniquely confirmed in the live screenshot (${scan.count} candidates).`);
     return false;
   }
+  context.onLog(
+    `Mass Snap: screenshot confirmed the ${scan.match.color} Attach to Snap button ` +
+    `at [${scan.match.bounds.join(",")}]; tapping its live center.`,
+  );
   await android.tap(
     context.serial,
     scan.match.point.x,

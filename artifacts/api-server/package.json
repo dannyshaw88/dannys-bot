@@ -14,6 +14,7 @@
     "test:snapchat-added-friends-slot-history": "node scripts/testSnapchatAddedFriendsSlotHistory.mjs",
     "test:snapchat-mass-snap-recipients": "node scripts/testMassSnapRecipients.mjs",
     "test:snapchat-mass-snap-link-card": "node scripts/testMassSnapLinkCard.mjs",
+    "test:snapchat-mass-snap-attach-button": "node scripts/testMassSnapAttachButton.mjs",
     "test:snapchat-mass-snap-daily-limit": "node scripts/testMassSnapDailyLimit.mjs",
     "test:snapchat-mass-snap-statistics": "node scripts/testSnapchatMassSnapStatistics.mjs",
     "test:snapchat-startup-popup": "node scripts/testSnapchatStartupPopupDetection.mjs",
