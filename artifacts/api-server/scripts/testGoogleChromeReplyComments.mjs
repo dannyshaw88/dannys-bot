@@ -508,9 +508,14 @@ try {
     </script>
   `);
   const authorHistory = [];
+  let detachFirstScanRead = true;
   let detachFirstPostConfirmationRead = true;
   const authorOnlyResult = await runGoogleChromeReplyComments({
     evaluate: (fn, action, args) => {
+      if (action === "find-target-post" && detachFirstScanRead) {
+        detachFirstScanRead = false;
+        throw new Error("Execution context was destroyed");
+      }
       if (action === "inspect-post-comment-confirmation" && detachFirstPostConfirmationRead) {
         detachFirstPostConfirmationRead = false;
         throw new Error("Attempted to use detached Frame 'test-frame'");
@@ -539,6 +544,20 @@ try {
   });
   assert.equal(authorOnlyResult.sent, 2,
     "Only Authors comments once on each unique post author");
+  const finalOnlyAuthorsScan = await page.evaluate(
+    inspectGoogleChromeReplyCommentsPage,
+    "find-target-post",
+    {
+      sourceUrl: "https://www.facebook.com/groups/321/",
+      processedPostKeys: authorOnlyResult.processedUrls,
+      onlyAuthors: true,
+    },
+  );
+  assert.deepEqual(finalOnlyAuthorsScan.authorScan, {
+    visibleCommentButtons: 5,
+    postLabeledCommentButtons: 3,
+    safelyMatchedAuthors: 3,
+  }, "Only Authors diagnostics distinguish visible Comment controls from safely matched post authors");
   assert.equal(authorOnlyResult.skipped, 1,
     "another post by the already-commented author is skipped even when Skip already replied is off");
   assert.deepEqual(authorHistory.map(author => author.name), ["Alice Example", "Bob Example"],

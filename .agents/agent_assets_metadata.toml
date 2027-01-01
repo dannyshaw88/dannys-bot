@@ -1835,3 +1835,17 @@ mtime_ms = 1798833534452
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/28628b56-bb2e-4a94-bf4d-c837f15aa3c4/2bee2173-e215-447c-baed-9e4c062d0038"
 storage_version_token = "1798833686155214"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Ll_cfa1XCTqVTxhMp_FXS"
+uri = "file://generated-artifacts/only-authors-scan-recovery-hotpatch.zip"
+type = "unspecified"
+title = "Only Authors scan recovery hotpatch"
+description = "API-only replacement bundle. Recovers from Facebook page-context changes during read-only scanning and logs how many post-level Comment controls can be safely matched."
+logical_id = "dd050d91-34da-4c74-8c00-69093e1c8fc3"
+content_hash = "sha256:d9b46595bf56fceead8f256a3ff28cf7a66de6ad0412a2f8952be0ee22e3c3cf"
+size = 2122340
+mtime_ms = 1798835044916
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dd050d91-34da-4c74-8c00-69093e1c8fc3/44fc92ac-ea4a-4e1a-a76e-d661bf6b864b"
+storage_version_token = "1798835094618928"
+content_type = "application/octet-stream"

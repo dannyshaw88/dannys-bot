@@ -68,6 +68,11 @@ type ReplyPageResult = {
   y?: number;
   deltaY?: number;
   beforeWindowTop?: number;
+  authorScan?: {
+    visibleCommentButtons: number;
+    postLabeledCommentButtons: number;
+    safelyMatchedAuthors: number;
+  };
   diagnostic?: string;
 };
 
@@ -691,7 +696,28 @@ export function inspectGoogleChromeReplyCommentsPage(
       args.sourceUrl,
       args.onlyAuthors === true,
     )[0];
-    if (!target) return { pageUrl, postFound: false };
+    if (!target) {
+      if (args.onlyAuthors !== true) return { pageUrl, postFound: false };
+      const commentButtons = buttonsIn(doc).filter(button =>
+        visible(button) && /\bcomment\b/i.test(textOf(button)),
+      );
+      const postLabeledButtons = commentButtons.filter(button =>
+        Boolean(authorPostCommentName(button)),
+      );
+      const safelyMatchedAuthors = postLabeledButtons.filter(button => {
+        const found = findAuthorPostRoot(clickableFrom(button));
+        return Boolean(found?.key && postAuthorForRoot(found.root));
+      }).length;
+      return {
+        pageUrl,
+        postFound: false,
+        authorScan: {
+          visibleCommentButtons: commentButtons.length,
+          postLabeledCommentButtons: postLabeledButtons.length,
+          safelyMatchedAuthors,
+        },
+      };
+    }
     target.root.setAttribute?.("data-aura-reply-post-key", target.key);
     return {
       pageUrl,
@@ -1157,8 +1183,28 @@ export async function runGoogleChromeReplyComments(
   const amount = Math.max(1, Math.floor(options.amount));
   const sources = options.sources;
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  const evaluate = (action: ReplyPageAction, args: Record<string, unknown> = {}) =>
-    page.evaluate(inspectGoogleChromeReplyCommentsPage, action, args);
+  const scanReadActions = new Set<ReplyPageAction>([
+    "find-target-post",
+    "prepare-feed-wheel",
+    "measure-feed-wheel",
+  ]);
+  let scanFrameRecoveries = 0;
+  const evaluate = async (action: ReplyPageAction, args: Record<string, unknown> = {}) => {
+    try {
+      return await page.evaluate(inspectGoogleChromeReplyCommentsPage, action, args);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const transientFrameError =
+        /detached frame|execution context was destroyed|cannot find context with specified id/i.test(message);
+      if (!scanReadActions.has(action) || !transientFrameError || scanFrameRecoveries >= 3) {
+        throw error;
+      }
+      scanFrameRecoveries++;
+      log(`Facebook refreshed the page during a read-only scan; waiting briefly before resuming without repeating input (${scanFrameRecoveries}/3).`);
+      await wait(500);
+      return page.evaluate(inspectGoogleChromeReplyCommentsPage, action, args);
+    }
+  };
   const findDialog = async (sourceUrl: string) => {
     const deadline = Date.now() + 20_000;
     let latest: ReplyPageResult = { pageUrl: sourceUrl };
@@ -1336,6 +1382,7 @@ export async function runGoogleChromeReplyComments(
       : `Reply to Comments: scanning ${source.name} for posts with “View more comments” or “View more answers”.`);
     let feedScrollPasses = 0;
     let noMovementPasses = 0;
+    let lastAuthorScanSignature = "";
     while (!stopped() && result.sent < amount && feedScrollPasses < 5000) {
       const target = await evaluate("find-target-post", {
         sourceUrl: source.url,
@@ -1343,6 +1390,15 @@ export async function runGoogleChromeReplyComments(
         onlyAuthors: onlyAuthorsMode,
       });
       if (!target.postFound || !target.postKey) {
+        if (onlyAuthorsMode && target.authorScan) {
+          const signature = JSON.stringify(target.authorScan);
+          if (signature !== lastAuthorScanSignature) {
+            lastAuthorScanSignature = signature;
+            log(
+              `Reply to Comments: Only Authors scan sees ${target.authorScan.postLabeledCommentButtons} post-level Comment buttons and can safely identify ${target.authorScan.safelyMatchedAuthors} authors (visible Comment controls: ${target.authorScan.visibleCommentButtons}).`,
+            );
+          }
+        }
         const wheelTarget = await evaluate("prepare-feed-wheel", { sourceUrl: source.url });
         let movement: ReplyPageResult = { pageUrl: source.url, scrolled: false };
         if (wheelTarget.wheelTargetFound && wheelTarget.canScroll) {
