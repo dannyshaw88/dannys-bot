@@ -15,6 +15,12 @@ When Group Posts has Only Authors enabled, use the post's own accessible “Comm
 
 **How to apply:** Keep Only Authors discovery separate from normal reply mode. Match the author name in the comment control to one profile link scoped to the same post, mark/re-find that post safely, and verify the top-level composer and published comment before updating replied-user history.
 
+Only Authors also honors the existing Skip Already Messaged option when it is enabled. This is separate from the mandatory replied-author history, which always prevents a second top-level comment by the same author.
+
+**Why:** The user chose to keep the current message-history skip for Only Authors.
+
+**How to apply:** Preserve the Skip Already Messaged gate in this mode; do not override it while enforcing replied-author deduplication.
+
 For Group Posts discovery and open comment views, scroll with one native browser mouse-wheel event per step and verify the resulting scroll offset. Never set `scrollTop` directly as a substitute for wheel input.
 
 **Why:** A real run logged repeated feed-scroll progress while the Facebook page did not visibly move; direct DOM scroll mutation did not trigger the page's native feed scrolling.
