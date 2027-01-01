@@ -65,6 +65,7 @@ import {
 import { getSnapchatRunWindowStatus } from "../mobile/hst/snapchatRunWindow";
 import {
   getSnapchatCopySchedule,
+  getWeeklyScheduledDays,
   SNAPCHAT_WEEKLY_TOOL_KEYS,
 } from "../mobile/hst/snapchat/weeklySchedule";
 import { formatCooldownTime } from "../mobile/hst/snapchat/navigation/handleFriendRequestCooldown";
@@ -4736,6 +4737,20 @@ export function registerMobileRoutes(httpServer: http.Server, app: Express) {
       const resolved = isSnapchatSlot
         ? { settings: merged, scoreId: null, configured: false }
         : await resolveTrustScoreSettings(serial, slotIdx, merged);
+      if (isSnapchatSlot) {
+        const scheduleSlotIdentity = resolved.settings.slotId?.trim() || `${serial}:${slotIdx}`;
+        // With Randomiser on, persisted weekdays represent only a day count.
+        // Return this slot/tool's effective weekly set so the UI matches the runner.
+        for (const toolKey of SNAPCHAT_WEEKLY_TOOL_KEYS) {
+          const toolSettings = resolved.settings.snapchatTools?.[toolKey];
+          if (toolSettings?.randomizeDays !== true) continue;
+          toolSettings.daysOfWeek = getWeeklyScheduledDays(
+            toolSettings,
+            toolKey,
+            scheduleSlotIdentity,
+          );
+        }
+      }
       // My Computer is the implicit and always-enabled Make a Post source.
       resolved.settings.makePostLocalFolderEnabled = true;
       logger.info(`[TOGGLE-DBG] GET slot settings  serial=${serial} slotIdx=${slotIdx} enabled=${resolved.settings.enabled} trustScore=${resolved.scoreId ?? "manual"}`);

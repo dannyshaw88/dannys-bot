@@ -1709,3 +1709,17 @@ mtime_ms = 1798659506082
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b7e7115c-6b97-4ac2-83a9-92f84163c70e/2ab706f9-612e-4c6a-888e-4300a1cc20d5"
 storage_version_token = "1798659511013170"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "rlwrhwmVodmV3Fjqhw2fL"
+uri = "file://generated-artifacts/snapchat-weekday-display-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat weekday display hot-patch"
+description = "API-only replacement bundle. The archive contains index.mjs for the installed app's server bundle."
+logical_id = "5550b551-4542-441e-b3db-eef1bc6e800a"
+content_hash = "sha256:2e0a5d3efd2f6ff372c1630c8e97f06dc4046ecc2ffe1c43a5a21fa70020e4e9"
+size = 2117871
+mtime_ms = 1798800461146
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/5550b551-4542-441e-b3db-eef1bc6e800a/126957ef-749e-4882-ad95-acfeb96e68d0"
+storage_version_token = "1798800521110502"
+content_type = "application/octet-stream"
