@@ -58,6 +58,7 @@ type ReplyPageResult = {
   submitTarget?: { x: number; y: number };
   submitScrolled?: boolean;
   beforeReplyCount?: number;
+  commentCount?: number | null;
   sent?: boolean;
   wheelTargetFound?: boolean;
   scrolled?: boolean;
@@ -87,6 +88,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     postKey?: string;
     expectedText?: string;
     beforeReplyCount?: number;
+    beforeCommentCount?: number | null;
     processedPostKeys?: string[];
     onlyAuthors?: boolean;
     commenterUrl?: string;
@@ -238,6 +240,17 @@ export function inspectGoogleChromeReplyCommentsPage(
       return Boolean(name) &&
         (!expectedName || normalizedName(name) === normalizedName(expectedName));
     });
+  const authorPostCommentCount = (control: any): number | null => {
+    const match = textOf(control).match(/[,·]\s*(\d[\d,.]*)\s*([KMB])?\s+comments?\b/i);
+    if (!match) return null;
+    const value = Number(match[1].replace(/,/g, ""));
+    if (!Number.isFinite(value)) return null;
+    const multiplier = match[2]?.toUpperCase() === "K" ? 1_000
+      : match[2]?.toUpperCase() === "M" ? 1_000_000
+      : match[2]?.toUpperCase() === "B" ? 1_000_000_000
+      : 1;
+    return Math.round(value * multiplier);
+  };
   const stablePostText = (root: any) => {
     const read = (element: any, isRoot = false): string => {
       if (!isRoot && (
@@ -399,6 +412,17 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (!target) return null;
     target.root.setAttribute?.("data-aura-reply-post-key", target.key);
     return target.root;
+  };
+  const postCommentCountForKey = (postKey: string, sourceUrl: string): number | null => {
+    const marked = allElements(doc, "[data-aura-reply-post-key]").filter(root =>
+      root.getAttribute?.("data-aura-reply-post-key") === postKey && root.isConnected,
+    );
+    const root = marked.length === 1
+      ? marked[0]
+      : findTargets([], sourceUrl, true).find(item => item.key === postKey)?.root;
+    if (!root) return null;
+    const controls = authorPostCommentControls(root);
+    return controls.length === 1 ? authorPostCommentCount(controls[0]) : null;
   };
   const isCloseControl = (element: any) => {
     if (!visible(element)) return false;
@@ -741,6 +765,9 @@ export function inspectGoogleChromeReplyCommentsPage(
       postUrl: target.url,
       clicked: true,
       author: postAuthorForRoot(target.root),
+      commentCount: onlyAuthors && args.onlyAuthors === true
+        ? authorPostCommentCount(target.control)
+        : null,
     };
   }
   if (action === "inspect-comment-dialog") {
