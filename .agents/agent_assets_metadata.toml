@@ -1793,3 +1793,17 @@ mtime_ms = 1798804197172
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c420a97e-44ca-42e6-9c09-122a76361057/0086cee1-cf38-4dbd-a491-4203b3cb05f5"
 storage_version_token = "1798804202822730"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "m2mSIs0e9gigyZbRjHvWx"
+uri = "file://generated-artifacts/facebook-group-slug-hotpatch.zip"
+type = "unspecified"
+title = "Facebook Group Posts URL hot patch"
+description = "Windows API bundle that accepts numeric group IDs and Facebook group-name URLs while retaining route validation."
+logical_id = "a502555f-4cad-4774-a539-4575aa277a92"
+content_hash = "sha256:08736eab0bf262b5771cda9d6bf609cb9522c302d5d1596961858b26ecd0991e"
+size = 2118927
+mtime_ms = 1798811424833
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a502555f-4cad-4774-a539-4575aa277a92/a4b9a6cd-c67b-4af1-a7f5-08aad563894b"
+storage_version_token = "1798811964757270"
+content_type = "application/octet-stream"
