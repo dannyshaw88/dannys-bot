@@ -1779,3 +1779,17 @@ mtime_ms = 1798803351989
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/031a53e7-3e17-41be-9da2-b0e467b6e88a/8e9c763f-e7bc-4869-aee9-75dfc04d8f08"
 storage_version_token = "1798803380507417"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3r-vmoKrzh6bGbpmHtHR6"
+uri = "file://generated-artifacts/mass-snap-sticker-component-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap link-card hot patch"
+description = "Windows API bundle update that preserves the existing matcher and adds the validated sticker-component fallback."
+logical_id = "c420a97e-44ca-42e6-9c09-122a76361057"
+content_hash = "sha256:f609d58c3636332cf0b9719ce2fd35fefa6790731872d4485c60bf5ba64b9f11"
+size = 2118691
+mtime_ms = 1798804197172
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/c420a97e-44ca-42e6-9c09-122a76361057/0086cee1-cf38-4dbd-a491-4203b3cb05f5"
+storage_version_token = "1798804202822730"
+content_type = "application/octet-stream"

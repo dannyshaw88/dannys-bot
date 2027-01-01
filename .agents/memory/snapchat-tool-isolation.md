@@ -196,6 +196,12 @@ Mass Snap supports both URL-keyboard behaviors: use Search/magnifier when availa
 
 **How to apply:** Try the live or saved Search action first; only if no Search target is available, use the saved Enter calibration directly and skip Attach. Keep this branching inside Mass Snap and leave sibling Snapchat tools unchanged.
 
+For Mass Snap link-card dragging, keep the existing LinearLayout/image-plus-content matcher as the primary path. Only when it finds no candidate, allow Snapchat's `sticker-component` View under `preview_frame` when it contains exactly two bounded, non-empty text nodes. Collapse nested copies only when they share the same live center; stop if separate candidates remain.
+
+**Why:** The Redmi Inspect dump exposed the attached link card as nested `sticker-component` Views with two TextViews and no ImageView, while other devices may still expose the existing image-plus-content structure.
+
+**How to apply:** Preserve the primary matcher and its ambiguity rejection unchanged. Keep this exact-ID fallback scoped to Mass Snap, use the unique live bounds center, and fail closed on missing text, out-of-preview bounds, or multiple centers.
+
 For Add Friends in All Contacts, identify contact rows beneath “Already on Snapchat” and stop before “Invite to Snapchat.” Learn the horizontal Add center from a live Find Friends Add control; pair it with the current row’s `add_button` placeholder vertical center, and refuse taps unless X is in the row’s right half. Run Skip Added against both visible display name and username, and run Avoid Users Containing against visible row identity text. If a filtered contact is encountered, scroll past without tapping Hide/X. Verify a single Add tap; if it leaves Add visible or opens a profile sheet, do not count or retry, close a profile sheet only through its exact live Done control, then stop.
 
 **Why:** The user confirmed Add taps work but reported row-center Y could open a contact profile, and the first run bypassed filters because All Contacts uses a different row hierarchy and exposes username text outside the normal resource IDs.
