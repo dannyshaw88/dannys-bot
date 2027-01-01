@@ -1765,3 +1765,17 @@ mtime_ms = 1798802849217
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/39a4c93e-b831-46db-aad2-12e410804930/6663298f-67e8-4dfa-9b00-92a1fc949a3b"
 storage_version_token = "1798802859823807"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "IgImkGJEICd5N6zmqEAmH"
+uri = "file://generated-artifacts/mass-snap-attach-drag-fix-hotpatch.zip"
+type = "unspecified"
+title = "Latest Mass Snap Attach-and-drag hot-patch"
+description = "Replaces API index.mjs. It selects Search or the saved Enter action, skips Attach on the Enter path, detects already-attached links, and continues to card verification and drag."
+logical_id = "031a53e7-3e17-41be-9da2-b0e467b6e88a"
+content_hash = "sha256:14fb1bb87ca08db37c3486139523efe1a76212f5734150d52c9a01d07df8df86"
+size = 2118253
+mtime_ms = 1798803351989
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/031a53e7-3e17-41be-9da2-b0e467b6e88a/8e9c763f-e7bc-4869-aee9-75dfc04d8f08"
+storage_version_token = "1798803380507417"
+content_type = "application/octet-stream"

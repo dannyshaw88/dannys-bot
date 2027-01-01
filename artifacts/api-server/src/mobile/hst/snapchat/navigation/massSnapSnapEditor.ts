@@ -105,19 +105,33 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
     context.onLog("Mass Snap stopped: the link URL could not be completely typed with the saved keyboard calibration.");
     return false;
   }
-  if (!await android.tapCalibratedKeyboardKey(
+  const searchActionTapped = await android.tapCalibratedKeyboardKey(
     context.serial,
-    "enter",
+    "search",
     message => context.onLog(`Mass Snap: ${message}`),
-    { directSavedCalibration: true },
-  )) {
-    context.onLog("Mass Snap stopped: the saved keyboard Enter calibration was unavailable or unsafe.");
-    return false;
+  );
+  let usingEnterAction = false;
+  if (!searchActionTapped) {
+    context.onLog("Mass Snap: no Search key was available; using the saved Enter calibration and skipping Attach to Snap.");
+    if (!await android.tapCalibratedKeyboardKey(
+      context.serial,
+      "enter",
+      message => context.onLog(`Mass Snap: ${message}`),
+      { directSavedCalibration: true },
+    )) {
+      context.onLog("Mass Snap stopped: the saved keyboard Enter calibration was unavailable or unsafe.");
+      return false;
+    }
+    usingEnterAction = true;
   }
   await waitForSnapchatPageSettle(context, "Mass Snap link preview");
   state = await dump(context.serial);
-  const attachedByKeyboardAction = Boolean(findLabel(state.nodes, ["Remove attachment"]));
-  if (attachedByKeyboardAction) {
+  const attachedByKeyboardAction =
+    Boolean(findLabel(state.nodes, ["Remove attachment"])) ||
+    Boolean(findLabel(state.nodes, ["Send To"]) && findMassSnapLinkCardCenter(state.xml));
+  if (usingEnterAction) {
+    context.onLog("Mass Snap: Enter action selected; skipping the Attach to Snap tap.");
+  } else if (attachedByKeyboardAction) {
     context.onLog("Mass Snap: keyboard action already attached the URL; skipping the Attach to Snap tap.");
   } else {
     const screenshot = await android.captureScreenPixels(context.serial);
