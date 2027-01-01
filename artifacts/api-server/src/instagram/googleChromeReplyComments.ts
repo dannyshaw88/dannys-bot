@@ -747,6 +747,33 @@ export function inspectGoogleChromeReplyCommentsPage(
       : null;
     const editor = dialog && postKey ? postCommentEditorIn(dialog, postKey) : null;
     if (!dialog || !editor) {
+      if (action === "inspect-post-comment-confirmation") {
+        const expectedText = String(args.expectedText || "");
+        const beforeReplyCount = Number(args.beforeReplyCount || 0);
+        const renderedCount = exactTextCount(doc, expectedText);
+        const markedEditors = allElements(doc, editorSelector).filter(candidate =>
+          candidate.getAttribute?.("data-aura-post-comment-editor-for") === postKey,
+        );
+        const draftRemains = markedEditors.some(candidate =>
+          editorText(candidate).includes(expectedText),
+        );
+        return {
+          pageUrl,
+          dialogFound: Boolean(findCommentDialog()),
+          composerFound: false,
+          sent: expectedText.length > 0 &&
+            renderedCount > beforeReplyCount &&
+            !draftRemains,
+          beforeReplyCount,
+          diagnostic: JSON.stringify({
+            surfaceFound: Boolean(dialog),
+            editorFound: false,
+            renderedCount,
+            beforeReplyCount,
+            draftRemains,
+          }),
+        };
+      }
       return {
         pageUrl,
         dialogFound: Boolean(findCommentDialog()),
@@ -760,7 +787,7 @@ export function inspectGoogleChromeReplyCommentsPage(
         pageUrl,
         dialogFound: true,
         composerFound: true,
-        beforeReplyCount: exactTextCount(dialog, String(args.expectedText || "")),
+        beforeReplyCount: exactTextCount(doc, String(args.expectedText || "")),
       };
     }
     if (action === "inspect-post-comment-draft") {
@@ -773,7 +800,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     }
     if (action === "inspect-post-comment-confirmation") {
       const expectedText = String(args.expectedText || "");
-      const renderedCount = exactTextCount(dialog, expectedText);
+      const renderedCount = exactTextCount(doc, expectedText);
       const draftRemains = Boolean(editor && editorText(editor).includes(expectedText));
       return {
         pageUrl,
@@ -783,7 +810,13 @@ export function inspectGoogleChromeReplyCommentsPage(
           renderedCount > Number(args.beforeReplyCount || 0) &&
           !draftRemains,
         beforeReplyCount: Number(args.beforeReplyCount || 0),
-        diagnostic: JSON.stringify({ renderedCount, draftRemains }),
+        diagnostic: JSON.stringify({
+          renderedCount,
+          beforeReplyCount: Number(args.beforeReplyCount || 0),
+          surfaceFound: true,
+          editorFound: true,
+          draftRemains,
+        }),
       };
     }
     if (!editorText(editor).includes(String(args.expectedText || ""))) {
@@ -1212,12 +1245,27 @@ export async function runGoogleChromeReplyComments(
     let latest: ReplyPageResult = { pageUrl: sourceUrl };
     let checkedOnce = false;
     while (Date.now() < deadline && (!stopped() || !checkedOnce)) {
-      latest = await evaluate("inspect-post-comment-confirmation", {
-        sourceUrl,
-        postKey,
-        expectedText: message,
-        beforeReplyCount,
-      });
+      try {
+        latest = await evaluate("inspect-post-comment-confirmation", {
+          sourceUrl,
+          postKey,
+          expectedText: message,
+          beforeReplyCount,
+        });
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (!/detached frame|execution context was destroyed|cannot find context with specified id/i.test(errorMessage)) {
+          throw error;
+        }
+        latest = {
+          pageUrl: sourceUrl,
+          diagnostic: "Facebook refreshed the post while the comment confirmation was being checked.",
+        };
+        checkedOnce = true;
+        if (stopped()) break;
+        await wait(300);
+        continue;
+      }
       checkedOnce = true;
       if (latest.sent) return latest;
       if (stopped()) break;
@@ -1396,7 +1444,7 @@ export async function runGoogleChromeReplyComments(
       let commentProcessingError: unknown = null;
       let hasCommentProcessingError = false;
       try {
-        await findDialog(source.url);
+        if (!onlyAuthorsMode) await findDialog(source.url);
         if (onlyAuthorsMode) {
           const author = opened.author;
           if (!author?.name || !author.profileUrl) {

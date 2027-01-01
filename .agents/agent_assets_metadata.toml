@@ -1821,3 +1821,17 @@ mtime_ms = 1798832025984
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b0b88844-3ec8-41bf-b3eb-9f80c1305238/078fc85e-54ed-4bb6-abae-a4a21c621435"
 storage_version_token = "1798832034383585"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "vu8OrsdjJjSbtzhUwn19q"
+uri = "file://generated-artifacts/only-authors-comment-confirmation-hotpatch.zip"
+type = "unspecified"
+title = "Only Authors comment confirmation fix"
+description = "API hotpatch. Replaces only the installed app's dist/server/index.mjs and safely handles Facebook comment refreshes."
+logical_id = "28628b56-bb2e-4a94-bf4d-c837f15aa3c4"
+content_hash = "sha256:06db87cc0a277c7e27a0222ed04f58e72c7dab9ed3115f731dad2766a123c5ab"
+size = 2121852
+mtime_ms = 1798833534452
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/28628b56-bb2e-4a94-bf4d-c837f15aa3c4/2bee2173-e215-447c-baed-9e4c062d0038"
+storage_version_token = "1798833686155214"
+content_type = "application/octet-stream"

@@ -444,6 +444,7 @@ try {
     "the active composer scrolls farther after focus to expose the send button");
 
   await page.setContent(`
+    <aside><p>Thanks for sharing your post.</p></aside>
     <main>
       <article role="article" data-post="alice-first">
         <h3>Alice Example's post</h3>
@@ -488,7 +489,7 @@ try {
           const published = document.createElement("div");
           published.setAttribute("role", "article");
           published.innerText = editor.innerText;
-          post.append(published);
+          document.body.append(published);
           editor.innerText = "";
         });
         composer.append(editor, submit);
@@ -507,8 +508,15 @@ try {
     </script>
   `);
   const authorHistory = [];
+  let detachFirstPostConfirmationRead = true;
   const authorOnlyResult = await runGoogleChromeReplyComments({
-    evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+    evaluate: (fn, action, args) => {
+      if (action === "inspect-post-comment-confirmation" && detachFirstPostConfirmationRead) {
+        detachFirstPostConfirmationRead = false;
+        throw new Error("Attempted to use detached Frame 'test-frame'");
+      }
+      return page.evaluate(fn, action, args);
+    },
     goto: async () => {},
     url: () => "https://www.facebook.com/groups/321/",
     keyboard: page.keyboard,

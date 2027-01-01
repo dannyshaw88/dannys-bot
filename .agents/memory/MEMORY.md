@@ -182,3 +182,4 @@
 - [Phone cycle-start dashboard label](phone-cycle-start-dashboard-label.md) — show the account handle and one “Farming Aura” status, not duplicate start labels
 - [Facebook Group Posts scan and restore point](google-chrome-group-posts.md) — small scrolls and before/after link snapshots prevent skipped posts and missed reply authors
 - [Respect Snapchat's native behavior](snapchat-native-behavior.md) — use actual Snapchat UI behavior and stated requirements; do not add invented Snapchat restrictions
+- [Facebook Only Authors confirmation](facebook-only-authors-confirmation.md) — top-level comments may render outside the clicked post after a refresh; confirm page-level text change without re-submitting
