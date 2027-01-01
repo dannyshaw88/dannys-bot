@@ -448,65 +448,61 @@ try {
       <article role="article" data-post="alice-first">
         <h3>Alice Example's post</h3>
         <a href="/profile.php?id=41">Alice Example</a>
-        <a href="/groups/321/permalink/2001/">Alice first post</a>
-        <button>View more comments</button>
+        <div class="post-body">A unique first post from Alice.</div>
+        <div role="button" aria-label="Comment on Alice Example's post, 1 comment">1</div>
+        <div role="article" class="existing-comment">
+          <a href="/profile.php?id=51">Commenter One</a>
+          <button>Reply</button>
+        </div>
       </article>
       <article role="article" data-post="alice-second">
         <h3>Alice Example's post</h3>
         <a href="/profile.php?id=41">Alice Example</a>
-        <a href="/groups/321/permalink/2002/">Alice second post</a>
-        <button>View more comments</button>
+        <div class="post-body">A unique second post from Alice.</div>
+        <div role="button" aria-label="Comment on Alice Example's post, 1 comment">1</div>
       </article>
       <article role="article" data-post="bob-post">
         <h3>Bob Example's post</h3>
         <a href="/profile.php?id=42">Bob Example</a>
-        <a href="/groups/321/permalink/2003/">Bob post</a>
-        <button>View more answers</button>
+        <div class="post-body">A unique post from Bob.</div>
+        <div role="button" aria-label="Comment on Bob Example's post, 1 comment">1</div>
       </article>
     </main>
     <script>
       window.onlyAuthorsOpened = [];
       window.topLevelCommentClicks = 0;
       window.replyButtonClicks = 0;
-      const addAuthorDialog = post => {
-        const dialog = document.createElement("section");
-        dialog.setAttribute("role", "dialog");
-        dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
-        dialog.innerHTML = "<h2>" + post.querySelector("h3").innerText + "</h2><button aria-label='Close'>×</button>";
+      const addTopLevelComposer = post => {
         const composer = document.createElement("div");
         composer.setAttribute("data-composer", "top-level");
         const editor = document.createElement("div");
         editor.setAttribute("contenteditable", "true");
         editor.setAttribute("role", "textbox");
         editor.setAttribute("aria-label", "Comment as Test User");
+        editor.style.cssText = "display:block;min-height:24px";
         const submit = document.createElement("button");
         submit.innerText = "Comment";
+        submit.style.cssText = "display:inline-block;background:rgb(24,119,242);min-width:72px;min-height:28px";
         submit.addEventListener("click", () => {
           window.topLevelCommentClicks++;
-          const published = document.createElement("p");
+          const published = document.createElement("div");
+          published.setAttribute("role", "article");
           published.innerText = editor.innerText;
-          dialog.append(published);
+          post.append(published);
           editor.innerText = "";
         });
         composer.append(editor, submit);
-        dialog.append(composer);
-        const commentRow = document.createElement("div");
-        commentRow.setAttribute("role", "article");
-        const reply = document.createElement("button");
-        reply.innerText = "Reply";
-        reply.addEventListener("click", () => { window.replyButtonClicks++; });
-        commentRow.append(reply);
-        dialog.append(commentRow);
-        dialog.querySelector("button[aria-label='Close']").addEventListener("click", () => dialog.remove());
-        document.body.append(dialog);
+        post.append(composer);
       };
-      for (const button of document.querySelectorAll("main article > button")) {
+      for (const button of document.querySelectorAll("main article > [role='button']")) {
         button.addEventListener("click", () => {
           const post = button.closest("article");
           window.onlyAuthorsOpened.push(post.dataset.post);
-          button.remove();
-          addAuthorDialog(post);
+          addTopLevelComposer(post);
         });
+      }
+      for (const button of document.querySelectorAll(".existing-comment button")) {
+        button.addEventListener("click", () => { window.replyButtonClicks++; });
       }
     </script>
   `);
@@ -545,19 +541,23 @@ try {
     "Only Authors submits only top-level post comments");
   assert.equal(await page.evaluate(() => window.replyButtonClicks), 0,
     "Only Authors never opens or submits a comment reply");
-  assert.equal(await page.$("[role='dialog']"), null,
-    "each author post dialog closes after its comment is confirmed");
+  assert.deepEqual(
+    await page.$$eval("[data-composer='top-level'] [contenteditable='true']", editors =>
+      editors.map(editor => editor.textContent),
+    ),
+    ["", ""],
+    "each inline top-level composer is cleared after its comment is confirmed");
 
   await page.setContent(`
     <article role="article">
       <h3>Alice Example's post</h3>
       <a href="/profile.php?id=41">Alice Example</a>
-      <a href="/groups/321/permalink/2004/">Another Alice post</a>
-      <button>View more comments</button>
+      <div class="post-body">Another unique Alice post.</div>
+      <div role="button" aria-label="Comment on Alice Example's post, 2 comments">2</div>
     </article>
     <script>
       window.savedAuthorOpened = false;
-      document.querySelector("article > button").addEventListener("click", () => {
+      document.querySelector("article > [role='button']").addEventListener("click", () => {
         window.savedAuthorOpened = true;
       });
     </script>

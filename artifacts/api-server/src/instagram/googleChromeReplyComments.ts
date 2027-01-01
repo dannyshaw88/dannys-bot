@@ -83,6 +83,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     expectedText?: string;
     beforeReplyCount?: number;
     processedPostKeys?: string[];
+    onlyAuthors?: boolean;
     commenterUrl?: string;
     commentKey?: string;
     top?: number;
@@ -119,6 +120,19 @@ export function inspectGoogleChromeReplyCommentsPage(
     const height = Number(win.innerHeight || doc.documentElement?.clientHeight || 0);
     if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 ||
       (width > 0 && rect.left >= width) || (height > 0 && rect.top >= height)) return false;
+    let ancestor = element;
+    while (ancestor) {
+      const style = getStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          Number(style.opacity ?? 1) === 0) return false;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  };
+  const rendered = (element: any) => {
+    if (!element?.getBoundingClientRect) return false;
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
     let ancestor = element;
     while (ancestor) {
       const style = getStyle(ancestor);
@@ -208,6 +222,32 @@ export function inspectGoogleChromeReplyCommentsPage(
     const label = textOf(element);
     return /^view more (?:comments|answers)$/i.test(label);
   };
+  const authorPostCommentName = (element: any) =>
+    textOf(element).match(
+      /^comment on\s+(.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i,
+    )?.[1]?.trim() ?? "";
+  const authorPostCommentControls = (root: any, expectedName = "") =>
+    buttonsIn(root).filter(button => {
+      if (!visible(button)) return false;
+      const name = authorPostCommentName(button);
+      return Boolean(name) &&
+        (!expectedName || normalizedName(name) === normalizedName(expectedName));
+    });
+  const stablePostText = (root: any) => {
+    const read = (element: any, isRoot = false): string => {
+      if (!isRoot && (
+        element?.getAttribute?.("role") === "article" ||
+        element?.getAttribute?.("role") === "button" ||
+        element?.matches?.("button,[contenteditable='true'],textarea")
+      )) return "";
+      const children = Array.from(element?.childNodes ?? []) as any[];
+      if (!children.length) return String(element?.textContent || "");
+      return children.map(child => child.nodeType === 3
+        ? String(child.textContent || "")
+        : read(child, false)).join(" ");
+    };
+    return normalize(read(root, true)).slice(0, 400);
+  };
   const expansionControls = (root: any) => {
     const controls = new Set<any>();
     for (const element of buttonsIn(root)) {
@@ -254,6 +294,15 @@ export function inspectGoogleChromeReplyCommentsPage(
     }
     return unique.length === 1 ? unique[0] : undefined;
   };
+  const onlyAuthorPostKeyForRoot = (root: any) => {
+    const postLinks = postLinkKeys(root);
+    if (postLinks.length === 1) return postLinks[0];
+    if (postLinks.length > 1) return "";
+    const author = postAuthorForRoot(root);
+    const content = stablePostText(root);
+    if (!author || !content) return "";
+    return `author-post:${author.profileUrl.replace(/\/+$/, "").toLowerCase()}:${normalizedName(content)}`;
+  };
   const findPostRoot = (control: any) => {
     const main = doc.querySelector?.("[role='main'],main") ?? doc.body;
     let node = control?.parentElement;
@@ -274,7 +323,31 @@ export function inspectGoogleChromeReplyCommentsPage(
     }
     return null;
   };
-  const findTargets = (processed: string[], sourceUrl = "") => {
+  const findAuthorPostRoot = (control: any) => {
+    const expectedName = authorPostCommentName(control);
+    if (!expectedName) return null;
+    const main = doc.querySelector?.("[role='main'],main") ?? doc.body;
+    let node = control?.parentElement;
+    for (let depth = 0; node && depth < 18; depth++, node = node.parentElement) {
+      const matchingControls = authorPostCommentControls(node, expectedName);
+      if (matchingControls.length === 1 && matchingControls[0] === control) {
+        const authors = new Map<string, GoogleChromeRepliedAuthor>();
+        for (const anchor of allElements(node, "a[href]")) {
+          const author = profileFromAnchor(anchor);
+          if (author && normalizedName(author.name) === normalizedName(expectedName)) {
+            authors.set(author.profileUrl.replace(/\/+$/, "").toLowerCase(), author);
+          }
+        }
+        if (authors.size === 1) {
+          const key = onlyAuthorPostKeyForRoot(node);
+          if (key) return { root: node, key };
+        }
+      }
+      if (node === main || node === doc.body) break;
+    }
+    return null;
+  };
+  const findTargets = (processed: string[], sourceUrl = "", onlyAuthors = false) => {
     const seenControls = new Set<any>();
     const seenPosts = new Set<string>();
     const results: Array<{
@@ -286,11 +359,12 @@ export function inspectGoogleChromeReplyCommentsPage(
       author?: GoogleChromeRepliedAuthor;
     }> = [];
     for (const element of buttonsIn(doc)) {
-      if (!visible(element) || !eligibleControl(element)) continue;
+      if (!visible(element) ||
+          (onlyAuthors ? !authorPostCommentName(element) : !eligibleControl(element))) continue;
       const control = clickableFrom(element);
       if (!control || seenControls.has(control)) continue;
       seenControls.add(control);
-      const found = findPostRoot(control);
+      const found = onlyAuthors ? findAuthorPostRoot(control) : findPostRoot(control);
       const processedKey = found?.key ? `${sourceUrl}|${found.key}` : "";
       if (!found?.key ||
           (processed.includes(found.key) || processed.includes(processedKey)) ||
@@ -307,6 +381,19 @@ export function inspectGoogleChromeReplyCommentsPage(
       });
     }
     return results;
+  };
+  const findPostCommentSurface = (postKey: string, sourceUrl: string) => {
+    const dialog = findCommentDialog();
+    if (dialog) return dialog;
+    const marked = allElements(doc, "[data-aura-reply-post-key]").filter(root =>
+      root.getAttribute?.("data-aura-reply-post-key") === postKey && root.isConnected,
+    );
+    if (marked.length === 1) return marked[0];
+    if (marked.length > 1) return null;
+    const target = findTargets([], sourceUrl, true).find(item => item.key === postKey);
+    if (!target) return null;
+    target.root.setAttribute?.("data-aura-reply-post-key", target.key);
+    return target.root;
   };
   const isCloseControl = (element: any) => {
     if (!visible(element)) return false;
@@ -423,7 +510,7 @@ export function inspectGoogleChromeReplyCommentsPage(
     return editor;
   };
   const postCommentEditorIn = (dialog: any, postKey: string) => {
-    const editors = editorsIn(dialog);
+    const editors = allElements(dialog, editorSelector).filter(rendered);
     const assigned = editors.filter(editor =>
       editor.getAttribute?.("data-aura-post-comment-editor-for") === postKey,
     );
@@ -599,7 +686,11 @@ export function inspectGoogleChromeReplyCommentsPage(
   };
 
   if (action === "find-target-post") {
-    const target = findTargets(args.processedPostKeys ?? [], args.sourceUrl)[0];
+    const target = findTargets(
+      args.processedPostKeys ?? [],
+      args.sourceUrl,
+      args.onlyAuthors === true,
+    )[0];
     if (!target) return { pageUrl, postFound: false };
     target.root.setAttribute?.("data-aura-reply-post-key", target.key);
     return {
@@ -612,8 +703,9 @@ export function inspectGoogleChromeReplyCommentsPage(
     };
   }
   if (action === "click-target-post") {
-    const target = findTargets([], args.sourceUrl).find(item => item.key === args.postKey);
-    if (!target) return { pageUrl, clicked: false, diagnostic: "The selected comment-expansion control is no longer present." };
+    const target = findTargets([], args.sourceUrl, args.onlyAuthors === true)
+      .find(item => item.key === args.postKey);
+    if (!target) return { pageUrl, clicked: false, diagnostic: "The selected post comment control is no longer present." };
     target.root.setAttribute?.("data-aura-reply-post-key", target.key);
     target.control.click();
     return {
@@ -649,13 +741,15 @@ export function inspectGoogleChromeReplyCommentsPage(
     action === "submit-post-comment" ||
     action === "inspect-post-comment-confirmation"
   ) {
-    const dialog = findCommentDialog();
     const postKey = String(args.postKey || "");
+    const dialog = postKey
+      ? findPostCommentSurface(postKey, String(args.sourceUrl || ""))
+      : null;
     const editor = dialog && postKey ? postCommentEditorIn(dialog, postKey) : null;
     if (!dialog || !editor) {
       return {
         pageUrl,
-        dialogFound: Boolean(dialog),
+        dialogFound: Boolean(findCommentDialog()),
         composerFound: false,
         diagnostic: "The post does not have one uniquely identified top-level comment composer.",
       };
@@ -1188,13 +1282,17 @@ export async function runGoogleChromeReplyComments(
       throw new Error(`${source.name} could not be opened: ${String(error?.message ?? error).slice(0, 300)}`);
     }
     await wait(700);
-    log(`Reply to Comments: scanning ${source.name} for posts with “View more comments” or “View more answers”.`);
+    const onlyAuthorsMode = source.type === "groupPosts" && source.onlyAuthors === true;
+    log(onlyAuthorsMode
+      ? "Reply to Comments: Only Authors is scanning Group Posts for each post's own Comment button."
+      : `Reply to Comments: scanning ${source.name} for posts with “View more comments” or “View more answers”.`);
     let feedScrollPasses = 0;
     let noMovementPasses = 0;
     while (!stopped() && result.sent < amount && feedScrollPasses < 5000) {
       const target = await evaluate("find-target-post", {
         sourceUrl: source.url,
         processedPostKeys: [...processedPosts],
+        onlyAuthors: onlyAuthorsMode,
       });
       if (!target.postFound || !target.postKey) {
         const wheelTarget = await evaluate("prepare-feed-wheel", { sourceUrl: source.url });
@@ -1224,13 +1322,14 @@ export async function runGoogleChromeReplyComments(
           await wait(700);
           continue;
         }
-        log(`Reply to Comments: no more posts with a “View more comments” or “View more answers” control were found in ${source.name}.`, "ok");
+        log(onlyAuthorsMode
+          ? "Reply to Comments: no more visible post-level Comment buttons were found in Group Posts."
+          : `Reply to Comments: no more posts with a “View more comments” or “View more answers” control were found in ${source.name}.`, "ok");
         break;
       }
       noMovementPasses = 0;
       const postKey = target.postKey;
       const processedKey = `${source.url}|${postKey}`;
-      const onlyAuthorsMode = source.type === "groupPosts" && source.onlyAuthors === true;
       const markPostProcessed = () => {
         processedPosts.add(postKey);
         result.processedUrls.push(processedKey);
@@ -1277,6 +1376,7 @@ export async function runGoogleChromeReplyComments(
       const opened = await evaluate("click-target-post", {
         sourceUrl: source.url,
         postKey,
+        onlyAuthors: onlyAuthorsMode,
       });
       if (!opened.clicked) {
         log(`Reply to Comments: the post target disappeared before it could be opened; rescanning ${source.name}.`, "fail");
@@ -1290,7 +1390,7 @@ export async function runGoogleChromeReplyComments(
           `Reply to Comments could not verify the same post author before opening ${postKey}; no comment was submitted.`,
         );
       }
-      log(`Reply to Comments: opened a post through ${target.targetLabel || "its comment-expansion control"}.`);
+      log(`Reply to Comments: opened a post through ${target.targetLabel || (onlyAuthorsMode ? "its own Comment button" : "its comment-expansion control")}.`);
       let commentScrollPasses = 0;
       let postExhausted = false;
       let commentProcessingError: unknown = null;

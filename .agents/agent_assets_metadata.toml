@@ -1807,3 +1807,17 @@ mtime_ms = 1798811424833
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/a502555f-4cad-4774-a539-4575aa277a92/a4b9a6cd-c67b-4af1-a7f5-08aad563894b"
 storage_version_token = "1798811964757270"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "0QbH3ZV9q8dBpPiF3gzZV"
+uri = "file://generated-artifacts/only-authors-post-comment-hotpatch.zip"
+type = "unspecified"
+title = "Only Authors post-comment fix"
+description = "API-only hot patch. Replaces the installed app's dist/server/index.mjs; fully exit Aura Farming before applying."
+logical_id = "b0b88844-3ec8-41bf-b3eb-9f80c1305238"
+content_hash = "sha256:4d17a2ae5519b0cde53347065977ff08f7253215ef7163e0dcf619f9d6de60fc"
+size = 2096675
+mtime_ms = 1798832025984
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/b0b88844-3ec8-41bf-b3eb-9f80c1305238/078fc85e-54ed-4bb6-abae-a4a21c621435"
+storage_version_token = "1798832034383585"
+content_type = "application/octet-stream"

@@ -7,7 +7,13 @@ Reply to Comments execution is explicitly authorized. Keep its source settings a
 
 **Why:** The user first deferred execution, then explicitly requested the working automation. Facebook comment rows can change their rendered text after a reply, so the live row needs a stable marker for the remainder of that post scan.
 
-**How to apply:** Only open posts with “View more comments” or “View more answers”; reply to visible comments and expand their “View N replies” threads. Persist confirmed profile identities immediately, close the post dialog, and leave the Send DMs scanner unchanged.
+**How to apply:** With Only Authors off, open posts with “View more comments” or “View more answers”; reply to visible comments and expand their “View N replies” threads. Persist confirmed profile identities immediately and leave the Send DMs scanner unchanged.
+
+When Group Posts has Only Authors enabled, use the post's own accessible “Comment on [author]'s post” control, then use that post's top-level composer. The composer may appear inline in the feed or inside a post dialog. Identify the author from a unique matching profile link in the same post container; never use commenter/reply rows as targets. Persist the author after a confirmed top-level comment and skip further posts by that author.
+
+**Why:** A live page structure exposed “Comment on Maezzyyangelo's post, 1 comment”, while the old view-more-only scan skipped the post. The Facebook post composer can also be inline rather than a dialog.
+
+**How to apply:** Keep Only Authors discovery separate from normal reply mode. Match the author name in the comment control to one profile link scoped to the same post, mark/re-find that post safely, and verify the top-level composer and published comment before updating replied-user history.
 
 For Group Posts discovery and open comment views, scroll with one native browser mouse-wheel event per step and verify the resulting scroll offset. Never set `scrollTop` directly as a substitute for wheel input.
 
