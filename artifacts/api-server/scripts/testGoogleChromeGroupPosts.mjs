@@ -17,7 +17,10 @@ const {
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/"), true);
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/permalink/999/"), true);
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/posts/999/"), true);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/FaceByCreator/"), true);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/face.by-creator/posts/999/"), true);
 assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/123/members"), false);
+assert.equal(isGoogleChromeGroupPostsUrl("https://www.facebook.com/groups/FaceByCreator/members"), false);
 assert.equal(isGoogleChromeGroupPostsUrl("https://example.com/groups/123/"), false);
 assert.equal(
   isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/"),
@@ -56,6 +59,32 @@ assert.equal(
   isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/permalink/999/", "https://www.facebook.com/groups/123/permalink/998/"),
   false,
   "do not accept a different post in the same group",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage(
+    "https://www.facebook.com/groups/FaceByCreator/",
+    "https://www.facebook.com/groups/facebycreator/",
+  ),
+  true,
+  "group-name URLs compare without case sensitivity",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage(
+    "https://www.facebook.com/groups/FaceByCreator/",
+    "https://www.facebook.com/groups/123/posts/999/",
+    "https://www.facebook.com/groups/123/permalink/999/",
+  ),
+  true,
+  "a Facebook redirect to the selected post's numeric group route is accepted",
+);
+assert.equal(
+  isGoogleChromeGroupPostsSourcePage(
+    "https://www.facebook.com/groups/FaceByCreator/",
+    "https://www.facebook.com/groups/123/posts/999/",
+    "https://www.facebook.com/groups/456/permalink/999/",
+  ),
+  false,
+  "a canonical numeric route from another group is rejected",
 );
 assert.equal(
   isGoogleChromeGroupPostsSourcePage("https://www.facebook.com/groups/123/", "https://www.facebook.com/groups/123/user/456/"),

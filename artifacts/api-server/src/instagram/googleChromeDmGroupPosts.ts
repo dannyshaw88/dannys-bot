@@ -3,11 +3,26 @@ export type GoogleChromeDmGroupPostRecipient = {
   name: string;
 };
 
+const FACEBOOK_GROUP_KEY = "[A-Za-z0-9][A-Za-z0-9._-]{0,99}";
+const FACEBOOK_GROUP_POST_PATH = new RegExp(
+  `^/groups/(${FACEBOOK_GROUP_KEY})(?:/(?:permalink|posts)/(\\d+))?/?$`,
+  "i",
+);
+
+function normalizeGroupKey(value: string): string {
+  return /^\d+$/.test(value) ? value : value.toLowerCase();
+}
+
+function parseGroupPostPath(pathname: string): { groupKey: string; postId: string | null } | null {
+  const match = pathname.match(FACEBOOK_GROUP_POST_PATH);
+  return match ? { groupKey: match[1], postId: match[2] ?? null } : null;
+}
+
 export function isGoogleChromeGroupPostsUrl(value: string): boolean {
   try {
     const url = new URL(value);
     return /(^|\.)facebook\.com$/i.test(url.hostname) &&
-      /^\/groups\/\d+(?:\/(?:permalink|posts)\/\d+)?\/?$/i.test(url.pathname);
+      parseGroupPostPath(url.pathname) !== null;
   } catch {
     return false;
   }
@@ -23,18 +38,21 @@ export function isGoogleChromeGroupPostsSourcePage(
     const current = new URL(currentUrl);
     if (!/(^|\.)facebook\.com$/i.test(configured.hostname) ||
         !/(^|\.)facebook\.com$/i.test(current.hostname)) return false;
-    const groupRoute = /^\/groups\/(\d+)(?:\/(?:permalink|posts)\/(\d+))?\/?$/i;
-    const configuredMatch = configured.pathname.match(groupRoute);
-    const currentMatch = current.pathname.match(groupRoute);
-    if (!configuredMatch || !currentMatch || configuredMatch[1] !== currentMatch[1]) return false;
-    if (!currentMatch[2]) return true;
-    if (configuredMatch[2]) return configuredMatch[2] === currentMatch[2];
+    const configuredMatch = parseGroupPostPath(configured.pathname);
+    const currentMatch = parseGroupPostPath(current.pathname);
+    if (!configuredMatch || !currentMatch) return false;
+    const sameConfiguredGroup =
+      normalizeGroupKey(configuredMatch.groupKey) === normalizeGroupKey(currentMatch.groupKey);
+    const selected = selectedPostUrl ? new URL(selectedPostUrl) : null;
+    if (selected && !/(^|\.)facebook\.com$/i.test(selected.hostname)) return false;
+    const selectedMatch = selected ? parseGroupPostPath(selected.pathname) : null;
+    const sameSelectedGroup = Boolean(selectedMatch &&
+      normalizeGroupKey(selectedMatch.groupKey) === normalizeGroupKey(currentMatch.groupKey));
+    if (!sameConfiguredGroup && !sameSelectedGroup) return false;
+    if (!currentMatch.postId) return true;
+    if (configuredMatch.postId) return configuredMatch.postId === currentMatch.postId;
     if (!selectedPostUrl) return false;
-    const selected = new URL(selectedPostUrl);
-    const selectedMatch = selected.pathname.match(groupRoute);
-    return Boolean(selectedMatch &&
-      selectedMatch[1] === currentMatch[1] &&
-      selectedMatch[2] === currentMatch[2]);
+    return Boolean(sameSelectedGroup && selectedMatch?.postId === currentMatch.postId);
   } catch {
     return false;
   }
@@ -151,7 +169,9 @@ export function inspectGoogleChromeDmGroupPostsPage(
     try {
       const url = new URL(pageUrl);
       if (!/(^|\.)facebook\.com$/i.test(url.hostname)) return null;
-      const groupMatch = url.pathname.match(/^\/groups\/(\d+)(?:\/(?:permalink|posts)\/(\d+))?\/?$/i);
+      const groupMatch = url.pathname.match(
+        /^\/groups\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:\/(?:permalink|posts)\/(\d+))?\/?$/i,
+      );
       return groupMatch ? { groupId: groupMatch[1], postId: groupMatch[2] ?? null } : null;
     } catch {
       return null;
@@ -176,7 +196,7 @@ export function inspectGoogleChromeDmGroupPostsPage(
         if (!id || !/^\d+$/.test(id)) return null;
         canonicalUrl = `https://www.facebook.com/profile.php?id=${encodeURIComponent(id)}`;
       } else {
-        const group = path.match(/^\/groups\/(\d+)\/user\/(\d+)$/i);
+        const group = path.match(/^\/groups\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/user\/(\d+)$/i);
         const people = path.match(/^\/people\/([^/]+)\/(\d+)$/i);
         const vanity = path.match(/^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/);
         if (group) canonicalUrl = `https://www.facebook.com/groups/${group[1]}/user/${group[2]}/`;
@@ -323,7 +343,8 @@ export function inspectGoogleChromeDmGroupPostsPage(
     return null;
   };
 
-  const postPath = new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/(\\d+)/?$`, "i");
+  const escapedGroupId = target.groupId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const postPath = new RegExp(`^/groups/${escapedGroupId}/(?:permalink|posts)/(\\d+)/?$`, "i");
   const postPathKey = (value?: string) => {
     try { return new URL(value || pageUrl, pageUrl).pathname.replace(/\/+$/, ""); }
     catch { return ""; }
@@ -352,14 +373,8 @@ export function inspectGoogleChromeDmGroupPostsPage(
   const rootHasPostLink = (root: any) => allElements(root, "a[href]").some(anchor => {
     try {
       const url = new URL(String(anchor.href || anchor.getAttribute("href") || ""), pageUrl);
-      if (target.postId) {
-        return url.pathname.match(
-          new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/${target.postId}/?$`, "i"),
-        );
-      }
-      return url.pathname.match(
-        new RegExp(`^/groups/${target.groupId}/(?:permalink|posts)/\\d+/?$`, "i"),
-      );
+      const match = url.pathname.match(postPath);
+      return Boolean(match && (!target.postId || target.postId === match[1]));
     } catch {
       return false;
     }
@@ -1127,7 +1142,9 @@ export async function* streamGoogleChromeDmGroupPostRecipients(
     if (!sourcePostUrl) {
       try {
         const current = new URL(commentsReady?.pageUrl || "");
-        const match = current.pathname.match(/^\/groups\/(\d+)\/(?:permalink|posts)\/(\d+)\/?$/i);
+        const match = current.pathname.match(
+          /^\/groups\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/(?:permalink|posts)\/(\d+)\/?$/i,
+        );
         if (match) sourcePostUrl = `https://www.facebook.com/groups/${match[1]}/permalink/${match[2]}/`;
       } catch {}
     }
