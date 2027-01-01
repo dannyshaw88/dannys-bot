@@ -27,5 +27,15 @@ assert.doesNotMatch(
   /android\.tapCalibratedKeyboardKey\(\s*context\.serial,\s*"search"/,
   "Mass Snap URL submission must not request the separate Search key",
 );
+assert.match(
+  linkFlow,
+  /const attachedByKeyboardAction = Boolean\(findLabel\(state\.nodes,\s*\["Remove attachment"\]\)\)/,
+  "Mass Snap must detect when the keyboard action already attached the link",
+);
+assert.match(
+  linkFlow,
+  /if \(attachedByKeyboardAction\) \{\s*context\.onLog\("Mass Snap: keyboard action already attached the URL; skipping the Attach to Snap tap\."\);/,
+  "Mass Snap must skip Attach to Snap when Enter already attached the link",
+);
 
-console.log("PASS: Mass Snap submits its URL with the device's saved Enter calibration.");
+console.log("PASS: Mass Snap uses the saved Enter calibration and skips a duplicate Attach tap when already attached.");

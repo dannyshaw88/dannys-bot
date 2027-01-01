@@ -116,31 +116,36 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
   }
   await waitForSnapchatPageSettle(context, "Mass Snap link preview");
   state = await dump(context.serial);
-  const screenshot = await android.captureScreenPixels(context.serial);
-  if (!screenshot) {
-    context.onLog("Mass Snap stopped: the link preview screenshot was unavailable; no Attach tap was sent.");
-    return false;
+  const attachedByKeyboardAction = Boolean(findLabel(state.nodes, ["Remove attachment"]));
+  if (attachedByKeyboardAction) {
+    context.onLog("Mass Snap: keyboard action already attached the URL; skipping the Attach to Snap tap.");
+  } else {
+    const screenshot = await android.captureScreenPixels(context.serial);
+    if (!screenshot) {
+      context.onLog("Mass Snap stopped: the link preview screenshot was unavailable; no Attach tap was sent.");
+      return false;
+    }
+    const scan = scanMassSnapAttachButton(screenshot);
+    if (!scan.match) {
+      context.onLog(`Mass Snap stopped: Attach to Snap was not uniquely confirmed in the live screenshot (${scan.count} candidates).`);
+      return false;
+    }
+    context.onLog(
+      `Mass Snap: screenshot confirmed the ${scan.match.color} Attach to Snap button ` +
+      `at [${scan.match.bounds.join(",")}]; tapping its live center.`,
+    );
+    await android.tap(
+      context.serial,
+      scan.match.point.x,
+      scan.match.point.y,
+      "bot",
+      "Snapchat: attach the Mass Snap link preview",
+      "automation",
+      { exact: true },
+    );
+    await waitForSnapchatPageSettle(context, "Mass Snap editor after link attachment");
+    state = await dump(context.serial);
   }
-  const scan = scanMassSnapAttachButton(screenshot);
-  if (!scan.match) {
-    context.onLog(`Mass Snap stopped: Attach to Snap was not uniquely confirmed in the live screenshot (${scan.count} candidates).`);
-    return false;
-  }
-  context.onLog(
-    `Mass Snap: screenshot confirmed the ${scan.match.color} Attach to Snap button ` +
-    `at [${scan.match.bounds.join(",")}]; tapping its live center.`,
-  );
-  await android.tap(
-    context.serial,
-    scan.match.point.x,
-    scan.match.point.y,
-    "bot",
-    "Snapchat: attach the Mass Snap link preview",
-    "automation",
-    { exact: true },
-  );
-  await waitForSnapchatPageSettle(context, "Mass Snap editor after link attachment");
-  state = await dump(context.serial);
   const card = findMassSnapLinkCardCenter(state.xml);
   if (!card) {
     context.onLog("Mass Snap stopped: no unique live link-card container was found; no drag was sent.");

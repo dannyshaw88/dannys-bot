@@ -1751,3 +1751,17 @@ mtime_ms = 1798802606601
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/3bd274f8-3970-4678-94f6-cf3cf150c175/19b00e60-2d8a-42ce-ae53-a6ee2e45aac2"
 storage_version_token = "1798802621109413"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zH1lgYb3iK-Jr88VtkwPS"
+uri = "file://generated-artifacts/mass-snap-adaptive-keyboard-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap adaptive keyboard hot-patch"
+description = "Replacement API index.mjs. Uses the saved keyboard Enter position; if that action already attached the URL, it skips Attach to Snap, otherwise it confirms and taps the visible blue or yellow Attach button."
+logical_id = "39a4c93e-b831-46db-aad2-12e410804930"
+content_hash = "sha256:00840080f5d83ebbb5dd9b3e76171a918393841013e02b59eca971751dd2d643"
+size = 2118154
+mtime_ms = 1798802849217
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/39a4c93e-b831-46db-aad2-12e410804930/6663298f-67e8-4dfa-9b00-92a1fc949a3b"
+storage_version_token = "1798802859823807"
+content_type = "application/octet-stream"
