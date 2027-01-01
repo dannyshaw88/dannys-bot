@@ -486,10 +486,15 @@ try {
         submit.style.cssText = "display:inline-block;background:rgb(24,119,242);min-width:72px;min-height:28px";
         submit.addEventListener("click", () => {
           window.topLevelCommentClicks++;
-          const published = document.createElement("div");
-          published.setAttribute("role", "article");
-          published.innerText = editor.innerText;
-          document.body.append(published);
+          if (post.dataset.post === "bob-post") {
+            post.querySelector(":scope > [role='button']")
+              .setAttribute("aria-label", "Comment on Bob Example's post, 2 comments");
+          } else {
+            const published = document.createElement("div");
+            published.setAttribute("role", "article");
+            published.innerText = editor.innerText;
+            document.body.append(published);
+          }
           editor.innerText = "";
         });
         composer.append(editor, submit);

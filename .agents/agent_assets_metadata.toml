@@ -1849,3 +1849,17 @@ mtime_ms = 1798835044916
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/dd050d91-34da-4c74-8c00-69093e1c8fc3/44fc92ac-ea4a-4e1a-a76e-d661bf6b864b"
 storage_version_token = "1798835094618928"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "VX6CE_0ca7AoSwvJkK58R"
+uri = "file://generated-artifacts/only-authors-comment-count-confirmation-hotpatch.zip"
+type = "unspecified"
+title = "Only Authors comment-count confirmation fix"
+description = "Latest API-only hotpatch. Confirms a submitted comment from either newly rendered text or an increase in that post's own comment count, without submitting twice."
+logical_id = "1837cc68-0b86-419c-894b-86c582749646"
+content_hash = "sha256:81ce148fad34e303c0fb6eb49be3e796838f888c8b035adfadbbbe2abab87fbd"
+size = 2122768
+mtime_ms = 1798835523378
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1837cc68-0b86-419c-894b-86c582749646/87789531-6379-44d6-9fb3-0f751737638b"
+storage_version_token = "1798835574695573"
+content_type = "application/octet-stream"

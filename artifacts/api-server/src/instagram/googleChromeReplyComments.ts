@@ -765,7 +765,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       postUrl: target.url,
       clicked: true,
       author: postAuthorForRoot(target.root),
-      commentCount: onlyAuthors && args.onlyAuthors === true
+      commentCount: args.onlyAuthors === true
         ? authorPostCommentCount(target.control)
         : null,
     };
@@ -804,25 +804,36 @@ export function inspectGoogleChromeReplyCommentsPage(
         const expectedText = String(args.expectedText || "");
         const beforeReplyCount = Number(args.beforeReplyCount || 0);
         const renderedCount = exactTextCount(doc, expectedText);
+        const beforeCommentCount = typeof args.beforeCommentCount === "number"
+          ? args.beforeCommentCount
+          : null;
+        const currentCommentCount = postCommentCountForKey(postKey, String(args.sourceUrl || ""));
         const markedEditors = allElements(doc, editorSelector).filter(candidate =>
           candidate.getAttribute?.("data-aura-post-comment-editor-for") === postKey,
         );
         const draftRemains = markedEditors.some(candidate =>
           editorText(candidate).includes(expectedText),
         );
+        const commentCountIncreased = beforeCommentCount !== null &&
+          currentCommentCount !== null &&
+          currentCommentCount > beforeCommentCount;
         return {
           pageUrl,
           dialogFound: Boolean(findCommentDialog()),
           composerFound: false,
           sent: expectedText.length > 0 &&
-            renderedCount > beforeReplyCount &&
+            (renderedCount > beforeReplyCount || commentCountIncreased) &&
             !draftRemains,
           beforeReplyCount,
+          commentCount: currentCommentCount,
           diagnostic: JSON.stringify({
             surfaceFound: Boolean(dialog),
             editorFound: false,
             renderedCount,
             beforeReplyCount,
+            currentCommentCount,
+            beforeCommentCount,
+            commentCountIncreased,
             draftRemains,
           }),
         };
@@ -854,18 +865,29 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (action === "inspect-post-comment-confirmation") {
       const expectedText = String(args.expectedText || "");
       const renderedCount = exactTextCount(doc, expectedText);
+      const beforeCommentCount = typeof args.beforeCommentCount === "number"
+        ? args.beforeCommentCount
+        : null;
+      const currentCommentCount = postCommentCountForKey(postKey, String(args.sourceUrl || ""));
+      const commentCountIncreased = beforeCommentCount !== null &&
+        currentCommentCount !== null &&
+        currentCommentCount > beforeCommentCount;
       const draftRemains = Boolean(editor && editorText(editor).includes(expectedText));
       return {
         pageUrl,
         dialogFound: true,
         composerFound: true,
         sent: expectedText.length > 0 &&
-          renderedCount > Number(args.beforeReplyCount || 0) &&
+          (renderedCount > Number(args.beforeReplyCount || 0) || commentCountIncreased) &&
           !draftRemains,
         beforeReplyCount: Number(args.beforeReplyCount || 0),
+        commentCount: currentCommentCount,
         diagnostic: JSON.stringify({
           renderedCount,
           beforeReplyCount: Number(args.beforeReplyCount || 0),
+          currentCommentCount,
+          beforeCommentCount,
+          commentCountIncreased,
           surfaceFound: true,
           editorFound: true,
           draftRemains,
@@ -1313,6 +1335,7 @@ export async function runGoogleChromeReplyComments(
     postKey: string,
     message: string,
     beforeReplyCount: number,
+    beforeCommentCount: number | null,
   ) => {
     const deadline = Date.now() + 20_000;
     let latest: ReplyPageResult = { pageUrl: sourceUrl };
@@ -1324,6 +1347,7 @@ export async function runGoogleChromeReplyComments(
           postKey,
           expectedText: message,
           beforeReplyCount,
+          beforeCommentCount,
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -1580,6 +1604,7 @@ export async function runGoogleChromeReplyComments(
               postKey,
               message,
               Number(focused.beforeReplyCount || 0),
+              typeof opened.commentCount === "number" ? opened.commentCount : null,
             );
             if (!confirmation.sent) {
               if (stopped()) {
