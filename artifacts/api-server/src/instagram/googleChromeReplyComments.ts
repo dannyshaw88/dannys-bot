@@ -974,6 +974,7 @@ export async function runGoogleChromeReplyComments(
     mouse?: {
       move: (x: number, y: number) => Promise<unknown>;
       wheel: (options: { deltaX?: number; deltaY?: number }) => Promise<unknown>;
+      click: (x: number, y: number) => Promise<unknown>;
     };
   },
   options: {
@@ -1089,6 +1090,51 @@ export async function runGoogleChromeReplyComments(
       `Last state=${latest.diagnostic ?? "unavailable"}.`,
     );
   };
+  const waitForPostCommentEditor = async (sourceUrl: string, postKey: string, message: string) => {
+    const deadline = Date.now() + 12_000;
+    let latest: ReplyPageResult = { pageUrl: sourceUrl };
+    while (!stopped() && Date.now() < deadline) {
+      latest = await evaluate("focus-post-comment-editor", {
+        sourceUrl,
+        postKey,
+        expectedText: message,
+      });
+      if (latest.composerFound) return latest;
+      await wait(250);
+    }
+    if (stopped()) return latest;
+    throw new Error(
+      `Facebook did not expose a unique top-level comment composer for post ${postKey}. ` +
+      `Last state=${latest.diagnostic ?? "unavailable"}.`,
+    );
+  };
+  const confirmPostComment = async (
+    sourceUrl: string,
+    postKey: string,
+    message: string,
+    beforeReplyCount: number,
+  ) => {
+    const deadline = Date.now() + 20_000;
+    let latest: ReplyPageResult = { pageUrl: sourceUrl };
+    let checkedOnce = false;
+    while (Date.now() < deadline && (!stopped() || !checkedOnce)) {
+      latest = await evaluate("inspect-post-comment-confirmation", {
+        sourceUrl,
+        postKey,
+        expectedText: message,
+        beforeReplyCount,
+      });
+      checkedOnce = true;
+      if (latest.sent) return latest;
+      if (stopped()) break;
+      await wait(300);
+    }
+    if (stopped()) return latest;
+    throw new Error(
+      `Facebook did not confirm the top-level comment on post ${postKey}; no duplicate submission was attempted. ` +
+      `Last state=${latest.diagnostic ?? "unavailable"}.`,
+    );
+  };
   const closePostDialog = async (sourceUrl: string) => {
     let result = await evaluate("close-comment-dialog", { sourceUrl });
     if (result.hasUnsentDraft) {
@@ -1184,6 +1230,50 @@ export async function runGoogleChromeReplyComments(
       noMovementPasses = 0;
       const postKey = target.postKey;
       const processedKey = `${source.url}|${postKey}`;
+      const onlyAuthorsMode = source.type === "groupPosts" && source.onlyAuthors === true;
+      const markPostProcessed = () => {
+        processedPosts.add(postKey);
+        result.processedUrls.push(processedKey);
+      };
+      if (onlyAuthorsMode) {
+        const postAuthor = target.author;
+        if (!postAuthor?.name || !postAuthor.profileUrl) {
+          result.failed++;
+          log(`Reply to Comments: skipped Group Posts item ${postKey}; the post author could not be identified safely.`, "fail");
+          markPostProcessed();
+          continue;
+        }
+        const authorKey = normalizeUrl(postAuthor.profileUrl);
+        const authorNameKey = normalizeIdentityName(postAuthor.name);
+        if (options.skipAlreadyMessaged &&
+            (alreadyMessaged.has(authorKey) ||
+             alreadyMessaged.has(authorNameKey) ||
+             alreadyMessaged.has(postAuthor.name.toLowerCase()))) {
+          result.skipped++;
+          handledAuthors.add(authorKey);
+          log(`Reply to Comments: skipped ${postAuthor.name}; the account has already messaged this person.`);
+          markPostProcessed();
+          continue;
+        }
+        if (alreadyReplied.has(authorKey) || handledAuthors.has(authorKey)) {
+          result.skipped++;
+          handledAuthors.add(authorKey);
+          log(`Reply to Comments: skipped ${postAuthor.name}; this author already has a confirmed reply in the saved history.`, "ok");
+          markPostProcessed();
+          continue;
+        }
+        if (options.girlsOnly) {
+          const { googleChromeGirlsOnlyRejection } = await import("./googleChromeDmEligibility");
+          const rejection = googleChromeGirlsOnlyRejection({ name: postAuthor.name });
+          if (rejection) {
+            result.skipped++;
+            handledAuthors.add(authorKey);
+            log(`Reply to Comments: skipped ${postAuthor.name} because Girls Only did not pass: ${rejection}`);
+            markPostProcessed();
+            continue;
+          }
+        }
+      }
       const opened = await evaluate("click-target-post", {
         sourceUrl: source.url,
         postKey,
@@ -1193,6 +1283,13 @@ export async function runGoogleChromeReplyComments(
         await wait(350);
         continue;
       }
+      if (onlyAuthorsMode &&
+          (!target.author?.profileUrl || !opened.author?.profileUrl ||
+           normalizeUrl(target.author.profileUrl) !== normalizeUrl(opened.author.profileUrl))) {
+        throw new Error(
+          `Reply to Comments could not verify the same post author before opening ${postKey}; no comment was submitted.`,
+        );
+      }
       log(`Reply to Comments: opened a post through ${target.targetLabel || "its comment-expansion control"}.`);
       let commentScrollPasses = 0;
       let postExhausted = false;
@@ -1200,6 +1297,83 @@ export async function runGoogleChromeReplyComments(
       let hasCommentProcessingError = false;
       try {
         await findDialog(source.url);
+        if (onlyAuthorsMode) {
+          const author = opened.author;
+          if (!author?.name || !author.profileUrl) {
+            throw new Error(`Reply to Comments could not identify the author for ${postKey}; no comment was submitted.`);
+          }
+          const authorKey = normalizeUrl(author.profileUrl);
+          const message = source.messages[Math.floor(Math.random() * source.messages.length)]?.trim();
+          if (!message) throw new Error(`Enter a reply message for the enabled ${source.name} source.`);
+          result.totalEligible++;
+          log(`Reply to Comments: preparing one top-level comment on ${author.name}'s post; comment and reply authors are excluded.`);
+          const focused = await waitForPostCommentEditor(source.url, postKey, message);
+          if (stopped()) {
+            log(`Reply to Comments: stopped before typing a top-level comment on ${author.name}'s post.`, "stop");
+          } else if (!focused.composerFound) {
+            throw new Error(`Facebook did not expose a safe top-level comment composer for ${author.name}'s post.`);
+          } else {
+            await page.keyboard.type(message);
+            const draft = await evaluate("inspect-post-comment-draft", {
+              sourceUrl: source.url,
+              postKey,
+              expectedText: message,
+            });
+            if (!draft.draftMatches) {
+              throw new Error(`The configured comment was not verified in ${author.name}'s post composer; nothing was submitted.`);
+            }
+            if (stopped()) {
+              throw new Error(`Reply to Comments stopped with an unsent top-level comment on ${author.name}'s post.`);
+            }
+            const submitted = await evaluate("submit-post-comment", {
+              sourceUrl: source.url,
+              postKey,
+              expectedText: message,
+            });
+            if (!submitted.clicked) {
+              throw new Error(`Facebook did not expose a unique safe submit control for ${author.name}'s post comment. ${submitted.diagnostic || ""}`.trim());
+            }
+            if (!submitted.submitTarget) {
+              throw new Error(`Facebook's post comment submit control for ${author.name} had no safe click target.`);
+            }
+            if (stopped()) {
+              throw new Error(`Reply to Comments stopped before submitting the top-level comment on ${author.name}'s post.`);
+            }
+            if (submitted.submitScrolled) {
+              log(`Reply to Comments: scrolled the post composer to expose its submit button for ${author.name}.`);
+            }
+            await page.mouse.click(submitted.submitTarget.x, submitted.submitTarget.y);
+            log(`Reply to Comments: submitted one top-level comment on ${author.name}'s post; checking confirmation.`);
+            const confirmation = await confirmPostComment(
+              source.url,
+              postKey,
+              message,
+              Number(focused.beforeReplyCount || 0),
+            );
+            if (!confirmation.sent) {
+              if (stopped()) {
+                result.failed++;
+                log(`Reply to Comments: stopped before Facebook confirmed the top-level comment on ${author.name}'s post.`, "stop");
+              } else {
+                throw new Error(`Facebook did not confirm the top-level comment on ${author.name}'s post.`);
+              }
+            } else {
+              await options.onReplied?.(author);
+              alreadyReplied.add(authorKey);
+              handledAuthors.add(authorKey);
+              result.sent++;
+              result.sentUrls.push(author.profileUrl);
+              postExhausted = true;
+              log(`Reply to Comments: confirmed a top-level comment on ${author.name}'s post; this author is now in replied-user history.`, "ok");
+              if (result.sent < amount && options.delayMaxSeconds > 0) {
+                const delay = options.delayMinSeconds +
+                  Math.random() * Math.max(0, options.delayMaxSeconds - options.delayMinSeconds);
+                const deadline = Date.now() + delay * 1000;
+                while (!stopped() && Date.now() < deadline) await wait(Math.min(250, deadline - Date.now()));
+              }
+            }
+          }
+        } else {
         const handledComments = new Set<string>();
         const expandedReplyThreads = new Set<string>();
         while (!stopped() && result.sent < amount && commentScrollPasses < 5000) {
@@ -1401,6 +1575,7 @@ export async function runGoogleChromeReplyComments(
         if (commentScrollPasses >= 5000) {
           throw new Error(`The comment dialog for ${source.name} did not reach its end after 5,000 measured scrolls.`);
         }
+        }
       } catch (error) {
         commentProcessingError = error;
         hasCommentProcessingError = true;
@@ -1426,7 +1601,10 @@ export async function runGoogleChromeReplyComments(
         result.processedUrls.push(processedKey);
       }
       if (result.sent >= amount) {
-        result.notice = `The successful reply target of ${amount} was reached.`;
+        const targetType = sources.some(source => source.type === "groupPosts" && source.onlyAuthors)
+          ? "comment"
+          : "reply";
+        result.notice = `The successful ${targetType} target of ${amount} was reached.`;
         result.nextIndex = sourceIndex;
         break;
       }

@@ -733,6 +733,7 @@ async function executeGoogleChromeReplyCommentsRequest(
       name: name || `Source ${index + 1}`,
       url: url.href,
       messages,
+      onlyAuthors: value.type === "groupPosts" && value.onlyAuthors === true,
     };
   });
   if (!sources.length) throw new Error("Enable at least one Reply to Comments source.");

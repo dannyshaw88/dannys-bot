@@ -904,7 +904,11 @@ export function GoogleChromeController() {
       } = {};
       try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
       const sourceSignature = JSON.stringify(
-        replySources.map(source => [source.type, source.url, source.onlyAuthors]),
+        replySources.map(source => [
+          source.type,
+          source.url,
+          ...(source.onlyAuthors ? [true] : []),
+        ]),
       );
       const continueReply = !refreshEachExecution && continueWhereLeftOff &&
         savedReplyProgress.sourceSignature === sourceSignature;
@@ -1006,7 +1010,11 @@ export function GoogleChromeController() {
       }
       if (replyRunResult && replyTask) {
         const replySourcesSignature = JSON.stringify(
-          replySources.map(source => [source.type, source.url, source.onlyAuthors]),
+          replySources.map(source => [
+            source.type,
+            source.url,
+            ...(source.onlyAuthors ? [true] : []),
+          ]),
         );
         const replyProcessed = Array.isArray(replyTask.processedUrls)
           ? replyTask.processedUrls.filter((value): value is string => typeof value === "string")
@@ -1028,7 +1036,10 @@ export function GoogleChromeController() {
             .join("; ");
           toast({ title: "Some selected tools failed", description: failures, variant: "destructive" });
         } else if (replyRunResult) {
-          toast({ title: `Confirmed ${Number(replyRunResult.sent) || 0} comment replies` });
+          const resultType = replySources.some(source => source.onlyAuthors)
+            ? "top-level post comments"
+            : "comment replies";
+          toast({ title: `Confirmed ${Number(replyRunResult.sent) || 0} ${resultType}` });
         }
       } else if (typeof data.notice === "string" && data.notice) {
         toast({ title: "Send DMs stopped", description: data.notice, variant: "destructive" });
@@ -1115,7 +1126,13 @@ export function GoogleChromeController() {
     const alreadyMessagedUrls = skipAlreadyMessaged && Array.isArray(dmProgress.messagedUrls)
       ? dmProgress.messagedUrls.filter((value): value is string => typeof value === "string").slice(-5000)
       : [];
-    const sourceSignature = JSON.stringify(configured.map(source => [source.type, source.url]));
+    const sourceSignature = JSON.stringify(
+      configured.map(source => [
+        source.type,
+        source.url,
+        ...(source.onlyAuthors ? [true] : []),
+      ]),
+    );
     let savedReplyProgress: {
       sourceSignature?: string;
       nextIndex?: number;
@@ -1174,7 +1191,10 @@ export function GoogleChromeController() {
       if (typeof data.notice === "string" && data.notice) {
         toast({ title: "Reply to Comments", description: data.notice });
       } else {
-        toast({ title: `Confirmed ${Number(data.sent) || 0} comment replies` });
+        const resultType = configured.some(source => source.onlyAuthors)
+          ? "top-level post comments"
+          : "comment replies";
+        toast({ title: `Confirmed ${Number(data.sent) || 0} ${resultType}` });
       }
     } catch (error: any) {
       const message = String(error?.message ?? "Reply to Comments failed.");

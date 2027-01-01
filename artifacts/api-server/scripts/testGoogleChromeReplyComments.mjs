@@ -443,6 +443,157 @@ try {
   assert.ok(await page.evaluate(() => window.scrollTopAtSend > window.focusScrollTop),
     "the active composer scrolls farther after focus to expose the send button");
 
+  await page.setContent(`
+    <main>
+      <article role="article" data-post="alice-first">
+        <h3>Alice Example's post</h3>
+        <a href="/profile.php?id=41">Alice Example</a>
+        <a href="/groups/321/permalink/2001/">Alice first post</a>
+        <button>View more comments</button>
+      </article>
+      <article role="article" data-post="alice-second">
+        <h3>Alice Example's post</h3>
+        <a href="/profile.php?id=41">Alice Example</a>
+        <a href="/groups/321/permalink/2002/">Alice second post</a>
+        <button>View more comments</button>
+      </article>
+      <article role="article" data-post="bob-post">
+        <h3>Bob Example's post</h3>
+        <a href="/profile.php?id=42">Bob Example</a>
+        <a href="/groups/321/permalink/2003/">Bob post</a>
+        <button>View more answers</button>
+      </article>
+    </main>
+    <script>
+      window.onlyAuthorsOpened = [];
+      window.topLevelCommentClicks = 0;
+      window.replyButtonClicks = 0;
+      const addAuthorDialog = post => {
+        const dialog = document.createElement("section");
+        dialog.setAttribute("role", "dialog");
+        dialog.style.cssText = "position:fixed;top:20px;left:20px;z-index:999;background:white";
+        dialog.innerHTML = "<h2>" + post.querySelector("h3").innerText + "</h2><button aria-label='Close'>×</button>";
+        const composer = document.createElement("div");
+        composer.setAttribute("data-composer", "top-level");
+        const editor = document.createElement("div");
+        editor.setAttribute("contenteditable", "true");
+        editor.setAttribute("role", "textbox");
+        editor.setAttribute("aria-label", "Comment as Test User");
+        const submit = document.createElement("button");
+        submit.innerText = "Comment";
+        submit.addEventListener("click", () => {
+          window.topLevelCommentClicks++;
+          const published = document.createElement("p");
+          published.innerText = editor.innerText;
+          dialog.append(published);
+          editor.innerText = "";
+        });
+        composer.append(editor, submit);
+        dialog.append(composer);
+        const commentRow = document.createElement("div");
+        commentRow.setAttribute("role", "article");
+        const reply = document.createElement("button");
+        reply.innerText = "Reply";
+        reply.addEventListener("click", () => { window.replyButtonClicks++; });
+        commentRow.append(reply);
+        dialog.append(commentRow);
+        dialog.querySelector("button[aria-label='Close']").addEventListener("click", () => dialog.remove());
+        document.body.append(dialog);
+      };
+      for (const button of document.querySelectorAll("main article > button")) {
+        button.addEventListener("click", () => {
+          const post = button.closest("article");
+          window.onlyAuthorsOpened.push(post.dataset.post);
+          button.remove();
+          addAuthorDialog(post);
+        });
+      }
+    </script>
+  `);
+  const authorHistory = [];
+  const authorOnlyResult = await runGoogleChromeReplyComments({
+    evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+    goto: async () => {},
+    url: () => "https://www.facebook.com/groups/321/",
+    keyboard: page.keyboard,
+    mouse: page.mouse,
+  }, {
+    sources: [{
+      type: "groupPosts",
+      name: "Group Posts",
+      url: "https://www.facebook.com/groups/321/",
+      messages: ["Thanks for sharing your post."],
+      onlyAuthors: true,
+    }],
+    amount: 5,
+    delayMinSeconds: 0,
+    delayMaxSeconds: 0,
+    skipAlreadyReplied: false,
+    continueWhereLeftOff: false,
+    onReplied: author => authorHistory.push(author),
+    onLog: () => {},
+  });
+  assert.equal(authorOnlyResult.sent, 2,
+    "Only Authors comments once on each unique post author");
+  assert.equal(authorOnlyResult.skipped, 1,
+    "another post by the already-commented author is skipped even when Skip already replied is off");
+  assert.deepEqual(authorHistory.map(author => author.name), ["Alice Example", "Bob Example"],
+    "only confirmed post authors are added to replied-user history");
+  assert.deepEqual(await page.evaluate(() => window.onlyAuthorsOpened), ["alice-first", "bob-post"],
+    "the duplicate author's second post is not opened");
+  assert.equal(await page.evaluate(() => window.topLevelCommentClicks), 2,
+    "Only Authors submits only top-level post comments");
+  assert.equal(await page.evaluate(() => window.replyButtonClicks), 0,
+    "Only Authors never opens or submits a comment reply");
+  assert.equal(await page.$("[role='dialog']"), null,
+    "each author post dialog closes after its comment is confirmed");
+
+  await page.setContent(`
+    <article role="article">
+      <h3>Alice Example's post</h3>
+      <a href="/profile.php?id=41">Alice Example</a>
+      <a href="/groups/321/permalink/2004/">Another Alice post</a>
+      <button>View more comments</button>
+    </article>
+    <script>
+      window.savedAuthorOpened = false;
+      document.querySelector("article > button").addEventListener("click", () => {
+        window.savedAuthorOpened = true;
+      });
+    </script>
+  `);
+  const savedAuthorResult = await runGoogleChromeReplyComments({
+    evaluate: (fn, action, args) => page.evaluate(fn, action, args),
+    goto: async () => {},
+    url: () => "https://www.facebook.com/groups/321/",
+    keyboard: page.keyboard,
+    mouse: page.mouse,
+  }, {
+    sources: [{
+      type: "groupPosts",
+      name: "Group Posts",
+      url: "https://www.facebook.com/groups/321/",
+      messages: ["This must not be duplicated."],
+      onlyAuthors: true,
+    }],
+    amount: 1,
+    delayMinSeconds: 0,
+    delayMaxSeconds: 0,
+    skipAlreadyReplied: false,
+    alreadyRepliedAuthors: [{
+      name: "Alice Example",
+      profileUrl: "https://www.facebook.com/profile.php?id=41",
+    }],
+    continueWhereLeftOff: false,
+    onLog: () => {},
+  });
+  assert.equal(savedAuthorResult.sent, 0,
+    "Only Authors always respects persisted replied-author history");
+  assert.equal(savedAuthorResult.skipped, 1,
+    "a previously replied-to post author is skipped independently of the generic history toggle");
+  assert.equal(await page.evaluate(() => window.savedAuthorOpened), false,
+    "a post from a previously replied-to author is skipped before opening");
+
   console.log("Google Chrome Reply to Comments fixture passed.");
 } finally {
   await browser.close();
