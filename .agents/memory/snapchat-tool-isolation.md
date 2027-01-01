@@ -190,6 +190,12 @@ For Mass Snap, the live Attach to Snap button can be yellow and can appear above
 
 **How to apply:** Keep color and position handling in Mass Snap's own screenshot matcher. Test yellow at the mid-screen position, preserve blue detection, and verify ambiguous candidates remain fail-closed.
 
+Mass Snap must submit the typed link URL with that device's saved Enter calibration directly; do not substitute a Search-key lookup or require the keyboard to expose a labeled Enter node. Keep this rule scoped to Mass Snap's URL step.
+
+**Why:** The user confirmed the affected device's Enter calibration is correct and approved using that saved point after the URL step had been requesting a different key name.
+
+**How to apply:** Use the existing per-device Enter calibration for Mass Snap URL confirmation, refuse only if that saved point is missing or outside the safe keyboard area, and leave sibling Snapchat tools' key actions unchanged.
+
 For Add Friends in All Contacts, identify contact rows beneath “Already on Snapchat” and stop before “Invite to Snapchat.” Learn the horizontal Add center from a live Find Friends Add control; pair it with the current row’s `add_button` placeholder vertical center, and refuse taps unless X is in the row’s right half. Run Skip Added against both visible display name and username, and run Avoid Users Containing against visible row identity text. If a filtered contact is encountered, scroll past without tapping Hide/X. Verify a single Add tap; if it leaves Add visible or opens a profile sheet, do not count or retry, close a profile sheet only through its exact live Done control, then stop.
 
 **Why:** The user confirmed Add taps work but reported row-center Y could open a contact profile, and the first run bypassed filters because All Contacts uses a different row hierarchy and exposes username text outside the normal resource IDs.

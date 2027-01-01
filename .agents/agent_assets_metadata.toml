@@ -1737,3 +1737,17 @@ mtime_ms = 1798801147061
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/8219fd5c-7143-455f-b4e3-db39b33fdbe2/1533686a-62c9-4df8-b5c6-c1a26bcee96f"
 storage_version_token = "1798801158437589"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ZxiyvTpy_2RHw3KE0Y1At"
+uri = "file://generated-artifacts/mass-snap-enter-calibration-hotpatch.zip"
+type = "unspecified"
+title = "Mass Snap Enter-calibration hot-patch"
+description = "Contains the replacement API index.mjs. It includes the yellow Attach-button detection and changes URL submission to use the device's saved Enter calibration directly."
+logical_id = "3bd274f8-3970-4678-94f6-cf3cf150c175"
+content_hash = "sha256:d1d2b01b9da65fdf21860b2d5f014781ef33e978dee1a56cf0dda29508dd064b"
+size = 2118086
+mtime_ms = 1798802606601
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/3bd274f8-3970-4678-94f6-cf3cf150c175/19b00e60-2d8a-42ce-ae53-a6ee2e45aac2"
+storage_version_token = "1798802621109413"
+content_type = "application/octet-stream"

@@ -105,8 +105,13 @@ async function attachMassSnapLink(context: SnapchatContext, rawUrl: string, drag
     context.onLog("Mass Snap stopped: the link URL could not be completely typed with the saved keyboard calibration.");
     return false;
   }
-  if (!await android.tapCalibratedKeyboardKey(context.serial, "search", message => context.onLog(`Mass Snap: ${message}`))) {
-    context.onLog("Mass Snap stopped: the keyboard Search action was not available.");
+  if (!await android.tapCalibratedKeyboardKey(
+    context.serial,
+    "enter",
+    message => context.onLog(`Mass Snap: ${message}`),
+    { directSavedCalibration: true },
+  )) {
+    context.onLog("Mass Snap stopped: the saved keyboard Enter calibration was unavailable or unsafe.");
     return false;
   }
   await waitForSnapchatPageSettle(context, "Mass Snap link preview");
