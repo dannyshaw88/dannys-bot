@@ -63,6 +63,58 @@ try {
   assert.deepEqual(smallerMatch?.bounds, smallerResolution.cardBounds,
     "the same exact card structure is found when rendered smaller on a lower-resolution phone");
 
+  function makeStickerComponentCard(offset = 0) {
+    const bounds = (rectValue) => rect(scaleBounds(
+      rectValue.map((value, index) => value + (index % 2 === 1 ? offset : 0)),
+      720,
+      1650,
+    ));
+    const snapchat = 'package="com.snapchat.android"';
+    return `<node class="android.view.View" ${snapchat} resource-id="snap_editor/preview_frame" bounds="[0,68][720,1348]">` +
+      `<node class="android.view.View" ${snapchat} resource-id="snap_editor/sticker-component" bounds="${bounds([86, 624, 634, 793])}">` +
+      `<node class="android.view.View" ${snapchat} resource-id="snap_editor/sticker-component" bounds="${bounds([25, 624, 694, 793])}">` +
+      `<node class="android.widget.TextView" ${snapchat} text="Tap to add me on Boundlus @jhackett" bounds="${bounds([210, 648, 678, 736])}"/>` +
+      `<node class="android.widget.TextView" ${snapchat} text="boundlus.com" bounds="${bounds([210, 736, 678, 769])}"/>` +
+      `</node></node></node>`;
+  }
+
+  const stickerComponentTree =
+    `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">` +
+    makeStickerComponentCard() +
+    `</node></hierarchy>`;
+  const stickerComponentMatch = findMassSnapLinkCardCenter(stickerComponentTree);
+  assert.deepEqual(stickerComponentMatch?.bounds, [25, 624, 694, 793],
+    "the narrow fallback selects Snapchat's sticker-component wrapper that contains both live text nodes");
+  assert.deepEqual(
+    stickerComponentMatch && { x: stickerComponentMatch.x, y: stickerComponentMatch.y },
+    { x: 360, y: 709 },
+    "nested sticker-component copies resolve to the shared live card center",
+  );
+
+  const legacyPreferred = findMassSnapLinkCardCenter(
+    `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">` +
+    card720.xml + makeStickerComponentCard() +
+    `</node></hierarchy>`,
+  );
+  assert.deepEqual(legacyPreferred?.bounds, [190, 640, 491, 776],
+    "the existing LinearLayout/image matcher remains primary when both structures are present");
+
+  const twoStickerCards = findMassSnapLinkCardCenter(
+    `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">` +
+    makeStickerComponentCard() + makeStickerComponentCard(220) +
+    `</node></hierarchy>`,
+  );
+  assert.equal(twoStickerCards, null,
+    "separate sticker-component cards remain ambiguous and are never dragged");
+
+  const oneTextSticker = `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">` +
+    `<node class="android.view.View" package="com.snapchat.android" resource-id="snap_editor/preview_frame" bounds="[0,68][720,1348]">` +
+    `<node class="android.view.View" package="com.snapchat.android" resource-id="snap_editor/sticker-component" bounds="[25,624][694,793]">` +
+    `<node class="android.widget.TextView" package="com.snapchat.android" text="boundlus.com" bounds="[210,648][678,736]"/>` +
+    `</node></node></node></hierarchy>`;
+  assert.equal(findMassSnapLinkCardCenter(oneTextSticker), null,
+    "a sticker-component without both identifying text nodes is rejected");
+
   const secondCard = makeCard(720, 1650, 260);
   const twoCards = `<hierarchy><node class="android.widget.FrameLayout" package="com.snapchat.android" bounds="[0,0][720,1650]">${card720.xml}${secondCard.xml}</node></hierarchy>`;
   assert.equal(findMassSnapLinkCardCenter(twoCards), null,
@@ -76,7 +128,7 @@ try {
     `<hierarchy>${systemStatusPill}</hierarchy>`,
   ), null, "a system UI status-bar row is never treated as a Snapchat link card");
 
-  console.log("PASS: Mass Snap isolates Snapchat's two-child card from SystemUI and nearby controls, and accepts smaller proportional bounds.");
+  console.log("PASS: Mass Snap preserves the original card matcher and safely handles the sticker-component layout.");
 } finally {
   await fs.rm(directory, { recursive: true, force: true });
 }
