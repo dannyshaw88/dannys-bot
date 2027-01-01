@@ -51,6 +51,7 @@ export function GoogleChromeSourceMessageField({
   onValueChange,
   messageLabel = "Message to DM",
   videoControl,
+  narrowInput = false,
 }: {
   id: string;
   sourceName: string;
@@ -60,6 +61,7 @@ export function GoogleChromeSourceMessageField({
   onValueChange: (value: string) => void;
   messageLabel?: string;
   videoControl?: ReactNode;
+  narrowInput?: boolean;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -80,7 +82,7 @@ export function GoogleChromeSourceMessageField({
         disabled={!enabled}
         aria-label={`${sourceName} ${messageLabel.toLowerCase()}`}
         data-testid={`input-${id}`}
-        className="min-w-0 flex-1"
+        className={`min-w-0 flex-1 ${narrowInput ? "max-w-[85%]" : ""}`}
       />
       {videoControl}
     </div>

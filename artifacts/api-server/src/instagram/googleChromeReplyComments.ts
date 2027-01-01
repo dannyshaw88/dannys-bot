@@ -3,6 +3,7 @@ export type GoogleChromeReplyCommentSource = {
   name: string;
   url: string;
   messages: string[];
+  onlyAuthors?: boolean;
 };
 
 export type GoogleChromeRepliedAuthor = {
@@ -15,6 +16,10 @@ type ReplyPageAction =
   | "find-target-post"
   | "click-target-post"
   | "inspect-comment-dialog"
+  | "focus-post-comment-editor"
+  | "inspect-post-comment-draft"
+  | "submit-post-comment"
+  | "inspect-post-comment-confirmation"
   | "click-comment-reply"
   | "expand-comment-replies"
   | "focus-reply-editor"
@@ -75,11 +80,11 @@ export function inspectGoogleChromeReplyCommentsPage(
   args: {
     sourceUrl?: string;
     postKey?: string;
+    expectedText?: string;
+    beforeReplyCount?: number;
     processedPostKeys?: string[];
     commenterUrl?: string;
     commentKey?: string;
-    expectedText?: string;
-    beforeReplyCount?: number;
     top?: number;
     beforeWindowTop?: number;
   } = {},
@@ -222,6 +227,33 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (!content) return "";
     return `text:${normalizedName(author?.name || "")}:${normalizedName(content)}`;
   };
+  const postAuthorForRoot = (root: any): GoogleChromeRepliedAuthor | undefined => {
+    const titleName = allElements(root, "h1,h2,h3")
+      .map(textOf)
+      .find(value => /^.{1,100}['’]s post$/i.test(value))
+      ?.replace(/['’]s post$/i, "")
+      .trim();
+    const actionNames = buttonsIn(root).flatMap(button => {
+      const label = textOf(button);
+      const match = label.match(/^actions for this post by\s+(.+)$/i) ??
+        label.match(/^(?:react with .+ to|comment on)\s+(.+?)(?:['’]s post| post)(?:,\s*[\d,.]+\s+comments?)?$/i);
+      return match ? [match[1].trim()] : [];
+    });
+    const expectedName = titleName || actionNames[0] || "";
+    const candidates = new Map<string, GoogleChromeRepliedAuthor>();
+    for (const anchor of allElements(root, "a[href]")) {
+      const author = profileFromAnchor(anchor);
+      if (author) candidates.set(author.profileUrl.replace(/\/+$/, "").toLowerCase(), author);
+    }
+    const unique = [...candidates.values()];
+    if (expectedName) {
+      const matches = unique.filter(author =>
+        normalizedName(author.name) === normalizedName(expectedName),
+      );
+      return matches.length === 1 ? matches[0] : undefined;
+    }
+    return unique.length === 1 ? unique[0] : undefined;
+  };
   const findPostRoot = (control: any) => {
     const main = doc.querySelector?.("[role='main'],main") ?? doc.body;
     let node = control?.parentElement;
@@ -245,7 +277,14 @@ export function inspectGoogleChromeReplyCommentsPage(
   const findTargets = (processed: string[], sourceUrl = "") => {
     const seenControls = new Set<any>();
     const seenPosts = new Set<string>();
-    const results: Array<{ control: any; root: any; key: string; label: string; url: string }> = [];
+    const results: Array<{
+      control: any;
+      root: any;
+      key: string;
+      label: string;
+      url: string;
+      author?: GoogleChromeRepliedAuthor;
+    }> = [];
     for (const element of buttonsIn(doc)) {
       if (!visible(element) || !eligibleControl(element)) continue;
       const control = clickableFrom(element);
@@ -258,7 +297,14 @@ export function inspectGoogleChromeReplyCommentsPage(
           seenPosts.has(found.key)) continue;
       seenPosts.add(found.key);
       const url = postLinkKeys(found.root)[0] || "";
-      results.push({ control, root: found.root, key: found.key, label: textOf(control), url });
+      results.push({
+        control,
+        root: found.root,
+        key: found.key,
+        label: textOf(control),
+        url,
+        author: postAuthorForRoot(found.root),
+      });
     }
     return results;
   };
@@ -374,6 +420,30 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (!editor || editor.getAttribute?.("data-aura-reply-editor-before") === "true") return null;
     editor.setAttribute?.("data-aura-reply-editor-for", row.commentKey);
     editor.setAttribute?.("data-aura-reply-editor-prefill", editorText(editor));
+    return editor;
+  };
+  const postCommentEditorIn = (dialog: any, postKey: string) => {
+    const editors = editorsIn(dialog);
+    const assigned = editors.filter(editor =>
+      editor.getAttribute?.("data-aura-post-comment-editor-for") === postKey,
+    );
+    if (assigned.length === 1) return assigned[0];
+    if (assigned.length > 1) return null;
+    const commentRows = rowsInDialog(dialog, true);
+    const candidates = editors.filter(editor => {
+      if (commentRows.some(row => row.row.contains?.(editor))) return false;
+      const label = [
+        editor.getAttribute?.("aria-label"),
+        editor.getAttribute?.("placeholder"),
+        editor.getAttribute?.("data-placeholder"),
+        editor.getAttribute?.("title"),
+      ].filter(Boolean).join(" ");
+      return /\bcomment\b/i.test(label) && !/\breply\b/i.test(label);
+    });
+    if (candidates.length !== 1) return null;
+    const editor = candidates[0];
+    editor.setAttribute?.("data-aura-post-comment-editor-for", postKey);
+    editor.setAttribute?.("data-aura-post-comment-editor-prefill", editorText(editor));
     return editor;
   };
   const exactTextCount = (root: any, expected: string) => {
@@ -538,6 +608,7 @@ export function inspectGoogleChromeReplyCommentsPage(
       postKey: target.key,
       postUrl: target.url,
       targetLabel: target.label,
+      author: target.author,
     };
   }
   if (action === "click-target-post") {
@@ -545,7 +616,14 @@ export function inspectGoogleChromeReplyCommentsPage(
     if (!target) return { pageUrl, clicked: false, diagnostic: "The selected comment-expansion control is no longer present." };
     target.root.setAttribute?.("data-aura-reply-post-key", target.key);
     target.control.click();
-    return { pageUrl, postFound: true, postKey: target.key, postUrl: target.url, clicked: true };
+    return {
+      pageUrl,
+      postFound: true,
+      postKey: target.key,
+      postUrl: target.url,
+      clicked: true,
+      author: postAuthorForRoot(target.root),
+    };
   }
   if (action === "inspect-comment-dialog") {
     const dialog = findCommentDialog();
@@ -563,6 +641,121 @@ export function inspectGoogleChromeReplyCommentsPage(
         threadExpanded: item.threadExpanded,
         ...(item.author.photoUrl ? { photoUrl: item.author.photoUrl } : {}),
       })),
+    };
+  }
+  if (
+    action === "focus-post-comment-editor" ||
+    action === "inspect-post-comment-draft" ||
+    action === "submit-post-comment" ||
+    action === "inspect-post-comment-confirmation"
+  ) {
+    const dialog = findCommentDialog();
+    const postKey = String(args.postKey || "");
+    const editor = dialog && postKey ? postCommentEditorIn(dialog, postKey) : null;
+    if (!dialog || !editor) {
+      return {
+        pageUrl,
+        dialogFound: Boolean(dialog),
+        composerFound: false,
+        diagnostic: "The post does not have one uniquely identified top-level comment composer.",
+      };
+    }
+    if (action === "focus-post-comment-editor") {
+      editor.focus?.();
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        beforeReplyCount: exactTextCount(dialog, String(args.expectedText || "")),
+      };
+    }
+    if (action === "inspect-post-comment-draft") {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        draftMatches: editorText(editor).includes(String(args.expectedText || "")),
+      };
+    }
+    if (action === "inspect-post-comment-confirmation") {
+      const expectedText = String(args.expectedText || "");
+      const renderedCount = exactTextCount(dialog, expectedText);
+      const draftRemains = Boolean(editor && editorText(editor).includes(expectedText));
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        sent: expectedText.length > 0 &&
+          renderedCount > Number(args.beforeReplyCount || 0) &&
+          !draftRemains,
+        beforeReplyCount: Number(args.beforeReplyCount || 0),
+        diagnostic: JSON.stringify({ renderedCount, draftRemains }),
+      };
+    }
+    if (!editorText(editor).includes(String(args.expectedText || ""))) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: false,
+        diagnostic: "The configured message is not present in the post's top-level comment composer.",
+      };
+    }
+    const submit = composerSubmitControl(editor, dialog);
+    if (!submit.control) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: false,
+        diagnostic: `The post comment composer has no unique Send, Comment, or Post control. Visible controls=${JSON.stringify(submit.visibleControls)}.`,
+      };
+    }
+    if (!submit.control.isConnected) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: false,
+        diagnostic: "The post comment submit control detached before it could be brought into view.",
+      };
+    }
+    const beforeScroll = submit.control.getBoundingClientRect?.();
+    const beforeLeft = Number(beforeScroll?.left);
+    const beforeTop = Number(beforeScroll?.top);
+    submit.control.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const rect = submit.control.getBoundingClientRect?.();
+    const x = Number(rect?.left) + Number(rect?.width) / 2;
+    const y = Number(rect?.top) + Number(rect?.height) / 2;
+    if (!rect?.width || !rect?.height ||
+        x < 0 || y < 0 || x >= Number(win.innerWidth) || y >= Number(win.innerHeight)) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: false,
+        diagnostic: "The unique post comment submit control has no safe visible click point.",
+      };
+    }
+    const hitTarget = doc.elementFromPoint?.(x, y);
+    if (!hitTarget || (hitTarget !== submit.control && !submit.control.contains?.(hitTarget))) {
+      return {
+        pageUrl,
+        dialogFound: true,
+        composerFound: true,
+        clicked: false,
+        diagnostic: "The post comment submit control is covered or clipped; no nearby control was clicked.",
+      };
+    }
+    return {
+      pageUrl,
+      dialogFound: true,
+      composerFound: true,
+      clicked: true,
+      submitLabel: submit.label || textOf(submit.control),
+      submitTarget: { x, y },
+      submitScrolled: Math.abs(Number(rect.left) - beforeLeft) > 1 ||
+        Math.abs(Number(rect.top) - beforeTop) > 1,
     };
   }
   if (action === "expand-comment-replies") {
@@ -724,6 +917,9 @@ export function inspectGoogleChromeReplyCommentsPage(
       if (editor.getAttribute?.("data-aura-reply-editor-before") === "true") return true;
       if (editor.getAttribute?.("data-aura-reply-editor-for")) {
         return draft !== normalize(editor.getAttribute?.("data-aura-reply-editor-prefill") || "");
+      }
+      if (editor.getAttribute?.("data-aura-post-comment-editor-for")) {
+        return draft !== normalize(editor.getAttribute?.("data-aura-post-comment-editor-prefill") || "");
       }
       return true;
     });

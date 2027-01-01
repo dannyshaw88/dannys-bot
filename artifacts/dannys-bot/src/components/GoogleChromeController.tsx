@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bug, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, ChevronRight } from "lucide-react";
+import { Bug, Play, Square, Download, FileSearch, Copy, FileDown, RefreshCw, Paperclip, Trash2, ChevronRight, MessageSquareReply, Send } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -123,10 +123,12 @@ function PersistedSourceSection({
 function PersistedSettingsGroup({
   storageKey,
   title,
+  titleIcon,
   children,
 }: {
   storageKey: string;
   title: string;
+  titleIcon?: ReactNode;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = usePersistentBrowserSetting<boolean>(
@@ -138,7 +140,10 @@ function PersistedSettingsGroup({
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-2xl leading-7 font-semibold">{title}</h3>
+        <h3 className="flex items-center gap-2 text-2xl leading-7 font-semibold">
+          {titleIcon}
+          {title}
+        </h3>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -165,6 +170,7 @@ function GoogleChromeSourceVideoAttachment({
   sourceName,
   savedVideo,
   enabled,
+  adjacentControl,
   onEnabledChange,
   onSavedVideoChange,
   disabled,
@@ -173,6 +179,7 @@ function GoogleChromeSourceVideoAttachment({
   sourceName: string;
   savedVideo: SavedVideo | null;
   enabled: boolean;
+  adjacentControl?: ReactNode;
   onEnabledChange: (enabled: boolean) => void;
   onSavedVideoChange: (sourceKey: GoogleChromeVideoSource, video: SavedVideo | null) => void;
   disabled: boolean;
@@ -257,6 +264,7 @@ function GoogleChromeSourceVideoAttachment({
         aria-label={`Attach video for ${sourceName}`}
       />
       <label htmlFor={checkboxId} className="whitespace-nowrap text-xs">Video</label>
+      {adjacentControl}
       <Button
         type="button"
         variant="outline"
@@ -317,6 +325,7 @@ type ConfiguredReplySource = {
   type: (typeof GOOGLE_CHROME_REPLY_SOURCES)[number]["key"];
   name: string;
   url: string;
+  onlyAuthors: boolean;
   messages: string[];
 };
 
@@ -339,6 +348,8 @@ function getConfiguredGoogleChromeReplySources(): ConfiguredReplySource[] {
       type: source.key,
       name: source.label,
       url: typeof urlValue === "string" ? urlValue.trim() : "",
+      onlyAuthors: source.key === "groupPosts" &&
+        readSaved(`${key}.onlyAuthors`) === true,
       messages: googleChromeDmMessagesForSource(
         messageEnabled,
         typeof messageValue === "string" ? messageValue : "",
@@ -363,6 +374,10 @@ function GoogleChromeReplySourceSettings({
   const [url, setUrl] = usePersistentBrowserSetting<string>(`${settingKey}.url`, "");
   const [messageEnabled, setMessageEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.messageEnabled`, false);
   const [message, setMessage] = usePersistentBrowserSetting<string>(`${settingKey}.message`, "");
+  const [onlyAuthors, setOnlyAuthors] = usePersistentBrowserSetting<boolean>(
+    `${settingKey}.onlyAuthors`,
+    false,
+  );
   const sourceVideoKey = `reply-${source.key}` as GoogleChromeVideoSource;
   const [videoEnabled, setVideoEnabled] = usePersistentBrowserSetting<boolean>(`${settingKey}.videoEnabled`, false);
   const enabledId = `chrome-reply-${source.key}-enabled`;
@@ -397,12 +412,29 @@ function GoogleChromeReplySourceSettings({
         value={message}
         onValueChange={setMessage}
         messageLabel="Message to Reply"
+        narrowInput={source.key === "groupPosts"}
         videoControl={
           <GoogleChromeSourceVideoAttachment
             sourceKey={sourceVideoKey}
             sourceName={`Reply to Comments ${source.label}`}
             savedVideo={savedVideos[sourceVideoKey] ?? null}
             enabled={videoEnabled}
+            adjacentControl={source.key === "groupPosts" ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Checkbox
+                  id="chrome-reply-group-posts-only-authors"
+                  checked={onlyAuthors}
+                  onCheckedChange={value => setOnlyAuthors(value === true)}
+                  aria-label="Only Authors"
+                />
+                <label
+                  htmlFor="chrome-reply-group-posts-only-authors"
+                  className="whitespace-nowrap text-xs"
+                >
+                  Only Authors
+                </label>
+              </div>
+            ) : undefined}
             onEnabledChange={setVideoEnabled}
             onSavedVideoChange={onSavedVideoChange}
             disabled={videoControlsDisabled}
@@ -871,7 +903,9 @@ export function GoogleChromeController() {
         processedUrls?: unknown;
       } = {};
       try { savedReplyProgress = JSON.parse(replyProgress || "{}"); } catch {}
-      const sourceSignature = JSON.stringify(replySources.map(source => [source.type, source.url]));
+      const sourceSignature = JSON.stringify(
+        replySources.map(source => [source.type, source.url, source.onlyAuthors]),
+      );
       const continueReply = !refreshEachExecution && continueWhereLeftOff &&
         savedReplyProgress.sourceSignature === sourceSignature;
       const replyProcessedUrls = continueReply && Array.isArray(savedReplyProgress.processedUrls)
@@ -971,7 +1005,9 @@ export function GoogleChromeController() {
         }));
       }
       if (replyRunResult && replyTask) {
-        const replySourcesSignature = JSON.stringify(replySources.map(source => [source.type, source.url]));
+        const replySourcesSignature = JSON.stringify(
+          replySources.map(source => [source.type, source.url, source.onlyAuthors]),
+        );
         const replyProcessed = Array.isArray(replyTask.processedUrls)
           ? replyTask.processedUrls.filter((value): value is string => typeof value === "string")
           : [];
@@ -1378,11 +1414,9 @@ export function GoogleChromeController() {
             <PersistedSettingsGroup
               storageKey="replyToComments"
               title="Reply to Comments"
+              titleIcon={<MessageSquareReply aria-hidden="true" className="h-5 w-5" />}
             >
-              <h4 className="text-sm font-medium">Source</h4>
-              <p className="text-xs text-muted-foreground">
-                Only opens posts with “View more comments” or “View more answers”.
-              </p>
+              <h4 className="mt-4 text-sm font-medium">Source</h4>
               <div className="space-y-2">
                 {GOOGLE_CHROME_REPLY_SOURCES.map(source => (
                   <GoogleChromeReplySourceSettings
@@ -1395,7 +1429,11 @@ export function GoogleChromeController() {
                 ))}
               </div>
             </PersistedSettingsGroup>
-            <PersistedSettingsGroup storageKey="sendDms" title="Send DMs">
+            <PersistedSettingsGroup
+              storageKey="sendDms"
+              title="Send DMs"
+              titleIcon={<Send aria-hidden="true" className="h-5 w-5" />}
+            >
               <h4 className="text-sm font-medium">Source</h4>
               <div className="space-y-2">
                 <PersistedSourceSection
