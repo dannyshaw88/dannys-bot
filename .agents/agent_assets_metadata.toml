@@ -1877,3 +1877,17 @@ mtime_ms = 1798886189705
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f70de4cd-9d56-4faf-b0d7-e1d322b11df4/9f35205a-220f-4dff-bb50-bea50210dac4"
 storage_version_token = "1798886223758168"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "jQx4-xPW1XJReBzWiuPlm"
+uri = "file://generated-artifacts/snapchat-add-friends-diagnostics-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat Add Friends diagnostics hotpatch"
+description = "API-only replacement bundle. It includes the daily-limit pre-dispatch fix plus detailed logging for Add Friends icon matching, blockers, tap errors, and the resulting screen."
+logical_id = "54a33543-dfcb-476a-8a9f-5ad26116b233"
+content_hash = "sha256:bf99dc1dcfc5e05e1260c09f7ea602faa280446a75836fe0d4a671f0bcc630f7"
+size = 2124399
+mtime_ms = 1798887561448
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/54a33543-dfcb-476a-8a9f-5ad26116b233/06077322-2414-4f85-bf99-a869c934f258"
+storage_version_token = "1798887593906088"
+content_type = "application/octet-stream"
