@@ -181,10 +181,16 @@ try {
     `,
     "./runtime": `
       export async function withSnapchatContext(_context, operation) { return operation(); }
+      export function logAction(context, message) { context.onLog(\`[ACTION] \${message}\`); }
       export function randomCount(min, max) {
         const low = Math.max(0, Math.trunc(Math.min(min, max)));
         const high = Math.max(low, Math.trunc(Math.max(min, max)));
         return low + Math.floor(Math.random() * (high - low + 1));
+      }
+    `,
+    "./tools/addFriendsDailyLimit": `
+      export function dailyAddFriendsState() {
+        return globalThis.__snapchatDailyAddFriendsState ?? { date: "2027-01-02", count: 0, limit: 14 };
       }
     `,
     "./weeklySchedule": `
@@ -300,6 +306,29 @@ try {
   await runnerModule.runSnapchatTools(runnerContext);
   assert(globalThis.__snapchatRunnerCalls.includes("massSnap"),
     "Mass Snap runs when the current PC-local weekday is selected.");
+  runnerContext.tools = initialScheduleTools;
+
+  runnerContext.tools = {
+    ...initialScheduleTools,
+    addFriends: { ...activeTool, maxFollowsEnabled: true },
+  };
+  globalThis.__snapchatDailyAddFriendsState = { date: "2027-01-02", count: 14, limit: 14 };
+  globalThis.__snapchatRunnerCalls = [];
+  runnerLogs.length = 0;
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert(!globalThis.__snapchatRunnerCalls.includes("addFriends"),
+    "a reached daily Max Follows limit must keep Add Friends out of the dispatched tool list.");
+  assert(runnerLogs.some(message =>
+    message.includes("[ACTION] Add Friends skipped before launch") && message.includes("(14/14)"),
+  ), "a pre-dispatch daily-limit skip must be visible in the account Action Log.");
+
+  globalThis.__snapchatDailyAddFriendsState = { date: "2027-01-02", count: 13, limit: 14 };
+  globalThis.__snapchatRunnerCalls = [];
+  runnerLogs.length = 0;
+  await runnerModule.runSnapchatTools(runnerContext);
+  assert(globalThis.__snapchatRunnerCalls.includes("addFriends"),
+    "Add Friends must remain dispatchable when the daily limit has not yet been reached.");
+  delete globalThis.__snapchatDailyAddFriendsState;
   runnerContext.tools = initialScheduleTools;
 
   globalThis.__snapchatRunnerCalls = [];

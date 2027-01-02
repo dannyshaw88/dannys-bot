@@ -1863,3 +1863,17 @@ mtime_ms = 1798835523378
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/1837cc68-0b86-419c-894b-86c582749646/87789531-6379-44d6-9fb3-0f751737638b"
 storage_version_token = "1798835574695573"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "luyE9qUDVXowoeBuZzur3"
+uri = "file://generated-artifacts/snapchat-daily-add-limit-preflight-hotpatch.zip"
+type = "unspecified"
+title = "Snapchat daily Add Friends limit hotpatch"
+description = "API-only patch: when the account's saved daily Max Follows limit is reached, the runner excludes Add Friends before activation or navigation and records the skip in the Action Log."
+logical_id = "f70de4cd-9d56-4faf-b0d7-e1d322b11df4"
+content_hash = "sha256:5fc2922009217d7a2eec4d72992611e1ffeafbf419ff7b2f975ef0f3528e182a"
+size = 2122937
+mtime_ms = 1798886189705
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:8ef6709f-4851-4e78-b32c-32b227ce9ec8/f70de4cd-9d56-4faf-b0d7-e1d322b11df4/9f35205a-220f-4dff-bb50-bea50210dac4"
+storage_version_token = "1798886223758168"
+content_type = "application/octet-stream"

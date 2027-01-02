@@ -12,7 +12,8 @@ import { runMassSnap, type MassSnapResult } from "./tools/massSnap";
 import { runViewSnaps } from "./tools/viewSnaps";
 import { runViewSpotlights } from "./tools/viewSpotlights";
 import { runViewDiscover } from "./tools/viewDiscover";
-import { randomCount, withSnapchatContext } from "./runtime";
+import { dailyAddFriendsState } from "./tools/addFriendsDailyLimit";
+import { logAction, randomCount, withSnapchatContext } from "./runtime";
 import {
   getWeeklyScheduledDays,
   SNAPCHAT_WEEKDAYS,
@@ -210,6 +211,21 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
     { kind: "tool", key: "viewSnaps", name: "View Snaps", settings: context.tools.viewSnaps, run: () => runViewSnaps(context) },
   ];
 
+  const addFriendsDailyState = context.tools.addFriends.enabled &&
+      context.tools.addFriends.maxFollowsEnabled
+    ? dailyAddFriendsState(context)
+    : null;
+  const addFriendsDailyLimitReached = addFriendsDailyState !== null &&
+    addFriendsDailyState.limit !== null &&
+    addFriendsDailyState.count >= addFriendsDailyState.limit;
+  if (addFriendsDailyLimitReached && addFriendsDailyState) {
+    const message =
+      `Add Friends skipped before launch: daily Max Follows reached ` +
+      `(${addFriendsDailyState.count}/${addFriendsDailyState.limit}); resumes next day.`;
+    context.onLog(`Snapchat: ${message}`);
+    logAction(context, message);
+  }
+
   let friendRequestCooldownTriggered = false;
   const getFriendRequestCooldownUntil = async () =>
     await context.getFriendRequestCooldownUntil?.().catch(() => null) ?? null;
@@ -225,6 +241,7 @@ async function runSnapchatToolsInContext(context: SnapchatContext): Promise<void
       context.onLog(`Snapchat: ${tool.name} skipped because its saved setting is disabled.`);
       return false;
     }
+    if (tool.key === "addFriends" && addFriendsDailyLimitReached) return false;
     if (
       initialFriendCooldownUntil &&
       tool.name === "Add Friends"
