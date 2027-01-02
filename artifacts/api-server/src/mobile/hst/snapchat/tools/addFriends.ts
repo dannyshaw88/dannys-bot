@@ -9,6 +9,7 @@ import {
   findFriendsRows,
   findFriendListHeading,
   contactNameInRow,
+  revealAddFriendsSuggestions,
 } from "../navigation/scrollAddFriendsListOneSlot";
 import { sqlite } from "../../../../storage";
 import { appendSnapchatAddedFriendSlotHistory } from "./addedFriendSlotHistory";
@@ -291,6 +292,13 @@ async function runAddFriendsFromList(
     return false;
   }
   const { w: screenWidth, h: screenHeight } = await android.getScreenSizeAsync(context.serial);
+  let needsInitialSectionReveal = !cycleState ||
+    (
+      cycleState.addedCount === 0 &&
+      cycleState.processedFriendKeys.size === 0 &&
+      !cycleState.nextFriendName?.trim()
+    );
+  let pendingState: UiState | undefined;
   let added = 0;
   let noMoreAvailable = false;
   let resumeBlocked = false;
@@ -694,7 +702,25 @@ async function runAddFriendsFromList(
 
   while (added < requested && !context.isAborted()) {
     if (dailyLimitReached()) break;
-    let state = await dump(context.serial);
+    let state = pendingState ?? await dump(context.serial);
+    pendingState = undefined;
+    if (needsInitialSectionReveal) {
+      needsInitialSectionReveal = false;
+      const revealedNodes = await revealAddFriendsSuggestions(
+        context,
+        state.nodes,
+        screenWidth,
+        screenHeight,
+      );
+      if (revealedNodes.length === 0) {
+        positioningBlocked = true;
+        context.onLog(
+          "Add Friends stopped before the first Add: the first Find friends contact could not be safely positioned beneath the section heading.",
+        );
+        break;
+      }
+      state = { ...state, nodes: revealedNodes };
+    }
     const cooldownResult = await handleFriendRequestLimit(context, "Add Friends", state.nodes);
     if (cooldownResult) {
       logAction(context, `${added} of ${requested} friends added; paused by Snapchat's friend-request limit`);
@@ -866,6 +892,21 @@ async function runAddFriendsFromList(
         context.onLog("Add Friends: could not recover from the chat; ending this tool.");
         break;
       }
+      const recoveredState = await dump(context.serial);
+      const revealedNodes = await revealAddFriendsSuggestions(
+        context,
+        recoveredState.nodes,
+        screenWidth,
+        screenHeight,
+      );
+      if (revealedNodes.length === 0) {
+        positioningBlocked = true;
+        context.onLog(
+          "Add Friends stopped after chat recovery: the first Find friends contact could not be safely positioned before retrying.",
+        );
+        break;
+      }
+      pendingState = { ...recoveredState, nodes: revealedNodes };
       if (recoveries >= 3) {
         markAttempted(friendKey);
         setNextFriend(expectedNextName);

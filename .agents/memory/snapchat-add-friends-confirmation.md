@@ -55,11 +55,11 @@ Dismiss must replace the recommendation with Snapchat's feedback card (including
 
 ## Position the selected contact before acting
 
-Incoming “Added Me” requests must never be processed by Add Friends. Restrict recommendation candidates to the Find friends section. When the Add Friends list has just opened, act on the first visible recommendation's fresh live Add control in place; do not require an initial swipe or align the section beneath Added Me. After an action, use the exact next recommendation and measured row movement.
+Incoming “Added Me” requests must never be processed by Add Friends. Restrict recommendation candidates to the Find friends section. If Added Me appears above Find friends, reveal the first actual recommendation and move it to the starting position before its first action. If there is no Added Me section above it, act on the first visible recommendation in place. After an action, use the exact next recommendation and measured row movement.
 
-**Why:** The user clarified that a live Add Friends run can open the list with recommendations already visible and should not be refused before any swipe. Startup section alignment introduced an unnecessary refusal when no safe swipe lane was found. Incoming requests still must not be mistaken for recommendations.
+**Why:** The user observed a run Add the first Find friends contact before revealing that section, then fail while positioning the next contact. Snapchat's content travel also changes with swipe speed, so one exact predicted correction can overshoot. The earlier no-startup-swipe rule does not apply when Snapchat shows Added Me above the recommendation list.
 
-**How to apply:** Select only rows inside the live Find friends section. On entry, confirm the same visible row and Add control from a fresh tree and act in place; do not perform section-level positioning. After each action, preserve the exact next row identity, measure its movement, and use verified forward scrolling only when needed. Keep Accept Friends separate.
+**How to apply:** Match Added Me and Find friends headings from live labels, tolerating the adjacent New-count badge and heading resource-ID changes. When both headings are present in that order, move only the first named Find friends row to the starting position with verified safe swipes. Use measured, cautious corrections, confirm the final position, then refresh and confirm the same row and Add control before acting. Reveal once on entry or after reopening from recovery; never repeat section-level reveal between contacts. Keep Accept Friends separate.
 
 For every Add, Skip, or Dismiss decision, first move that exact contact to the first visible contact position. Re-dump the UI and reselect the same contact and its live action control before tapping. After the action, measure that contact's live card and move the next contact to the same first position.
 

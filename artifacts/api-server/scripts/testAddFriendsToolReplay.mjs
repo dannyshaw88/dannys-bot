@@ -115,7 +115,11 @@ try {
     const { events, done } = await execute(contacts, "Entourage Mike Hunt", action, {
       requestedCount: 2, delaySeconds: 25,
     });
-    assert.deepEqual(done.completedStep, { action, friendName: "Entourage Mike Hunt" });
+    assert.deepEqual(
+      done.completedStep,
+      { action, friendName: "Entourage Mike Hunt" },
+      done.logs.join("\n"),
+    );
     assert.equal(done.nextVisibleContact, "Yes 119", `${action}: ${done.logs.join("\n")}`);
     assert.equal(done.actions.length, action === "skip" ? 0 : 1);
     assert(done.swipes.length >= 1);
@@ -327,21 +331,27 @@ try {
     event.type === "frame" && event.kind === "tap",
   );
   assert(firstTapIndex >= 0);
-  assert.equal(
+  assert(
     incomingSectionAdds.events.slice(0, firstTapIndex).filter(event =>
       event.type === "frame" && event.kind === "swipe",
-    ).length,
-    0,
-    "Opening an already-visible Find friends section must not require a startup swipe before the first Add.",
+    ).length > 0,
+    "When Added Me is above Find friends, the first suggestion must be aligned before the first Add.",
+  );
+  assert(
+    incomingSectionAdds.events.slice(0, firstTapIndex).some(event =>
+      event.type === "log" &&
+      event.message.includes("positioning first Find friends contact"),
+    ),
+    "The log must identify the first-contact section reveal before the Add tap.",
   );
   assert.equal(
     incomingSectionAdds.events.slice(firstTapIndex + 1).filter(event =>
       event.type === "log" && event.message.includes("positioning first Find friends contact"),
     ).length,
     0,
-    "The Added Me section must not trigger section-level reveal swipes during the Add session.",
+    "The section reveal must not be repeated between contacts after the first Add.",
   );
-  console.log("PASS: the first visible Find friends contact can be acted on without a startup section swipe.");
+  console.log("PASS: the first Find friends contact is aligned before Add.");
 
   const slow = await execute(mixed, "azou", "add", { movementScale: 0.55, requestedCount: 2 });
   assert.equal(slow.done.completedStep.friendName, "azou");

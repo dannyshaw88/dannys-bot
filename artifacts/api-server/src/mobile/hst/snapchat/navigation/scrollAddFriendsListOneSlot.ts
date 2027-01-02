@@ -53,14 +53,11 @@ function recordForwardScrollRatio(
 }
 
 export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
+  const findFriendsHeading = findSectionHeading(nodes, /^find\s+friends$/i);
   const hasAllContactsTitle = nodes.some(node =>
     [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
-  ) && !nodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
-  );
-  const hasFriendsOnSnapchatHeading = !nodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
-  ) && nodes.some(node =>
+  ) && !findFriendsHeading;
+  const hasFriendsOnSnapchatHeading = !findFriendsHeading && nodes.some(node =>
     [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
   );
   const isAllContacts = hasAllContactsTitle || hasFriendsOnSnapchatHeading;
@@ -73,22 +70,35 @@ export function findFriendListHeading(nodes: UiNode[]): UiNode | undefined {
       [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
     );
   }
-  return nodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  ) ?? nodes.find(node =>
-    !node.clickable &&
-    /(?:^|\.)TextView$/i.test(node.className) &&
-    [node.text, node.desc].some(value => /^find friends$/i.test(value.trim())),
-  ) ?? nodes.find(node =>
+  return findFriendsHeading ?? nodes.find(node =>
     !node.clickable &&
     [node.text, node.desc].some(value => /^all contacts$/i.test(value.trim())),
   );
 }
 
 function isAllContactsSectionLabel(value: string): boolean {
+  const normalized = normalizeSectionHeading(value);
   return /^(?:already\s+on\s+snapchat|friends\s+on\s+snapchat|all\s+contacts|find\s+friends|invite\s+to\s+snapchat)$/i
-    .test(value.trim());
+    .test(normalized);
+}
+
+function normalizeSectionHeading(value: string): string {
+  return value
+    .trim()
+    .replace(/\s*(?:\(\s*\d+\s+new\s*\)|\d+\s+new)$/i, "")
+    .trim();
+}
+
+function isSectionHeadingNode(node: UiNode): boolean {
+  return !node.clickable &&
+    (shortResourceId(node) === "section-title" || /(?:^|\.)TextView$/i.test(node.className));
+}
+
+function findSectionHeading(nodes: UiNode[], label: RegExp): UiNode | undefined {
+  return nodes.find(node =>
+    isSectionHeadingNode(node) &&
+    [node.text, node.desc].some(value => label.test(normalizeSectionHeading(value))),
+  );
 }
 
 function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
@@ -154,23 +164,19 @@ function allContactsFriendRows(nodes: UiNode[], heading: UiNode): UiNode[] {
 }
 
 export function findFriendsRows(nodes: UiNode[]): UiNode[] {
-  const isFindFriendsLabel = (node: UiNode) =>
-    [node.text, node.desc].some(value => value.trim().toLocaleLowerCase() === "find friends");
   const isFriendsOnSnapchatLabel = (node: UiNode) =>
     [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim()));
-  const findFriendsHeading = nodes.find(node =>
-    shortResourceId(node) === "section-title" &&
-    isFindFriendsLabel(node),
-  ) ?? nodes.find(node =>
-    !node.clickable &&
-    /(?:^|\.)TextView$/i.test(node.className) &&
-    isFindFriendsLabel(node),
-  );
+  const findFriendsHeading = findSectionHeading(nodes, /^find\s+friends$/i);
   const rowsInSection = (heading: UiNode, rowIds: Set<string>): UiNode[] => {
     const titleIndex = nodes.indexOf(heading);
     if (titleIndex < 0) return [];
     const nextSectionIndex = nodes.findIndex((node, index) =>
-      index > titleIndex && shortResourceId(node) === "section-title",
+      index > titleIndex &&
+      isSectionHeadingNode(node) &&
+      (
+        shortResourceId(node) === "section-title" ||
+        isAllContactsSectionLabel(node.text || node.desc)
+      ),
     );
     return nodes
       .slice(titleIndex + 1, nextSectionIndex < 0 ? nodes.length : nextSectionIndex)
@@ -239,12 +245,8 @@ export function contactNameInRow(nodes: UiNode[], row: UiNode): string {
   if (resultTitle) return resultTitle.text.trim() || resultTitle.desc.trim();
   const isAllContactsTitle = nodes.some(node =>
     [node.text, node.desc].some(value => /^all\s+contacts$/i.test(value.trim())),
-  ) && !nodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
-  );
-  const hasFriendsOnSnapchatHeading = !nodes.some(node =>
-    [node.text, node.desc].some(value => /^find\s+friends$/i.test(value.trim())),
-  ) && nodes.some(node =>
+  ) && !findSectionHeading(nodes, /^find\s+friends$/i);
+  const hasFriendsOnSnapchatHeading = !findSectionHeading(nodes, /^find\s+friends$/i) && nodes.some(node =>
     [node.text, node.desc].some(value => /^friends\s+on\s+snapchat$/i.test(value.trim())),
   );
   const isAllContacts = isAllContactsTitle || hasFriendsOnSnapchatHeading;
@@ -271,13 +273,20 @@ export async function revealAddFriendsSuggestions(
   screenHeight: number,
   replayIO: AddFriendsScrollReplayIO = realReplayIO,
 ): Promise<UiNode[]> {
-  const heading = (source: UiNode[], label: RegExp) => source.find(node =>
-    shortResourceId(node) === "section-title" &&
-    [node.text, node.desc].some(value => label.test(value.trim())),
-  );
-  const incoming = heading(nodes, /^added me$/i);
-  const suggestions = heading(nodes, /^find friends$/i);
-  if (!incoming || !suggestions || incoming.bounds[1] >= suggestions.bounds[1]) return nodes;
+  const incoming = findSectionHeading(nodes, /^added\s+me$/i);
+  const suggestions = findSectionHeading(nodes, /^find\s+friends$/i);
+  if (!incoming || !suggestions) {
+    context.onLog(
+      `Add Friends: initial section reveal not needed; ` +
+      `Added Me heading=${incoming ? "found" : "not found"}, ` +
+      `Find friends heading=${suggestions ? "found" : "not found"}.`,
+    );
+    return nodes;
+  }
+  if (incoming.bounds[1] >= suggestions.bounds[1]) {
+    context.onLog("Add Friends: Added Me is not above Find friends; no initial section swipe is needed.");
+    return nodes;
+  }
 
   const firstSuggestion = findFriendsRows(nodes).find(row =>
     row.bounds[3] > suggestions.bounds[3] &&
@@ -295,7 +304,7 @@ export async function revealAddFriendsSuggestions(
   // the Added Me heading's starting position. Sticky headings alone are not a
   // reliable signal that the list content has settled.
   const destination = incoming.bounds[1] + firstSuggestion.bounds[1] - suggestions.bounds[1];
-  const tolerance = Math.max(24, Math.round(screenHeight * 0.012));
+  const tolerance = Math.max(24, Math.round(screenHeight * 0.02));
   const minimumTravel = Math.max(36, Math.round(screenHeight * 0.025));
   const minimumGestureY = Math.ceil(screenHeight * 0.12);
   const maximumGestureY = Math.floor(screenHeight * 0.82);
@@ -324,9 +333,18 @@ export async function revealAddFriendsSuggestions(
     }
 
     const observedRatio = observedForwardScrollRatioBySerial.get(context.serial);
-    const requestedDistance = observedRatio
-      ? Math.round(alignmentError / observedRatio)
+    let requestedDistance = observedRatio
+      // Snap's scroll distance changes with gesture speed, so use a cautious
+      // portion of the learned estimate and measure again rather than fling past
+      // the target with one large correction.
+      ? Math.round((alignmentError / observedRatio) * 0.75)
       : Math.max(minimumTravel, Math.round(alignmentError * 0.43));
+    if (requestedDistance < minimumTravel) {
+      const minimumExpectedMovement = minimumTravel * (observedRatio ?? 1);
+      if (minimumExpectedMovement <= alignmentError + tolerance) {
+        requestedDistance = minimumTravel;
+      }
+    }
     if (requestedDistance < minimumTravel) {
       context.onLog(`Add Friends: ${anchorName} needs only ${requestedDistance}px more travel, below the safe swipe threshold; no section scroll was sent.`);
       return [];
@@ -371,6 +389,18 @@ export async function revealAddFriendsSuggestions(
         ? `, learned movement ratio=${observedForwardScrollRatioBySerial.get(context.serial)!.toFixed(2)}`
         : ", movement ratio not yet reliable"}.`,
     );
+  }
+  if (!context.isAborted()) {
+    const finalRow = findFriendsRows(current).find(candidate =>
+      normalizeContactName(contactNameInRow(current, candidate)) === normalizeContactName(anchorName),
+    );
+    if (finalRow && Math.abs(finalRow.bounds[1] - destination) <= tolerance) {
+      context.onLog(
+        `Add Friends: first Find friends contact ${anchorName} reached its starting position ` +
+        `(y=${finalRow.bounds[1]}, target=${destination}) after four measured swipes.`,
+      );
+      return current;
+    }
   }
   context.onLog(`Add Friends: first Find friends contact ${anchorName} did not reach its starting position after four measured swipes; no contact action was sent.`);
   return [];
