@@ -32,11 +32,13 @@ export function dailyAddFriendsState(context: LimitContext, increment = false, n
     state.count = Math.max(state.count, ...rows.map(row => Number(row.count) || 0));
   }
   const settings = context.tools.addFriends;
-  if (settings.maxFollowsEnabled && state.limit === null) {
+  if (settings.maxFollowsEnabled) {
     const a = Math.max(0, Math.trunc(settings.maxFollowsMin ?? 50));
     const b = Math.max(0, Math.trunc(settings.maxFollowsMax ?? 100));
     const min = Math.min(a, b), max = Math.max(a, b);
-    state.limit = min + Math.floor(Math.random() * (max - min + 1));
+    if (state.limit === null || state.limit < min || state.limit > max) {
+      state.limit = min + Math.floor(Math.random() * (max - min + 1));
+    }
   }
   if (increment) state.count++;
   ledger[key] = state;

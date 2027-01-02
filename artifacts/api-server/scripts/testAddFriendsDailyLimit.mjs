@@ -27,14 +27,24 @@ try {
   const today = new Date(2026, 10, 25, 12);
   const tomorrow = new Date(2026, 10, 26, 0, 1);
   const context = { serial: "phone", slotId: "stable-slot", targetUsername: "account.one",
-    tools: { addFriends: { maxFollowsEnabled: true, maxFollowsMin: 50, maxFollowsMax: 100 } } };
+    tools: { addFriends: { maxFollowsEnabled: true, maxFollowsMin: 14, maxFollowsMax: 14 } } };
   const drawn = state(context, false, today).limit;
-  assert(drawn >= 50 && drawn <= 100);
+  assert.equal(drawn, 14);
   for (let i = 0; i < 5; i++) assert.equal(state(context, false, today).limit, drawn);
   state(context, true, today);
   const reloaded = await import(`${pathToFileURL(outfile).href}?reload=1`);
   assert.equal(reloaded.dailyAddFriendsState(context, false, today).count, 1);
   assert.equal(reloaded.dailyAddFriendsState(context, false, today).limit, drawn);
+  context.tools.addFriends.maxFollowsMin = 50;
+  context.tools.addFriends.maxFollowsMax = 50;
+  assert.equal(state(context, false, today).limit, 50,
+    "Changing today's range so it excludes the stored limit must update the cap.");
+  assert.equal(state(context, false, today).count, 1,
+    "Updating today's cap must preserve the number already added.");
+  state(context, true, today);
+  assert.equal(state(context, false, today).count, 2,
+    "Add actions must keep accumulating after the cap is raised.");
+  assert.equal(state(context, false, today).limit, 50);
   assert.equal(state(context, false, tomorrow).count, 0);
   assert.equal(localDay(tomorrow), "2026-11-26");
   const other = { ...context, targetUsername: "replacement.account" };

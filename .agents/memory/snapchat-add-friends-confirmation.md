@@ -13,9 +13,9 @@ Replay examples imported into the frontend are required source assets, not dispo
 
 ### Daily Max Follows
 
-Max Follows is an optional Min/Max daily cap per account slot. Draw once for the PC-local date, persist the draw across cycles/restarts, count Add Friends actions, and skip the tool before navigation once reached until the next date. Include the checkbox and both bounds in Copy Settings. Keep replacement account usernames isolated when a slot is reused.
+Max Follows is an optional Min/Max daily cap per account slot. Draw once for the PC-local date, persist the draw across cycles/restarts, count Add Friends actions, and skip the tool before navigation once reached until the next date. If the saved draw falls outside newly configured bounds, draw again within the new range without resetting that day's count. Include the checkbox and both bounds in Copy Settings. Keep replacement account usernames isolated when a slot is reused.
 
-**Why:** The user requested a daily randomized maximum that stops every later Add Friends run for that account slot until the following day.
+**Why:** The user requested a daily randomized maximum that stops every later Add Friends run for that account slot until the following day, and later clarified that changing the range to exclude today's draw must override that draw without erasing actions already counted.
 
 **How to apply:** Use persisted action counts, including actions before metrics flush, and seed available same-day statistics. Never redraw per cycle or copy a slot's consumed count/random draw through Copy Settings.
 
